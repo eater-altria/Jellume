@@ -34,68 +34,98 @@ class JellumeApp extends StatefulWidget {
 
 class _JellumeAppState extends State<JellumeApp> {
   final observer = BrowseRouteObserver();
+  late int _accentColor;
+  late ThemeData _theme;
   AppState get app => widget.app;
+
+  @override
+  void initState() {
+    super.initState();
+    _accentColor = app.value('accentColor').toInt();
+    _theme = _createTheme(Color(_accentColor));
+    app.addListener(_updateTheme);
+  }
+
+  @override
+  void didUpdateWidget(JellumeApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.app, app)) return;
+    oldWidget.app.removeListener(_updateTheme);
+    app.addListener(_updateTheme);
+    _refreshTheme();
+  }
+
+  bool _refreshTheme() {
+    final color = app.value('accentColor').toInt();
+    if (color == _accentColor) return false;
+    _accentColor = color;
+    _theme = _createTheme(Color(color));
+    return true;
+  }
+
+  void _updateTheme() {
+    // AppScope still forwards every state notification to its dependents.
+    // Recreate the application and its theme only when the color changes.
+    if (_refreshTheme()) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    app.removeListener(_updateTheme);
+    super.dispose();
+  }
+
+  ThemeData _createTheme(Color color) => ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.light,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: color,
+      primary: color,
+      surface: const Color(0xffedf2f8),
+    ),
+    scaffoldBackgroundColor: const Color(0xffedf2f8),
+    fontFamily: 'PingFang SC',
+    textTheme: ThemeData.light().textTheme.apply(
+      bodyColor: const Color(0xff202b3d),
+      displayColor: const Color(0xff202b3d),
+    ),
+    splashFactory: NoSplash.splashFactory,
+    dividerColor: const Color(0x1165738a),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: .52),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(18),
+        borderSide: BorderSide.none,
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: Colors.white.withValues(alpha: .45),
+      side: BorderSide.none,
+      shape: const StadiumBorder(),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => AppScope(
     state: app,
-    child: AnimatedBuilder(
-      animation: app,
-      builder: (context, _) {
-        final color = Color(app.value('accentColor').toInt());
-        return MaterialApp(
-          debugShowCheckedModeBanner: false,
-          navigatorObservers: [observer],
-          builder: (context, child) =>
-              NavigationActivity(observer: observer, child: child!),
-          title: 'Jellume',
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          theme: ThemeData(
-            useMaterial3: true,
-            brightness: Brightness.light,
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: color,
-              primary: color,
-              surface: const Color(0xffedf2f8),
-            ),
-            scaffoldBackgroundColor: const Color(0xffedf2f8),
-            fontFamily: 'PingFang SC',
-            textTheme: ThemeData.light().textTheme.apply(
-              bodyColor: const Color(0xff202b3d),
-              displayColor: const Color(0xff202b3d),
-            ),
-            splashFactory: NoSplash.splashFactory,
-            dividerColor: const Color(0x1165738a),
-            filledButtonTheme: FilledButtonThemeData(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 14,
-                ),
-              ),
-            ),
-            inputDecorationTheme: InputDecorationTheme(
-              filled: true,
-              fillColor: Colors.white.withValues(alpha: .52),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 16,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(18),
-                borderSide: BorderSide.none,
-              ),
-            ),
-            chipTheme: ChipThemeData(
-              backgroundColor: Colors.white.withValues(alpha: .45),
-              side: BorderSide.none,
-              shape: const StadiumBorder(),
-            ),
-          ),
-          home: const MobileShell(),
-        );
-      },
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      navigatorObservers: [observer],
+      builder: (context, child) =>
+          NavigationActivity(observer: observer, child: child!),
+      title: 'Jellume',
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: _theme,
+      home: const MobileShell(),
     ),
   );
 }

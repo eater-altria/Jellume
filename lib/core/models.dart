@@ -11,6 +11,18 @@ String string(Object? value, [String fallback = '']) =>
 double number(Object? value, [double fallback = 0]) =>
     value is num && value.isFinite ? value.toDouble() : fallback;
 
+// Numbering is optional metadata: an absent/invalid index is not episode 0.
+int? _mediaIndex(Object? value) {
+  if (value is String) return _mediaIndex(int.tryParse(value.trim()));
+  if (value is! num ||
+      !value.isFinite ||
+      value < 0 ||
+      value != value.truncate()) {
+    return null;
+  }
+  return value.toInt();
+}
+
 class Server {
   final String id, name, address, protocol, userId, userName, token, deviceId;
   final bool authorizationOnly;
@@ -108,12 +120,31 @@ class MediaItem {
     'Tag',
   ].contains(type);
   bool get isEpisode => type == 'Episode';
-  String get displayTitle => isEpisode
-      ? '${seriesName.isEmpty ? name : seriesName} · S${number(data['ParentIndexNumber']).toInt().toString().padLeft(2, '0')}E${number(data['IndexNumber']).toInt().toString().padLeft(2, '0')} $name'
-      : name;
+  int? get episodeNumber => _mediaIndex(data['IndexNumber']);
+  int? get seasonNumber => _mediaIndex(data['ParentIndexNumber']);
+  String get episodeSummary {
+    final parts = [
+      if (seriesName.isNotEmpty) seriesName,
+      if (episodeNumber != null) '第$episodeNumber集',
+    ];
+    return parts.isEmpty ? name : parts.join(' · ');
+  }
+
+  String get displayTitle {
+    if (!isEpisode) return name;
+    final code = [
+      if (seasonNumber != null) 'S${seasonNumber.toString().padLeft(2, '0')}',
+      if (episodeNumber != null) 'E${episodeNumber.toString().padLeft(2, '0')}',
+    ].join();
+    return [
+      if (seriesName.isNotEmpty) seriesName,
+      [if (code.isNotEmpty) code, name].join(' '),
+    ].join(' · ');
+  }
+
   String get subtitle => [
     if (year > 0) '$year',
-    if (isEpisode) '第 ${number(data['IndexNumber']).toInt()} 集',
+    if (isEpisode && episodeNumber != null) '第 $episodeNumber 集',
     if (duration.inMinutes > 0) '${duration.inMinutes} 分钟',
   ].join(' · ');
   MediaItem withUserData(Json patch) => MediaItem({

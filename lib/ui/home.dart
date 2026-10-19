@@ -71,12 +71,11 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     }
     final api = AppScope.of(context).api(server);
     final heroes = controller?.heroes ?? <MediaItem>[];
+    final hero = controller?.hero;
     final sections = controller?.sections.toList() ?? [];
     final highContrast = MediaQuery.highContrastOf(context);
     return Ambient(
-      image: controller?.hero == null
-          ? null
-          : api.artwork(controller!.hero!, 'Backdrop', 1920),
+      image: hero == null ? null : api.artwork(hero, 'Backdrop', 1920),
       child: RefreshIndicator(
         onRefresh: load,
         child: CustomScrollView(

@@ -26,11 +26,17 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 - 在当前服务器内搜索，查看观看记录，并管理媒体收藏。
 - 详情页展示电影与剧集介绍、季集、演职人员和类似作品，以及可用媒体版本、轨道与文件信息。
 
+剧集卡片、详情与播放标题按服务器返回的季 / 集号显示，兼容整数和整数字符串；缺失或无效编号时省略对应编号，不再默认显示为第 0 集。服务器明确返回的 0 编号仍保留，不根据观看进度猜测集数。
+
 ### 原生视频播放
 
 - 使用 media_kit / mpv 播放，支持从上次位置继续观看，并向服务器回传播放进度。
 - 提供横竖屏播放、倍速、音量、音轨与字幕选择、章节跳转和相邻剧集切换。
 - 根据服务器返回的媒体信息协商播放方式，并提供媒体版本与码率选择。
+
+播放器主控件提供“上一个视频 / 下一个视频”，与“显示上一个 / 下一个视频按钮”设置联动。所有操作按钮保持同一行，进度条在上方；窄屏按钮超出可用宽度时横向滑动，不换行或缩小点击区域。选季播放沿用当季列表；从单集入口进入时自动读取所属剧集的服务端列表，按返回顺序切换，首尾按钮禁用，列表失败可在更多播放设置中重试。独立电影未提供播放列表时不显示切换按钮。切换保留横竖屏、画面模式、倍速、音量与应用亮度，回传旧视频进度并取消旧会话请求。
+
+视频画面左半边上下滑动调节应用亮度（5%–100%），右半边调节播放器音量（0%–100%，开启音量增强时上限 150%），画面显示当前百分比。退出播放恢复进入时的应用亮度状态；手势不写入设置，原来的单击、双击和长按倍速继续可用。
 
 具体可播放格式与表现取决于设备、原生解码能力及服务器提供的媒体源；不同编解码、字幕和转码场景仍需实测。
 
@@ -64,6 +70,8 @@ SenPlayer 对齐依据为桌面参考项目的源码和其 SenPlayer 6.2.2 连�
 已有合成服务器下的 iOS 原生流程验证及 Android release 安装、启动记录；真实 Jellyfin / Emby 部署兼容、Android 完整功能流程、真机解码、HDR、性能和 WebDAV 原生全流程需要独立验证。`web/` 是保留的平台工程，不代表 Web 播放和功能兼容已验收。
 
 首页媒体分区已改为按可见区域懒加载，保留各行横向滚动位置；内容面板复用已模糊的背景，避免整条长列表再次进行背景模糊与折射。导航、弹层和播放控件仍保留原玻璃效果。封面按显示区域和设备像素比解码，保持原图比例及 cover / contain 行为，减少小卡片使用大图的内存与纹理开销。这些改动消除了明确的额外渲染工作，但尚无 Android 真机优化前后帧耗时对比，不能据此承诺特定帧率。
+
+交互时进一步复用主题、玻璃滤镜与首页轮播媒体快照：普通设置变化不再重建整套主题，搜索输入仅更新输入区域，媒体结果仍按原来的 450 ms 防抖查询。滤镜在圆角物理尺寸或 shader 程序变化时重建，动态背景、模糊强度、折射、阴影及布局保持原有逻辑。带阴影的玻璃卡片仍独立处理背景；原生像素检查确认直接共享这些卡片的背景输入会改变阴影，不能仅凭主机组件测试采用该方案。
 
 ## 产品标识
 
@@ -150,6 +158,14 @@ flutter build ios --simulator --debug
 
 2026-10-19 方案 A 正式图标替换后再次通过静态分析、35 项测试、iOS 模拟器 debug 构建与启动，以及 `flutter build apk --release --target-platform android-arm64`。APK 已验证发布签名、应用标识、Android 自适应图标资源及仅含 `arm64-v8a` 原生库。此次无 Android 测试设备，未验证 Android 安装启动或不同桌面的实际裁切效果。
 
+2026-10-19 交互性能优化通过 `flutter analyze` 和 44 项单元 / 组件测试，覆盖主题复用及监听转移、搜索局部更新与迟到响应、首页缓存失效及取消恢复。专用 iPhone 模拟器通过原生玻璃滤镜回归：缓存后的半径 / 像素比更新与新建滤镜像素一致，高对比度往返及动态背景正常；合成首页 / 媒体库滚动流程通过，并检查本轮独立截图。最终代码串行通过 `flutter build ios --simulator --debug` 与完整 `flutter build apk --release --target-platform android-arm64`，APK 签名及仅含 ARM64 原生库检查通过。该滚动运行使用 iOS debug，只验证流程与视觉；本次无 Android 设备，未验证安装启动或优化前后的真机帧耗时。
+
+2026-10-19 剧集编号修复通过 `flutter analyze`、49 项单元 / 组件测试与 `flutter build ios --simulator --debug`。回环 HTTP 测试覆盖 Jellyfin / Emby 的继续观看和接下来响应；专用 iPhone 模拟器通过手机、平板尺寸及 1.5 倍字号的编号显示断言，包含缺失、无效及明确的 0 编号，并检查三种布局的原生截图。验证使用合成媒体，未验证实际服务器返回的编号或 Android 真机显示。
+
+2026-10-19 播放器切换与亮度 / 音量手势通过 `flutter analyze`、61 项单元 / 组件测试及专用 iPhone 模拟器合成媒体回归：主控件切换、重复点击保护、首尾禁用、横屏保持、音量保留、返回续播、旧请求取消、停止进度回传和零有效进度的转码清理均有断言，并检查竖屏手势提示与横屏切换截图。亮度通过原生插件事件及退出读值验证；模拟器不能证明真机面板亮度或扬声器响度。最终串行通过 iOS 模拟器 debug 构建与完整 Android ARM64 release 构建；APK 已校验原发布签名、应用标识和仅含 `arm64-v8a` 原生库。实际服务器与 Android 真机安装、启动及手势效果仍需独立验证。
+
+2026-10-19 播放器按钮单行调整再次通过静态分析、61 项单元 / 组件测试及专用 iPhone 模拟器播放回归，检查了竖屏与横屏单行截图。220 / 320 / 800 宽度的大字号组件测试验证所有按钮同高排列、点击尺寸保留和横向滑动后的操作可达。最终串行通过 iOS 模拟器 debug 与 Android ARM64 release 构建；本轮未验证 Android 真机显示。
+
 ### 原生集成测试
 
 测试服务器仅监听开发机 `127.0.0.1:5277`，使用合成媒体和虚构账号，不读取桌面项目数据。以下命令面向同一台 Mac 上的 iOS Simulator；真机及 Android 模拟器不能直接沿用此回环地址。
@@ -173,6 +189,21 @@ flutter drive --driver=test_driver/integration_test.dart \
 # 两种协议的固定 SenPlayer 标识、登录顺序与通用设置（含大字号）
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/client_identity_native_test.dart -d <iOS模拟器UDID>
+
+# 玻璃滤镜复用、动态背景、圆角/像素比更新与高对比度往返
+# 使用原生后端验证 shader；此项不需要合成服务器或已保存账号
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/glass_native_test.dart -d <iOS模拟器UDID>
+
+# 剧集集号显示：手机、平板尺寸、大字号、缺失编号及明确的 0 编号
+# 使用内存合成媒体；此项不需要合成服务器或已保存账号
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/episode_number_native_test.dart -d <iOS模拟器UDID>
+
+# 播放器主控件切换、左右滑动亮度 / 音量、续播与迟到会话取消
+# 需要上述合成媒体服务器；只使用内存测试账号，不加载已保存连接
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/player_controls_native_test.dart -d <iOS模拟器UDID>
 
 # 浏览生命周期、封面回退、分类与收藏
 flutter drive --driver=test_driver/integration_test.dart \
@@ -202,6 +233,8 @@ adb -s <Android设备ID> reverse --remove tcp:5277
 ```
 
 该采样流程只使用内存中的合成连接，不读取或覆盖已保存账号和设置。预热后分别记录首页和媒体库网格的滚动帧耗时，输出到 `build/integration_response_data.json` 的 `home_scroll` 与 `library_scroll`。比较 UI / raster 的平均值、P90、P99 与设备帧预算（60 Hz 为 16.67 ms，120 Hz 为 8.33 ms）；不要将测试通过等同于性能达标。测试服务仍只监听开发机回环地址，通过 adb reverse 连接；需要其他测试地址时可传入 `--dart-define=TEST_SERVER_URL=<测试服务地址>`。
+
+需要截图对照时可追加 `--dart-define=CAPTURE_RENDERING=true --dart-define=CAPTURE_PREFIX=android-after`，保存为 `docs/verification/android-after-library.png` 与 `android-after-home-rows.png`。使用不同前缀保留前后记录；截图在采样结束后进行，避免 Android 截图表面转换影响帧耗时。
 
 ## 项目结构
 

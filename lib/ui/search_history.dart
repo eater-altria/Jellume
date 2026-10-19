@@ -70,6 +70,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   }
 
   void search() {
+    debounce?.cancel();
     needsSearch = false;
     submittedTerm = query.text.trim();
     pager?.dispose();
@@ -128,39 +129,38 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
           child: Glass(
             padding: EdgeInsets.zero,
             radius: 24,
-            child: TextField(
-              controller: query,
-              focusNode: inputFocus,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: '电影、剧集、合集…',
-                prefixIcon: const Icon(CupertinoIcons.search),
-                border: InputBorder.none,
-                filled: false,
-                suffixIcon: query.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: '清空搜索',
-                        icon: const Icon(CupertinoIcons.xmark_circle_fill),
-                        onPressed: () {
-                          query.clear();
-                          search();
-                        },
-                      ),
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: query,
+              builder: (context, value, _) => TextField(
+                controller: query,
+                focusNode: inputFocus,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '电影、剧集、合集…',
+                  prefixIcon: const Icon(CupertinoIcons.search),
+                  border: InputBorder.none,
+                  filled: false,
+                  suffixIcon: value.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空搜索',
+                          icon: const Icon(CupertinoIcons.xmark_circle_fill),
+                          onPressed: () {
+                            query.clear();
+                            search();
+                          },
+                        ),
+                ),
+                onSubmitted: (_) => search(),
+                onChanged: (_) {
+                  debounce?.cancel();
+                  pager?.pause();
+                  needsSearch = true;
+                  debounce = Timer(const Duration(milliseconds: 450), () {
+                    if (isPageActive) search();
+                  });
+                },
               ),
-              onSubmitted: (_) {
-                debounce?.cancel();
-                search();
-              },
-              onChanged: (_) {
-                debounce?.cancel();
-                pager?.pause();
-                needsSearch = true;
-                setState(() {});
-                debounce = Timer(const Duration(milliseconds: 450), () {
-                  if (isPageActive) search();
-                });
-              },
             ),
           ),
         ),

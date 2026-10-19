@@ -13,6 +13,9 @@ class HomeController extends ChangeNotifier {
   bool _refreshPending = false;
   Object? error;
   String? heroId;
+  List<MediaItem>? _heroes;
+  final Map<String, List<MediaItem>> _heroRows = {};
+  Map<String, MediaItem> _heroesById = {};
   HomeController(this.api, {this.active = true});
 
   Iterable<MapEntry<String, MediaPager>> get sections sync* {
@@ -22,16 +25,27 @@ class HomeController extends ChangeNotifier {
   }
 
   List<MediaItem> get heroes {
-    final ids = <String>{};
-    return sections
-        .where((e) => !['resume', 'next'].contains(e.key))
-        .expand((e) => e.value.items)
-        .where((i) => !i.isContainer && ids.add(i.id))
-        .toList();
+    if (_heroes != null) return _heroes!;
+    final byId = <String, MediaItem>{};
+    _heroRows.clear();
+    for (final entry in sections) {
+      if (entry.key == 'resume' || entry.key == 'next') continue;
+      _heroRows[entry.key] = entry.value.items;
+      for (final item in entry.value.items) {
+        if (!item.isContainer) byId.putIfAbsent(item.id, () => item);
+      }
+    }
+    _heroesById = byId;
+    // Keep a stable snapshot while a row loads, fails, or the carousel changes
+    // selection. Callers must not be able to mutate this cached collection.
+    return _heroes = List.unmodifiable(byId.values);
   }
 
-  MediaItem? get hero =>
-      heroes.where((i) => i.id == heroId).firstOrNull ?? heroes.firstOrNull;
+  MediaItem? get hero {
+    final items = heroes;
+    return _heroesById[heroId] ?? items.firstOrNull;
+  }
+
   void selectHero(MediaItem item) {
     if (heroId == item.id || disposed) return;
     heroId = item.id;
@@ -53,7 +67,14 @@ class HomeController extends ChangeNotifier {
     }, scope);
   }
 
-  void _changed() {
+  void _rowChanged(String key, MediaPager pager) {
+    // MediaPager replaces its items list only when media actually changes.
+    // Loading/error notifications do not require scanning every library again.
+    if (key != 'resume' &&
+        key != 'next' &&
+        !identical(_heroRows[key], pager.items)) {
+      _heroes = null;
+    }
     if (!disposed) notifyListeners();
   }
 
@@ -75,6 +96,9 @@ class HomeController extends ChangeNotifier {
       work.check();
       if (disposed) return;
       libraries = views.items;
+      // Discovery may remove or reorder libraries even if retained rows keep
+      // the same items until their refresh requests complete.
+      _heroes = null;
       final keys = ['resume', 'next', ...libraries.map((l) => l.id)];
       for (final key in rows.keys.where((k) => !keys.contains(k)).toList()) {
         rows.remove(key)!.dispose();
@@ -85,7 +109,8 @@ class HomeController extends ChangeNotifier {
         if (existing == null) {
           final pager = MediaPager(
             (offset, scope) => _fetch(key, offset, scope),
-          )..addListener(_changed);
+          );
+          pager.addListener(() => _rowChanged(key, pager));
           rows[key] = pager;
           requests.add(pager.load());
         } else {

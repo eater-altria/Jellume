@@ -38,9 +38,9 @@ const server = http.createServer(async(req,res)=>{
   }
   let body='';for await(const chunk of req)body+=chunk;
   const data=body?JSON.parse(body):{};
-  events.push({kind:'api',method:req.method,path:route,rawPath:url.pathname,params:Object.fromEntries([...url.searchParams].filter(([k])=>k!=='api_key')),position:data.PositionTicks,auth:req.headers['x-emby-authorization']?.startsWith('MediaBrowser '),standardAuth:!!req.headers.authorization,ua:req.headers['user-agent']});
+  events.push({kind:'api',method:req.method,path:route,rawPath:url.pathname,params:Object.fromEntries([...url.searchParams].filter(([k])=>k!=='api_key')),position:data.PositionTicks,itemId:data.ItemId,playSessionId:data.PlaySessionId,auth:req.headers['x-emby-authorization']?.startsWith('MediaBrowser '),standardAuth:!!req.headers.authorization,ua:req.headers['user-agent']});
   res.on('close',()=>{if(!res.writableEnded)events.push({kind:'cancelled',path:route,params:Object.fromEntries([...url.searchParams].filter(([k])=>k!=='api_key'))});});
-  const delay = route==='/Users/fixture-user/Views'?control.delayViews:route==='/Users/fixture-user/Items'?control.delayItems:0;
+  const delay = route==='/Users/fixture-user/Views'?control.delayViews:route==='/Users/fixture-user/Items'?control.delayItems:route.endsWith('/PlaybackInfo')?control.delayPlaybackInfo:0;
   if(delay){await new Promise(resolve=>setTimeout(resolve,Math.min(10000,Math.max(0,Number(delay)))));if(res.destroyed)return;}
   if(route==='/System/Info/Public')return json({Id:'synthetic-server',Version:'10.11.0',ProductName:'Jellyfin Server',ServerName:'本地合成影院'});
   if(route==='/Users/AuthenticateByName')return json({AccessToken:'synthetic-token',ServerId:'synthetic-server',User:{Id:'fixture-user',Name:data.Username||'fixture'}});

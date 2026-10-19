@@ -91,11 +91,15 @@ void main() {
     // Capture only after measurements: Android's screenshot surface conversion
     // changes rendering and must not contaminate the timing samples.
     if (const bool.fromEnvironment('CAPTURE_RENDERING')) {
+      const prefix = String.fromEnvironment(
+        'CAPTURE_PREFIX',
+        defaultValue: 'rendering',
+      );
       if (defaultTargetPlatform == TargetPlatform.android) {
         await binding.convertFlutterSurfaceToImage();
         await tester.pump();
       }
-      await binding.takeScreenshot('rendering-library');
+      await binding.takeScreenshot('$prefix-library');
       await tester.tap(find.byType(BackButton).last);
       await tester.pumpAndSettle();
       await tester.timedDrag(
@@ -104,7 +108,7 @@ void main() {
         const Duration(milliseconds: 600),
       );
       await tester.pumpAndSettle();
-      await binding.takeScreenshot('rendering-home-rows');
+      await binding.takeScreenshot('$prefix-home-rows');
     }
     expect(tester.takeException(), isNull);
   });

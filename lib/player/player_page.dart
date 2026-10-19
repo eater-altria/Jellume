@@ -12,6 +12,10 @@ import '../ui/components.dart';
 import '../ui/detail.dart';
 import 'danmaku.dart';
 import 'session.dart';
+import 'queue.dart';
+import 'brightness.dart';
+import 'gesture_surface.dart';
+import 'transport_controls.dart';
 
 class PlayerPage extends StatefulWidget {
   final Server server;
@@ -33,6 +37,10 @@ class PlayerPage extends StatefulWidget {
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   PlaybackSession? session;
+  late MediaItem item = widget.item;
+  PlaybackQueue? queue;
+  final brightness = PlaybackBrightness();
+  bool switching = false, levelDragging = false;
   Timer? hide;
   bool controls = true,
       menuOpen = false,
@@ -40,7 +48,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       fill = false,
       exiting = false;
   double? drag, previousRate;
-  final danmakuService = DanmakuService();
+  DanmakuService danmakuService = DanmakuService();
   RequestScope danmakuScope = RequestScope();
   List<DanmakuComment> comments = [];
   List<Json> choices = [];
@@ -59,11 +67,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.didChangeDependencies();
     if (session != null) return;
     final app = AppScope.of(context);
+    queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
+      ..addListener(update)
+      ..load();
     session =
         PlaybackSession(
             app: app,
             server: widget.server,
-            item: widget.item,
+            item: item,
             requestedSource: widget.sourceId,
             restart: widget.restart,
           )
@@ -80,7 +91,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
+    if (state != AppLifecycleState.resumed && session?.closed == false) {
       session?.player.pause();
       releaseRate();
     }
@@ -91,7 +102,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final seconds = session?.app.value('autoHideControlsSeconds') ?? 3;
     if (seconds <= 0) return;
     hide = Timer(Duration(milliseconds: (seconds * 1000).round()), () {
-      if (mounted && !menuOpen && drag == null) {
+      if (mounted &&
+          !menuOpen &&
+          drag == null &&
+          !levelDragging &&
+          !switching) {
         setState(() => controls = false);
       }
     });
@@ -106,7 +121,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (exiting) return;
     exiting = true;
     hide?.cancel();
-    await session?.stop();
+    try {
+      await session?.stop();
+    } catch (_) {
+      // Keep the close action usable even if a native player fails to dispose.
+    }
+    try {
+      await brightness.close();
+    } catch (_) {}
     await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     if (mounted) Navigator.pop(context);
@@ -295,7 +317,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void chapters() => menu('章节', [
-    for (final chapter in widget.item.chapters)
+    for (final chapter in item.chapters)
       ListTile(
         leading: SizedBox(
           width: 88,
@@ -307,23 +329,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   ? session!.app
                         .api(widget.server)
                         .image(
-                          widget.item.id,
+                          item.id,
                           'Chapter',
-                          index: widget.item.chapters.indexOf(chapter),
+                          index: item.chapters.indexOf(chapter),
                           tag: chapter['ImageTag'],
                           width: 180,
                         )
-                  : session!.app
-                        .api(widget.server)
-                        .artwork(widget.item, 'Thumb'),
+                  : session!.app.api(widget.server).artwork(item, 'Thumb'),
             ),
           ),
         ),
         title: Text(
-          string(
-            chapter['Name'],
-            '章节 ${widget.item.chapters.indexOf(chapter) + 1}',
-          ),
+          string(chapter['Name'], '章节 ${item.chapters.indexOf(chapter) + 1}'),
         ),
         subtitle: Text(
           clockTime(
@@ -343,7 +360,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
   ]);
   void versions() => menu('媒体版本与码率', [
-    for (final source in widget.item.sources)
+    for (final source in item.sources)
       ListTile(
         title: Text(string(source['Name'], '原始版本')),
         trailing: source['Id'] == session!.source?['Id']
@@ -403,6 +420,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> loadDanmaku({Json? choice, bool search = false}) async {
     final s = session!;
+    final service = danmakuService;
+    final media = item;
     final generation = ++danmakuGeneration;
     danmakuScope.cancel();
     danmakuScope = RequestScope();
@@ -413,6 +432,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     });
     try {
       List<DanmakuComment>? result;
+      List<Json>? foundChoices;
+      Json? foundChoice;
       if (s.app.text('danmakuSource') == 'server' &&
           !search &&
           choice == null) {
@@ -420,7 +441,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             .api(widget.server)
             .request(
               'GET',
-              '/api/danmu/${Uri.encodeComponent(widget.item.id)}/raw',
+              '/api/danmu/${Uri.encodeComponent(media.id)}/raw',
               scope: work,
               redirects: false,
               maxBytes: 16 * 1024 * 1024,
@@ -430,23 +451,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         final base = s.app.text('danmakuApiUrl');
         if (base.isEmpty) throw const FormatException('请先在设置 → 弹幕中填写 API 地址');
         final selected =
-            choice ??
-            (search ? null : await danmakuService.match(base, widget.item));
+            choice ?? (search ? null : await service.match(base, media));
         if (selected != null) {
-          result = await danmakuService.load(base, string(selected['id']));
-          selectedChoice = selected;
+          result = await service.load(base, string(selected['id']));
+          foundChoice = selected;
         } else {
-          choices = await danmakuService.search(
+          foundChoices = await service.search(
             base,
-            widget.item.seriesName.isEmpty
-                ? widget.item.name
-                : widget.item.seriesName,
+            media.seriesName.isEmpty ? media.name : media.seriesName,
           );
         }
       }
       if (mounted && !work.cancelled && generation == danmakuGeneration) {
         setState(() {
           if (result != null) comments = result;
+          if (foundChoice != null) selectedChoice = foundChoice;
+          if (foundChoices != null) choices = foundChoices;
           danmakuLoading = false;
         });
       }
@@ -568,21 +588,65 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> adjacent(int direction) async {
-    final index = widget.queue.indexWhere((i) => i.id == widget.item.id);
-    final next = index + direction;
-    if (index < 0 || next < 0 || next >= widget.queue.length) return;
-    await session!.stop();
-    if (mounted) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PlayerPage(
-            server: widget.server,
-            item: widget.queue[next],
-            queue: widget.queue,
-          ),
-        ),
+    final target = queue?.adjacent(direction);
+    final old = session;
+    if (target == null || old == null || switching || exiting) return;
+    final volume = old.player.state.volume;
+    final rate = previousRate ?? old.player.state.rate;
+    setState(() {
+      switching = true;
+      controls = true;
+    });
+    hide?.cancel();
+    danmakuGeneration++;
+    danmakuScope.cancel();
+    danmakuService.close();
+    old.removeListener(update);
+    try {
+      await old.stop();
+      if (!mounted || exiting) return;
+      final app = old.app;
+      final targetItem = app.current(widget.server, target);
+      final replacement = PlaybackSession(
+        app: app,
+        server: widget.server,
+        item: targetItem,
       );
+      try {
+        await replacement.player.setVolume(volume);
+        await replacement.player.setRate(rate);
+      } catch (_) {
+        replacement.dispose();
+        rethrow;
+      }
+      if (!mounted || exiting) {
+        replacement.dispose();
+        return;
+      }
+      setState(() {
+        item = targetItem;
+        drag = null;
+        previousRate = null;
+        levelDragging = false;
+        comments = [];
+        choices = [];
+        selectedChoice = null;
+        danmakuError = null;
+        danmakuLoading = false;
+        danmakuService = DanmakuService();
+        session = replacement..addListener(update);
+        switching = false;
+      });
+      old.dispose();
+      queue!.select(item);
+      session!.open();
+      if (app.flag('danmakuEnabled')) loadDanmaku();
+      armHide();
+    } catch (e) {
+      if (mounted && !exiting) {
+        setState(() => switching = false);
+        toast(context, '视频切换失败，请关闭播放后重试');
+      }
     }
   }
 
@@ -619,7 +683,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         versions();
       },
     ),
-    if (widget.item.chapters.isNotEmpty)
+    if (item.chapters.isNotEmpty)
       ListTile(
         leading: const Icon(CupertinoIcons.list_bullet),
         title: const Text('章节'),
@@ -667,16 +731,27 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       },
     ),
     if (session!.app.flag('showSwitchMediaButton') &&
-        widget.queue.isNotEmpty) ...[
+        queue?.hasContext == true) ...[
+      if (queue!.loading) const ListTile(title: Text('正在加载剧集列表…')),
+      if (queue!.error != null)
+        ListTile(
+          title: const Text('剧集列表加载失败，点击重试'),
+          onTap: () {
+            Navigator.pop(context);
+            queue!.load();
+          },
+        ),
       ListTile(
-        title: const Text('上一集'),
+        title: const Text('上一个视频'),
+        enabled: !switching && queue!.adjacent(-1) != null,
         onTap: () {
           Navigator.pop(context);
           adjacent(-1);
         },
       ),
       ListTile(
-        title: const Text('下一集'),
+        title: const Text('下一个视频'),
+        enabled: !switching && queue!.adjacent(1) != null,
         onTap: () {
           Navigator.pop(context);
           adjacent(1);
@@ -709,6 +784,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     danmakuGeneration++;
     danmakuScope.cancel();
     danmakuService.close();
+    queue?.removeListener(update);
+    queue?.dispose();
+    brightness.close().catchError((Object _) {});
     session?.removeListener(update);
     session?.dispose();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -732,6 +810,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 fit: StackFit.expand,
                 children: [
                   Video(
+                    key: ObjectKey(s),
                     controller: s.video,
                     controls: NoVideoControls,
                     fit: fill ? BoxFit.cover : BoxFit.contain,
@@ -747,26 +826,43 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       area: s.app.value('danmakuArea'),
                       opacity: s.app.value('danmakuOpacity'),
                     ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: () {
-                      setState(() => controls = !controls);
-                      if (controls) armHide();
-                    },
-                    onDoubleTap: () => s.player.playOrPause(),
-                    onLongPressStart: (details) {
-                      previousRate = state!.rate;
-                      s.player.setRate(
-                        details.localPosition.dx <
-                                MediaQuery.sizeOf(context).width / 2
-                            ? s.app.value('longPressLeftRate')
-                            : s.app.value('longPressRightRate'),
-                      );
-                    },
-                    onLongPressEnd: (_) => releaseRate(),
-                    onLongPressCancel: releaseRate,
+                  IgnorePointer(
+                    ignoring: switching || exiting,
+                    child: PlaybackGestureSurface(
+                      key: ObjectKey(s),
+                      brightness: brightness,
+                      readVolume: () => s.player.state.volume,
+                      setVolume: s.player.setVolume,
+                      maxVolume: s.app.flag('audioBoost') ? 150 : 100,
+                      onStart: () {
+                        levelDragging = true;
+                        hide?.cancel();
+                        releaseRate();
+                      },
+                      onEnd: () {
+                        levelDragging = false;
+                        armHide();
+                      },
+                      onError: (_) => toast(context, '调节失败，请重试'),
+                      onTap: () {
+                        setState(() => controls = !controls);
+                        if (controls) armHide();
+                      },
+                      onDoubleTap: () => s.player.playOrPause(),
+                      onLongPressStart: (details) {
+                        previousRate = state!.rate;
+                        s.player.setRate(
+                          details.localPosition.dx <
+                                  MediaQuery.sizeOf(context).width / 2
+                              ? s.app.value('longPressLeftRate')
+                              : s.app.value('longPressRightRate'),
+                        );
+                      },
+                      onLongPressEnd: (_) => releaseRate(),
+                      onLongPressCancel: releaseRate,
+                    ),
                   ),
-                  if (s.loading || (state?.buffering ?? false))
+                  if (switching || s.loading || (state?.buffering ?? false))
                     const Center(
                       child: CircularProgressIndicator(
                         color: Colors.white,
@@ -803,7 +899,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  widget.item.displayTitle,
+                                  item.displayTitle,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -823,7 +919,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  if (controls && s.error == null)
+                  if (controls && !switching)
                     SafeArea(
                       child: Align(
                         alignment: Alignment.bottomCenter,
@@ -907,28 +1003,35 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                         ),
                                       ],
                                     ),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        IconButton(
-                                          tooltip: state.playing ? '暂停' : '播放',
-                                          onPressed: () {
-                                            s.player.playOrPause();
-                                            activity();
-                                          },
-                                          color: Colors.white,
-                                          icon: Icon(
-                                            state.playing
-                                                ? CupertinoIcons.pause_fill
-                                                : CupertinoIcons.play_fill,
-                                          ),
-                                        ),
-                                        if (s.app.flag('showSkipButtons') ||
-                                            c.maxWidth > 600) ...[
-                                          IconButton(
-                                            tooltip: '后退',
-                                            onPressed: () {
+                                    PlaybackTransportControls(
+                                      playing: state.playing,
+                                      showSwitch:
+                                          s.app.flag('showSwitchMediaButton') &&
+                                          queue?.hasContext == true,
+                                      onPrevious:
+                                          !switching &&
+                                              queue?.adjacent(-1) != null
+                                          ? () => adjacent(-1)
+                                          : null,
+                                      onNext:
+                                          !switching &&
+                                              queue?.adjacent(1) != null
+                                          ? () => adjacent(1)
+                                          : null,
+                                      onPlayPause:
+                                          switching ||
+                                              s.loading ||
+                                              s.error != null
+                                          ? null
+                                          : () {
+                                              s.player.playOrPause();
+                                              activity();
+                                            },
+                                      onRewind:
+                                          !switching &&
+                                              (s.app.flag('showSkipButtons') ||
+                                                  c.maxWidth > 600)
+                                          ? () {
                                               s.seek(
                                                 state.position -
                                                     Duration(
@@ -940,15 +1043,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                     ),
                                               );
                                               activity();
-                                            },
-                                            color: Colors.white,
-                                            icon: const Icon(
-                                              CupertinoIcons.gobackward_15,
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: '前进',
-                                            onPressed: () {
+                                            }
+                                          : null,
+                                      onForward:
+                                          !switching &&
+                                              (s.app.flag('showSkipButtons') ||
+                                                  c.maxWidth > 600)
+                                          ? () {
                                               s.seek(
                                                 state.position +
                                                     Duration(
@@ -960,13 +1061,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                     ),
                                               );
                                               activity();
-                                            },
-                                            color: Colors.white,
-                                            icon: const Icon(
-                                              CupertinoIcons.goforward_15,
-                                            ),
-                                          ),
-                                        ],
+                                            }
+                                          : null,
+                                      actions: [
                                         IconButton(
                                           tooltip: '弹幕',
                                           onPressed: () {

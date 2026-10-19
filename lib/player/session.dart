@@ -32,6 +32,7 @@ class PlaybackSession extends ChangeNotifier {
   Duration lastPosition = Duration.zero;
   bool hasValidPosition = false;
   Future<void> _reportQueue = Future.value();
+  Future<void>? _stopJob;
   PlaybackSession({
     required this.app,
     required this.server,
@@ -334,7 +335,9 @@ class PlaybackSession extends ChangeNotifier {
     hasValidPosition = true;
   }
 
-  Future<void> stop() async {
+  Future<void> stop() => _stopJob ??= _stop();
+
+  Future<void> _stop() async {
     if (closed) return;
     final wasReady = ready;
     final body = reportBody();
@@ -356,11 +359,13 @@ class PlaybackSession extends ChangeNotifier {
       await s.cancel();
     }
     await player.dispose();
-    if (wasReady && hasValidPosition) {
+    if ((wasReady && hasValidPosition) || transcode) {
       _reportQueue = _reportQueue.then((_) async {
-        try {
-          await app.api(server).post('/Sessions/Playing/Stopped', body: body);
-        } catch (_) {}
+        if (wasReady && hasValidPosition) {
+          try {
+            await app.api(server).post('/Sessions/Playing/Stopped', body: body);
+          } catch (_) {}
+        }
         if (transcode) {
           try {
             await app

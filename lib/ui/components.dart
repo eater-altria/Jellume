@@ -19,6 +19,7 @@ class Glass extends StatefulWidget {
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool dark, prominent;
+
   const Glass({
     super.key,
     required this.child,
@@ -33,7 +34,12 @@ class Glass extends StatefulWidget {
 }
 
 class _GlassState extends State<Glass> {
+  static final _blur = ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16);
+  static final _prominentBlur = ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10);
   ui.FragmentShader? shader;
+  ui.FragmentProgram? _program;
+  ui.ImageFilter? _refraction;
+  double? _physicalRadius;
   @override
   void dispose() {
     shader?.dispose();
@@ -43,23 +49,31 @@ class _GlassState extends State<Glass> {
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.highContrastOf(context);
-    ui.ImageFilter filter = ui.ImageFilter.blur(
-      sigmaX: widget.prominent ? 10 : 16,
-      sigmaY: widget.prominent ? 10 : 16,
-    );
+    ui.ImageFilter filter = widget.prominent ? _prominentBlur : _blur;
     if (!reduced &&
         widget.prominent &&
         ui.ImageFilter.isShaderFilterSupported &&
         Glass.program != null) {
-      shader ??= Glass.program!.fragmentShader();
-      shader!.setFloat(
-        2,
-        widget.radius * MediaQuery.devicePixelRatioOf(context),
-      );
-      filter = ui.ImageFilter.compose(
-        outer: ui.ImageFilter.shader(shader!),
-        inner: filter,
-      );
+      final radius = widget.radius * MediaQuery.devicePixelRatioOf(context);
+      if (_program != Glass.program) {
+        shader?.dispose();
+        _program = Glass.program;
+        shader = _program!.fragmentShader();
+        _refraction = null;
+      }
+      // Recreating shader filters for unrelated rebuilds also constructs native
+      // filters during equality checks. Retain the existing native filter.
+      // The engine supplies size/input each frame, so only our radius/program
+      // changes require a new filter; the live backdrop is never snapshotted.
+      if (_refraction == null || _physicalRadius != radius) {
+        _physicalRadius = radius;
+        shader!.setFloat(2, radius);
+        _refraction = ui.ImageFilter.compose(
+          outer: ui.ImageFilter.shader(shader!),
+          inner: _prominentBlur,
+        );
+      }
+      filter = _refraction!;
     }
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -493,7 +507,7 @@ class MediaCard extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
                   media.isEpisode
-                      ? '${media.seriesName} · 第${number(media.data['IndexNumber']).toInt()}集'
+                      ? media.episodeSummary
                       : '${media.year}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

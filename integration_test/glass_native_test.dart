@@ -1,0 +1,14 @@
+import 'dart:ui' as ui;
+import 'package:integration_test/integration_test.dart';
+import 'package:jellume/ui/components.dart';
+import '../test/glass_rendering_test.dart' as regression;
+
+Future<void> main() async {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  Glass.program = await ui.FragmentProgram.fromAsset(
+    'shaders/liquid_glass.frag',
+  );
+  // Run the same pixel and lifecycle checks on the native rendering backend,
+  // including refraction (unavailable in the host widget-test backend).
+  regression.main();
+}

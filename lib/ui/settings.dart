@@ -558,7 +558,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                         ),
                         toggle(app, 'autoFullscreenOnPlay', '开始播放时横屏'),
                         toggle(app, 'showSkipButtons', '显示快进快退按钮'),
-                        toggle(app, 'showSwitchMediaButton', '显示切换剧集入口'),
+                        toggle(app, 'showSwitchMediaButton', '显示上一个 / 下一个视频按钮'),
                         toggle(app, 'showScreenshotButton', '显示截图入口'),
                       ]),
                     ],
@@ -570,7 +570,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                             style: TextStyle(fontSize: 14),
                           ),
                           subtitle: Text(
-                            '双击画面暂停 / 播放；长按左右两侧临时变速',
+                            '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调播放器音量',
                             style: TextStyle(fontSize: 11),
                           ),
                         ),
