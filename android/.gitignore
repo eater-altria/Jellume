@@ -1,0 +1,14 @@
+# Keep the Gradle Wrapper scripts and JAR versioned for reproducible builds.
+/.gradle
+/.kotlin/
+/build/
+/captures/
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks

@@ -1,0 +1,339 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:my_jellyfin_mobile/core/api.dart';
+import 'package:my_jellyfin_mobile/core/models.dart';
+import 'package:my_jellyfin_mobile/core/pagination.dart';
+import 'package:my_jellyfin_mobile/player/danmaku.dart';
+import 'package:my_jellyfin_mobile/sync/server_sync.dart';
+
+const server = Server(
+  id: 'local',
+  name: 'Fixture',
+  address: 'https://fixture.invalid/proxy/emby',
+  protocol: 'emby',
+  userId: 'u',
+  userName: 'fixture',
+  token: 'synthetic',
+  deviceId: 'device',
+);
+void main() {
+  test(
+    'WebDAV performs conditional round trips, rejects stale writes and cancels slow reads',
+    () async {
+      final fixture = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final pending = Completer<void>();
+      String? stored;
+      var revision = 0, puts = 0;
+      fixture.listen((req) async {
+        expect(
+          req.headers.value('authorization'),
+          'Basic ${base64Encode(utf8.encode('fixture:fixture'))}',
+        );
+        if (req.uri.path == '/slow') {
+          if (!pending.isCompleted) pending.complete();
+          return;
+        }
+        if (req.method == 'PUT') {
+          puts++;
+          final body = await utf8.decoder.bind(req).join();
+          final valid = stored == null
+              ? req.headers.value('if-none-match') == '*'
+              : req.headers.value('if-match') == '"$revision"';
+          if (valid) {
+            stored = body;
+            revision++;
+            req.response.statusCode = 204;
+          } else {
+            req.response.statusCode = 412;
+          }
+        } else if (stored == null) {
+          req.response.statusCode = 404;
+        } else {
+          req.response.headers.set('etag', '"$revision"');
+          req.response.write(stored);
+        }
+        await req.response.close();
+      });
+      final dav = WebDav();
+      final uri = syncAddress('http://127.0.0.1:${fixture.port}/directory');
+      addTearDown(() async {
+        dav.close();
+        await fixture.close(force: true);
+      });
+      expect((await dav.read(uri, 'fixture', 'fixture')).body, isNull);
+      await dav.write(uri, 'fixture', 'fixture', 'encrypted-one', create: true);
+      final first = await dav.read(uri, 'fixture', 'fixture');
+      expect(first, (body: 'encrypted-one', etag: '"1"'));
+      await dav.write(
+        uri,
+        'fixture',
+        'fixture',
+        'encrypted-two',
+        etag: first.etag,
+        create: false,
+      );
+      await expectLater(
+        dav.write(
+          uri,
+          'fixture',
+          'fixture',
+          'stale',
+          etag: first.etag,
+          create: false,
+        ),
+        throwsFormatException,
+      );
+      await expectLater(
+        dav.write(
+          uri,
+          'fixture',
+          'fixture',
+          'unsafe',
+          etag: 'W/"2"',
+          create: false,
+        ),
+        throwsFormatException,
+      );
+      expect(puts, 3);
+      expect((await dav.read(uri, 'fixture', 'fixture')).body, 'encrypted-two');
+      final slow = dav.read(uri.replace(path: '/slow'), 'fixture', 'fixture');
+      final cancelled = expectLater(slow, throwsA(anything));
+      await pending.future;
+      dav.close();
+      await cancelled;
+    },
+  );
+  test(
+    'proxy prefixes, advertised aliases and external credential isolation',
+    () {
+      final api = MediaApi(server);
+      expect(
+        api.resolveMedia('/emby/Videos/1/stream?custom=a').path,
+        '/proxy/emby/Videos/1/stream',
+      );
+      expect(
+        api.resolveMedia('/proxy/emby/Videos/1/stream').path,
+        '/proxy/emby/Videos/1/stream',
+      );
+      expect(api.resolveMedia('//cdn.invalid/video?auth=own').queryParameters, {
+        'auth': 'own',
+      });
+      expect(
+        api
+            .resolveMedia('https://cdn.invalid/video?api_key=external')
+            .queryParameters['api_key'],
+        'external',
+      );
+      expect(
+        api
+            .resolveMedia('/Videos/1?X-Emby-Token=existing')
+            .queryParameters
+            .containsKey('api_key'),
+        false,
+      );
+      expect(
+        normalizeAddress(
+          'https://fixture.invalid/proxy',
+          newProtocol: 'emby',
+        ).path,
+        '/proxy/emby',
+      );
+      expect(
+        normalizeAddress(
+          'https://fixture.invalid/proxy/emby',
+          newProtocol: 'emby',
+        ).path,
+        '/proxy/emby',
+      );
+    },
+  );
+  test(
+    'HTTP authentication, POST payload, redirects and active cancellation',
+    () async {
+      final fixture = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var leaked = false;
+      other.listen((req) {
+        leaked = true;
+        req.response.close();
+      });
+      final seen = <String, String>{};
+      final pending = Completer<void>();
+      fixture.listen((req) async {
+        if (req.uri.path.endsWith('login')) {
+          seen['auth'] = req.headers.value('x-emby-authorization') ?? '';
+          seen['ua'] = req.headers.value('user-agent') ?? '';
+          seen['body'] = await utf8.decoder.bind(req).join();
+          req.response.write('{"ok":true}');
+          await req.response.close();
+        } else if (req.uri.path.endsWith('redirect')) {
+          req.response.statusCode = 302;
+          req.response.headers.set(
+            'location',
+            'http://127.0.0.1:${other.port}/leak',
+          );
+          await req.response.close();
+        } else {
+          if (!pending.isCompleted) pending.complete();
+        }
+      });
+      final local = Server.fromJson({
+        ...server.toJson(),
+        'address': 'http://127.0.0.1:${fixture.port}/proxy',
+      });
+      final api = MediaApi(local);
+      await api.post('login', body: {'Username': 'fixture', 'Pw': 'fixture'});
+      expect(seen['auth'], startsWith('MediaBrowser '));
+      expect(seen['ua'], 'SenPlayer/6.2.2');
+      expect(jsonDecode(seen['body']!)['Pw'], 'fixture');
+      await expectLater(api.get('redirect'), throwsA(isA<ApiException>()));
+      expect(leaked, false);
+      final scope = RequestScope();
+      final job = api.get('slow', scope: scope);
+      final assertion = expectLater(job, throwsA(isA<Cancelled>()));
+      await pending.future;
+      scope.cancel();
+      await assertion;
+      await fixture.close(force: true);
+      await other.close(force: true);
+    },
+  );
+  test(
+    'pager advances wire offset and ignores cancelled late results',
+    () async {
+      final offsets = <int>[];
+      final late = Completer<MediaPage>();
+      final pager = MediaPager((offset, scope) async {
+        offsets.add(offset);
+        if (offset == 2) return late.future;
+        return MediaPage([
+          MediaItem({'Id': 'a'}),
+          MediaItem({'Id': 'a'}),
+        ], 4);
+      });
+      await pager.load();
+      expect(pager.items.length, 1);
+      expect(pager.offset, 2);
+      final job = pager.load();
+      pager.cancel();
+      late.complete(
+        MediaPage([
+          MediaItem({'Id': 'late'}),
+        ], 4),
+      );
+      await job;
+      expect(pager.items.single.id, 'a');
+      expect(offsets, [0, 2]);
+      pager.dispose();
+    },
+  );
+  test(
+    'XML and JSON parsing reject executable declarations and skip advanced modes',
+    () {
+      final parsed = parseDanmaku(
+        '<i><d p="1,1,24,16711680">hello &amp; world</d><d p="2,7,24,0">code</d><d p="3,6,24,255">reverse</d></i>',
+      );
+      expect(parsed.length, 2);
+      expect(parsed.first.text, 'hello & world');
+      expect(parsed.first.color, 0xff0000);
+      expect(
+        parseDanmaku(
+          '{"comments":[{"p":"1,1,255,123","m":"blue"}]}',
+        ).single.color,
+        255,
+      );
+      expect(
+        () => parseDanmaku(
+          '<!DOCTYPE i [<!ENTITY x SYSTEM "file:///etc/passwd">]><i/>',
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+  test('WebDAV network boundaries match desktop fixtures', () {
+    final values =
+        jsonDecode(
+              File(
+                '../MyJellyfinClient/scripts/fixtures/webdav-addresses.json',
+              ).readAsStringSync(),
+            )
+            as Map;
+    for (final address in values['allowed'] as List) {
+      expect(() => syncAddress(address), returnsNormally, reason: address);
+    }
+    for (final address in values['denied'] as List) {
+      expect(
+        () => syncAddress(address),
+        throwsFormatException,
+        reason: address,
+      );
+    }
+  });
+  test(
+    'sync AES-GCM interoperates with Node WebCrypto and validates import atomically',
+    () async {
+      const passphrase = 'synthetic-test-passphrase';
+      final encrypted = await encryptSnapshot([server], passphrase);
+      final result = await Process.run('node', [
+        '-e',
+        r'''
+const c=require('node:crypto');const j=JSON.parse(process.argv[1]);const ciphertext=Buffer.from(j.ciphertext,'base64');const k=c.pbkdf2Sync(process.argv[2],Buffer.from(j.salt,'base64'),600000,32,'sha256');const d=c.createDecipheriv('aes-256-gcm',k,Buffer.from(j.iv,'base64'));d.setAAD(Buffer.from('myjellyfinclient-servers:1'));d.setAuthTag(ciphertext.subarray(-16));console.log(Buffer.concat([d.update(ciphertext.subarray(0,-16)),d.final()]).toString());
+''',
+        encrypted,
+        passphrase,
+      ]);
+      expect(result.exitCode, 0);
+      expect(
+        (jsonDecode(result.stdout as String)['servers'] as List)
+            .single['deviceId'],
+        'device',
+      );
+      expect(
+        (await decryptSnapshot(encrypted, passphrase)).single.token,
+        'synthetic',
+      );
+      await expectLater(
+        decryptSnapshot(encrypted, 'wrong-passphrase'),
+        throwsFormatException,
+      );
+      expect(
+        () => validateServers([server.toJson(), server.toJson()]),
+        throwsFormatException,
+      );
+      final imported = Server.fromJson({...server.toJson(), 'id': 'remote'});
+      final plan = planImport([server], [imported]);
+      expect(plan.updated, 1);
+      expect(plan.servers.single.id, 'local');
+      // Deterministic reverse vector: Node encrypts the desktop envelope, then
+      // Dart restores it without losing legacy optional whitelist fields.
+      final legacy = {...server.toJson(), 'clientName': 'Legacy Client'}
+        ..remove('userName');
+      final nodeEncrypted = await Process.run('node', [
+        '-e',
+        r'''
+const c=require('node:crypto');const salt=Buffer.from(Array.from({length:16},(_,i)=>i));const iv=Buffer.from(Array.from({length:12},(_,i)=>i+16));const key=c.pbkdf2Sync(process.argv[2],salt,600000,32,'sha256');const enc=c.createCipheriv('aes-256-gcm',key,iv);enc.setAAD(Buffer.from('myjellyfinclient-servers:1'));const payload=JSON.stringify({format:'myjellyfinclient-servers',version:1,servers:[JSON.parse(process.argv[1])]});const ciphertext=Buffer.concat([enc.update(payload),enc.final(),enc.getAuthTag()]);console.log(JSON.stringify({format:'myjellyfinclient-servers',version:1,algorithm:'PBKDF2-SHA256/AES-256-GCM',iterations:600000,salt:salt.toString('base64'),iv:iv.toString('base64'),ciphertext:ciphertext.toString('base64')}));
+''',
+        jsonEncode(legacy),
+        passphrase,
+      ]);
+      expect(nodeEncrypted.exitCode, 0);
+      final restored = (await decryptSnapshot(
+        nodeEncrypted.stdout as String,
+        passphrase,
+      )).single;
+      expect(restored.clientName, 'Legacy Client');
+      expect(restored.userName, '');
+      expect(
+        validateServers([restored.toJson()]).single.clientName,
+        'Legacy Client',
+      );
+      expect(
+        planImport([server], [restored]).servers.single.clientName,
+        'Legacy Client',
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+}

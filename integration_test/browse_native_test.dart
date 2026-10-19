@@ -1,0 +1,246 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:integration_test/integration_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_jellyfin_mobile/core/api.dart';
+import 'package:my_jellyfin_mobile/core/state.dart';
+import 'package:my_jellyfin_mobile/main.dart';
+import 'package:my_jellyfin_mobile/ui/browse.dart';
+import 'package:my_jellyfin_mobile/ui/components.dart';
+import 'package:my_jellyfin_mobile/ui/home.dart';
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const protocol = String.fromEnvironment(
+    'TEST_PROTOCOL',
+    defaultValue: 'jellyfin',
+  );
+  testWidgets(
+    'native browsing: $protocol lifecycle, fallback, facets and favorites',
+    (tester) async {
+      MediaKit.ensureInitialized();
+      Glass.program = await ui.FragmentProgram.fromAsset(
+        'shaders/liquid_glass.frag',
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final app = AppState(prefs);
+      await app.load();
+      final originalServers = [...app.servers],
+          originalSettings = {...app.settings};
+      final originalActive = app.activeId;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await app.saveServers(originalServers);
+        await prefs.setString('settings', jsonEncode(originalSettings));
+        if (originalActive == null) {
+          await prefs.remove('activeServer');
+        } else {
+          await prefs.setString('activeServer', originalActive);
+        }
+      });
+      final base = Uri.parse('http://127.0.0.1:5277');
+      Future<void> control(Map<String, int> value) =>
+          http.post(base.resolve('/fixture/control'), body: jsonEncode(value));
+      Future<List<dynamic>> events() async =>
+          jsonDecode((await http.get(base.resolve('/fixture/events'))).body)
+              as List;
+      Future<void> frames([int count = 6]) async {
+        for (var i = 0; i < count; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
+      Future<void> waitFor(Finder finder) async {
+        for (var i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
+          await frames(1);
+        }
+        expect(finder, findsWidgets);
+      }
+
+      Future<void> waitEvent(bool Function(dynamic) predicate) async {
+        for (var i = 0; i < 60; i++) {
+          if ((await events()).any(predicate)) return;
+          await frames(1);
+        }
+        fail('Expected native HTTP event missing');
+      }
+
+      await http.get(base.resolve('/fixture/reset'));
+      app.servers = [];
+      app.activeId = null;
+      app.settings = {...AppState.defaults};
+      final server = await app.connect(
+        name: '本地合成影院',
+        address: '$base/proxy',
+        protocol: protocol,
+        username: 'fixture',
+        password: 'fixture',
+        scope: RequestScope(),
+      );
+      await app.select(server);
+      expect(server.protocol, protocol);
+      expect(
+        server.address.endsWith(protocol == 'emby' ? '/proxy/emby' : '/proxy'),
+        true,
+      );
+      final login = (await events()).firstWhere(
+        (e) => e['path'] == '/Users/AuthenticateByName',
+      );
+      expect(login['auth'], true);
+      expect(login['standardAuth'], protocol != 'emby');
+      await tester.pumpWidget(JellyfinMobile(app: app));
+      await waitFor(find.byType(HeroCarousel));
+      await frames(10);
+      final width = MediaQuery.sizeOf(
+        tester.element(find.byType(MobileShell)),
+      ).width;
+      final suffix = '${width >= 700 ? 'ipad' : 'iphone'}-$protocol';
+      Future<void> capture(String name) async {
+        await frames();
+        final bytes = await binding.takeScreenshot('$name-$suffix');
+        await http.post(
+          base.resolve('/fixture/screenshot/$name-$suffix'),
+          body: bytes,
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      await capture('13-home');
+      final oldImage = tester
+          .widget<Ambient>(
+            find
+                .descendant(
+                  of: find.byType(HomePage),
+                  matching: find.byType(Ambient),
+                )
+                .first,
+          )
+          .image;
+      await tester.tap(find.byTooltip('下一张'));
+      await frames();
+      final nextImage = tester
+          .widget<Ambient>(
+            find
+                .descendant(
+                  of: find.byType(HomePage),
+                  matching: find.byType(Ambient),
+                )
+                .first,
+          )
+          .image;
+      expect(nextImage, isNot(oldImage));
+      await control({'delayViews': 6000});
+      final initialViews = (await events())
+          .where(
+            (e) =>
+                e['kind'] == 'api' && e['path'] == '/Users/fixture-user/Views',
+          )
+          .length;
+      await tester.tap(find.byTooltip('刷新首页'));
+      await frames(2);
+      expect(find.byType(HeroCarousel), findsOneWidget);
+      expect(find.byType(LibraryTile), findsWidgets);
+      expect(
+        (await events())
+            .where(
+              (e) =>
+                  e['kind'] == 'api' &&
+                  e['path'] == '/Users/fixture-user/Views',
+            )
+            .length,
+        initialViews + 1,
+      );
+      await tester.tap(find.text('搜索').last);
+      await frames(2);
+      await waitEvent(
+        (e) =>
+            e['kind'] == 'cancelled' &&
+            e['path'] == '/Users/fixture-user/Views',
+      );
+      await control({'delayViews': 0});
+      await tester.tap(find.text('首页').last);
+      await frames(10);
+      expect(
+        (await events())
+            .where(
+              (e) =>
+                  e['kind'] == 'api' &&
+                  e['path'] == '/Users/fixture-user/Views',
+            )
+            .length,
+        initialViews + 2,
+      );
+      await tester.drag(find.byType(LibraryTile).first, const Offset(-600, 0));
+      await frames();
+      await waitFor(find.text('无封面媒体库'));
+      await capture('14-library-fallback');
+      await tester.tap(find.text('无封面媒体库').first);
+      await waitFor(find.byType(BrowsePage));
+      await frames(10);
+      await tester.tap(find.text('类型与风格').last);
+      await waitFor(find.text('科幻'));
+      await capture('15-genres');
+      await tester.tap(find.text('科幻').first);
+      await frames(10);
+      await waitFor(find.byType(MediaCard));
+      await tester.longPress(find.byType(MediaCard).first);
+      await frames();
+      await tester.tap(find.text('收藏').last);
+      await frames(10);
+      await tester.tap(find.text('收藏').last);
+      await frames(10);
+      expect(find.byType(MediaCard), findsOneWidget);
+      await capture('16-favorites-filter');
+      await tester.longPress(find.byType(MediaCard).first);
+      await frames();
+      await capture('19-favorite-actions');
+      await waitFor(find.text('取消收藏'));
+      await tester.tap(find.text('取消收藏'));
+      await frames(10);
+      expect(find.byType(MediaCard), findsNothing);
+      await tester.tap(find.text('全部媒体').last);
+      await frames(10);
+      await tester.tap(find.text('筛选'));
+      await frames(10);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FilterSheet),
+          matching: find.text('2025'),
+        ),
+      );
+      await tester.ensureVisible(find.text('应用筛选'));
+      await tester.tap(find.text('应用筛选'));
+      await frames(10);
+      await capture('17-combined-filters');
+      final latestQuery = (await events()).lastWhere(
+        (e) => e['kind'] == 'api' && e['path'] == '/Users/fixture-user/Items',
+      );
+      expect(latestQuery['params']['Genres'], '科幻');
+      expect(latestQuery['params']['Years'], '2025');
+      await tester.tap(find.byType(BackButton).last);
+      await frames();
+      await tester.tap(find.text('搜索').last);
+      await frames();
+      await control({'delayItems': 6000});
+      await tester.enterText(find.byType(TextField), '远方');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await frames(3);
+      await tester.tap(find.text('设置').last);
+      await frames(3);
+      await waitEvent(
+        (e) => e['kind'] == 'cancelled' && e['params']?['SearchTerm'] == '远方',
+      );
+      await control({'delayItems': 0});
+      await tester.tap(find.text('搜索').last);
+      await frames(10);
+      await waitFor(find.byType(MediaCard));
+      await capture('18-search-resumed');
+      expect(tester.takeException(), isNull);
+    },
+    timeout: const Timeout(Duration(minutes: 6)),
+  );
+}

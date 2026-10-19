@@ -1,0 +1,164 @@
+import 'dart:convert';
+
+typedef Json = Map<String, dynamic>;
+
+Json object(Object? value) =>
+    value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+List<Json> objects(Object? value) =>
+    value is List ? value.whereType<Map>().map(object).toList() : <Json>[];
+String string(Object? value, [String fallback = '']) =>
+    value is String ? value : fallback;
+double number(Object? value, [double fallback = 0]) =>
+    value is num && value.isFinite ? value.toDouble() : fallback;
+
+class Server {
+  final String id, name, address, protocol, userId, userName, token, deviceId;
+  final bool authorizationOnly;
+  final String version, remoteServerId, clientName;
+  const Server({
+    required this.id,
+    required this.name,
+    required this.address,
+    required this.protocol,
+    required this.userId,
+    required this.userName,
+    required this.token,
+    required this.deviceId,
+    this.authorizationOnly = false,
+    this.version = '',
+    this.remoteServerId = '',
+    this.clientName = '',
+  });
+
+  factory Server.fromJson(Json j) => Server(
+    id: string(j['id']),
+    name: string(j['name']),
+    address: string(j['address']),
+    protocol: string(j['protocol'], 'jellyfin'),
+    userId: string(j['userId']),
+    userName: string(j['userName']),
+    token: string(j['token']),
+    deviceId: string(j['deviceId']),
+    authorizationOnly: j['authorizationOnly'] == true,
+    version: string(j['version']),
+    remoteServerId: string(j['remoteServerId']),
+    clientName: string(j['clientName']),
+  );
+  Json toJson() => {
+    'id': id,
+    'name': name,
+    'address': address,
+    'protocol': protocol,
+    'userId': userId,
+    if (userName.isNotEmpty) 'userName': userName,
+    'token': token,
+    'deviceId': deviceId,
+    'authorizationOnly': authorizationOnly,
+    if (version.isNotEmpty) 'version': version,
+    if (remoteServerId.isNotEmpty) 'remoteServerId': remoteServerId,
+    if (clientName.isNotEmpty) 'clientName': clientName,
+  };
+  String get label => protocol == 'emby' ? 'Emby' : 'Jellyfin';
+}
+
+class MediaItem {
+  final Json data;
+  MediaItem(this.data);
+  factory MediaItem.fromJson(Object? json) => MediaItem(object(json));
+  String get id => string(data['Id']);
+  String get name => string(data['Name'], '未命名媒体');
+  String get type => string(data['Type']);
+  String get collectionType => string(data['CollectionType']);
+  String get overview => string(data['Overview']);
+  String get seriesId => string(data['SeriesId']);
+  String get seriesName => string(data['SeriesName']);
+  String get parentId => string(data['ParentId']);
+  int get year => number(data['ProductionYear']).toInt();
+  double get rating => number(data['CommunityRating']);
+  int get ticks => number(
+    data['RunTimeTicks'],
+    number(sources.firstOrNull?['RunTimeTicks']),
+  ).toInt();
+  Duration get duration => Duration(microseconds: ticks ~/ 10);
+  Json get userData => object(data['UserData']);
+  int get positionTicks => number(userData['PlaybackPositionTicks']).toInt();
+  bool get favorite => userData['IsFavorite'] == true;
+  bool get played => userData['Played'] == true;
+  double get progress =>
+      number(
+        userData['PlayedPercentage'],
+        ticks > 0 ? positionTicks / ticks * 100 : 0,
+      ).clamp(0, 100) /
+      100;
+  List<Json> get sources => objects(data['MediaSources']);
+  List<Json> get people => objects(data['People']);
+  List<Json> get chapters => objects(data['Chapters']);
+  List<String> get genres => (data['Genres'] is List)
+      ? (data['Genres'] as List).whereType<String>().toList()
+      : [];
+  bool get isSeries => type == 'Series';
+  bool get isContainer => [
+    'BoxSet',
+    'Folder',
+    'CollectionFolder',
+    'MusicAlbum',
+    'MusicArtist',
+    'Season',
+    'Genre',
+    'Tag',
+  ].contains(type);
+  bool get isEpisode => type == 'Episode';
+  String get displayTitle => isEpisode
+      ? '${seriesName.isEmpty ? name : seriesName} · S${number(data['ParentIndexNumber']).toInt().toString().padLeft(2, '0')}E${number(data['IndexNumber']).toInt().toString().padLeft(2, '0')} $name'
+      : name;
+  String get subtitle => [
+    if (year > 0) '$year',
+    if (isEpisode) '第 ${number(data['IndexNumber']).toInt()} 集',
+    if (duration.inMinutes > 0) '${duration.inMinutes} 分钟',
+  ].join(' · ');
+  MediaItem withUserData(Json patch) => MediaItem({
+    ...data,
+    'UserData': {...userData, ...patch},
+  });
+}
+
+class MediaPage {
+  final List<MediaItem> items;
+  final int? total;
+  final int rawCount;
+  MediaPage(this.items, this.total, {int? rawCount})
+    : rawCount = rawCount ?? items.length;
+  factory MediaPage.parse(Object? value) {
+    final json = object(value);
+    final list = value is List ? value : json['Items'];
+    if (list is! List) throw const FormatException('服务器返回的媒体列表无效');
+    return MediaPage(
+      list.map(MediaItem.fromJson).where((x) => x.id.isNotEmpty).toList(),
+      json['TotalRecordCount'] is num
+          ? number(json['TotalRecordCount']).toInt()
+          : null,
+      rawCount: list.length,
+    );
+  }
+}
+
+String libraryTypes(MediaItem item) => switch (item.collectionType) {
+  'movies' => 'Movie',
+  'tvshows' => 'Series',
+  'boxsets' => 'BoxSet',
+  'music' => 'MusicAlbum',
+  'musicvideos' => 'MusicVideo',
+  'homevideos' => 'Video',
+  _ =>
+    item.type == 'BoxSet'
+        ? 'Movie,Series,BoxSet'
+        : 'Movie,Series,BoxSet,MusicAlbum,Video',
+};
+
+String clockTime(Duration duration) {
+  final s = duration.inSeconds.clamp(0, 359999);
+  return '${s >= 3600 ? '${s ~/ 3600}:' : ''}${((s % 3600) ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+String prettyJson(Object? value) =>
+    const JsonEncoder.withIndent('  ').convert(value);

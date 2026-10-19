@@ -1,0 +1,754 @@
+import 'dart:async';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import '../core/api.dart';
+import '../core/models.dart';
+import '../core/pagination.dart';
+import '../core/home_controller.dart';
+import 'page_visibility.dart';
+import 'browse.dart';
+import 'components.dart';
+import 'servers.dart';
+
+class HomePage extends StatefulWidget {
+  final Server? server;
+  final bool active;
+  final VoidCallback search;
+  const HomePage({
+    super.key,
+    this.server,
+    required this.search,
+    this.active = true,
+  });
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
+  HomeController? controller;
+  @override
+  bool get pageEnabled => widget.active;
+  List<MediaItem> get libraries => controller?.libraries ?? [];
+  Map<String, MediaPager> get rows => controller?.rows ?? {};
+  bool get loading => controller?.loading ?? false;
+  Object? get error => controller?.error;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (controller != null || widget.server == null) return;
+    controller =
+        HomeController(
+            AppScope.of(context).api(widget.server!),
+            active: isPageActive,
+          )
+          ..addListener(update)
+          ..refresh();
+  }
+
+  @override
+  void visibilityChanged(bool active) => controller?.setActive(active);
+  Future<void> load() => controller?.refresh() ?? Future.value();
+  void update() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final server = widget.server;
+    if (server == null) {
+      return FeedbackPane(
+        title: '故事，从连接开始',
+        message: '连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。',
+        icon: CupertinoIcons.play_rectangle,
+        retry: null,
+      );
+    }
+    final api = AppScope.of(context).api(server);
+    final heroes = controller?.heroes ?? <MediaItem>[];
+    return Ambient(
+      image: controller?.hero == null
+          ? null
+          : api.artwork(controller!.hero!, 'Backdrop', 1920),
+      child: RefreshIndicator(
+        onRefresh: load,
+        child: CustomScrollView(
+          key: PageStorageKey('home/${server.id}'),
+          slivers: [
+            SliverToBoxAdapter(
+              child: PageTitle(
+                '现在，开始放映',
+                subtitle: server.name,
+                actions: [
+                  IconButton(
+                    tooltip: '选择服务器',
+                    onPressed: () => sheet(
+                      context,
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SheetHeader('切换服务器'),
+                          ...AppScope.of(context).servers.map(
+                            (s) => ListTile(
+                              leading: ServerIcon(s.protocol),
+                              title: Text(s.name),
+                              subtitle: Text(s.userName),
+                              trailing: s.id == server.id
+                                  ? const Icon(CupertinoIcons.checkmark)
+                                  : null,
+                              onTap: () {
+                                AppScope.of(context).select(s);
+                                Navigator.pop(context);
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                        ],
+                      ),
+                    ),
+                    icon: const Icon(CupertinoIcons.square_stack_3d_up),
+                  ),
+                  IconButton(
+                    tooltip: '搜索',
+                    onPressed: widget.search,
+                    icon: const Icon(CupertinoIcons.search),
+                  ),
+                ],
+              ),
+            ),
+            if (error != null)
+              SliverToBoxAdapter(
+                child: FeedbackPane(
+                  title: '媒体库加载失败',
+                  message: readableError(error!),
+                  retry: load,
+                ),
+              ),
+            if (loading && libraries.isEmpty)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(60),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            if (heroes.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  child: HeroCarousel(
+                    server: server,
+                    items: heroes,
+                    active: isPageActive,
+                    search: widget.search,
+                    onChanged: controller!.selectHero,
+                    refresh: loading ? null : load,
+                  ),
+                ),
+              ),
+            if (libraries.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(22, 0, 22, 14),
+                      child: Text(
+                        '我的媒体',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 116,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: libraries.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, i) {
+                          final lib = libraries[i];
+                          final image =
+                              AppScope.of(context).flag('showPreviewImage')
+                              ? api.artwork(lib)
+                              : null;
+                          return LibraryTile(
+                            server: server,
+                            library: lib,
+                            items: rows[lib.id]?.items ?? const [],
+                            cover: image,
+                            onTap: () => openMedia(context, server, lib),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
+              ),
+            if (rows.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Glass(
+                    prominent: true,
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Column(
+                      children: [
+                        for (final entry in controller!.sections)
+                          MediaSection(
+                            key: ValueKey(entry.key),
+                            active: isPageActive,
+                            server: server,
+                            title: entry.key == 'resume'
+                                ? '继续观看'
+                                : entry.key == 'next'
+                                ? '接下来'
+                                : '最新${libraries.where((l) => l.id == entry.key).firstOrNull?.name ?? ''}',
+                            pager: entry.value,
+                            landscape: ['resume', 'next'].contains(entry.key),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (!loading && error == null && libraries.isEmpty)
+              const SliverToBoxAdapter(
+                child: FeedbackPane(
+                  title: '还没有媒体库',
+                  message: '请先在服务器中添加媒体库，并授予当前账号访问权限。',
+                ),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 120)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class HeroCarousel extends StatefulWidget {
+  final Server server;
+  final List<MediaItem> items;
+  final bool active;
+  final VoidCallback? refresh;
+  final VoidCallback search;
+  final ValueChanged<MediaItem> onChanged;
+  const HeroCarousel({
+    super.key,
+    required this.server,
+    required this.items,
+    required this.active,
+    this.refresh,
+    required this.search,
+    required this.onChanged,
+  });
+  @override
+  State<HeroCarousel> createState() => _HeroCarouselState();
+}
+
+class _HeroCarouselState extends State<HeroCarousel> {
+  int index = 0;
+  final pages = PageController();
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (mounted &&
+          widget.active &&
+          widget.items.length > 1 &&
+          !MediaQuery.disableAnimationsOf(context) &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        pages.animateToPage(
+          (index + 1) % widget.items.length,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeInOut,
+        );
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(HeroCarousel old) {
+    super.didUpdateWidget(old);
+    final currentId = old.items.elementAtOrNull(index)?.id;
+    final next = widget.items.indexWhere((i) => i.id == currentId);
+    final target = next < 0 ? 0 : next;
+    if (target != index) {
+      index = target;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && pages.hasClients) pages.jumpToPage(target);
+      });
+    }
+  }
+
+  void move(int direction) {
+    if (!pages.hasClients || widget.items.length < 2) return;
+    final target = (index + direction) % widget.items.length;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      pages.jumpToPage(target);
+    } else {
+      pages.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) => SizedBox(
+      height: c.maxWidth < 600 ? 390 : 420,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: pages,
+              itemCount: widget.items.length,
+              onPageChanged: (i) {
+                setState(() => index = i);
+                widget.onChanged(widget.items[i]);
+              },
+              itemBuilder: (context, i) {
+                final item = widget.items[i];
+                final app = AppScope.of(context);
+                final api = app.api(widget.server);
+                return GestureDetector(
+                  onTap: () => openMedia(context, widget.server, item),
+                  onLongPress: () => mediaActions(context, widget.server, item),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Artwork(
+                        url: app.flag('showPreviewImage')
+                            ? api.artwork(item, 'Backdrop', 1920) ??
+                                  api.artwork(item)
+                            : null,
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [.3, 1],
+                            colors: [Colors.transparent, Color(0xe6202b3d)],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 24,
+                        right: 24,
+                        bottom: 28,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '为你精选',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                letterSpacing: 3,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              item.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 29,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              [
+                                item.subtitle,
+                                if (item.rating > 0)
+                                  '★ ${item.rating.toStringAsFixed(1)}',
+                              ].where((s) => s.isNotEmpty).join('  '),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12,
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Glass(
+                              dark: true,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 19,
+                                vertical: 12,
+                              ),
+                              radius: 24,
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    CupertinoIcons.play_fill,
+                                    color: Colors.white,
+                                    size: 17,
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    '查看详情',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            Positioned(
+              right: 12,
+              top: 12,
+              child: Glass(
+                dark: true,
+                padding: EdgeInsets.zero,
+                radius: 24,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: '搜索当前服务器',
+                      onPressed: widget.search,
+                      color: Colors.white,
+                      icon: const Icon(CupertinoIcons.search, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: widget.refresh == null ? '正在刷新' : '刷新首页',
+                      onPressed: widget.refresh,
+                      color: Colors.white,
+                      icon: const Icon(
+                        CupertinoIcons.arrow_clockwise,
+                        size: 18,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '上一张',
+                      onPressed: widget.items.length < 2
+                          ? null
+                          : () => move(-1),
+                      color: Colors.white,
+                      icon: const Icon(CupertinoIcons.chevron_left, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: '下一张',
+                      onPressed: widget.items.length < 2 ? null : () => move(1),
+                      color: Colors.white,
+                      icon: const Icon(CupertinoIcons.chevron_right, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (widget.items.length > 1)
+              Positioned(
+                right: 20,
+                bottom: 24,
+                child: Text(
+                  '${index + 1} / ${widget.items.length}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class MediaSection extends StatefulWidget {
+  final Server server;
+  final String title;
+  final MediaPager pager;
+  final bool landscape, active;
+  const MediaSection({
+    super.key,
+    required this.server,
+    required this.title,
+    required this.pager,
+    this.landscape = false,
+    this.active = true,
+  });
+  @override
+  State<MediaSection> createState() => _MediaSectionState();
+}
+
+class _MediaSectionState extends State<MediaSection> {
+  final scroll = ScrollController();
+  @override
+  void initState() {
+    super.initState();
+    scroll.addListener(() {
+      if (widget.active &&
+          scroll.position.extentAfter < 350 &&
+          widget.pager.error == null &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        widget.pager.load();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pager = widget.pager;
+    if (!pager.loading && pager.error == null && pager.items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 8, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => BrowsePage(
+                        server: widget.server,
+                        title: widget.title,
+                        fetch: pager.fetch,
+                        pageSize: pager.batchSize,
+                      ),
+                    ),
+                  ),
+                  child: const Text('查看全部', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+          if (pager.items.isEmpty)
+            SizedBox(
+              height: 100,
+              child: Center(
+                child: pager.error == null
+                    ? const CircularProgressIndicator(strokeWidth: 2)
+                    : TextButton(
+                        onPressed: () => pager.load(),
+                        child: const Text('加载失败，点此重试'),
+                      ),
+              ),
+            )
+          else
+            SizedBox(
+              height: mediaCardExtent(
+                context,
+                widget.landscape ? 235 : 130,
+                landscape: widget.landscape,
+              ),
+              child: ListView.separated(
+                controller: scroll,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                scrollDirection: Axis.horizontal,
+                itemCount:
+                    pager.items.length +
+                    (pager.complete || pager.refreshing ? 0 : 1),
+                separatorBuilder: (_, _) => const SizedBox(width: 13),
+                itemBuilder: (context, i) => i == pager.items.length
+                    ? SizedBox(width: 130, child: PagerFooter(pager: pager))
+                    : SizedBox(
+                        width: widget.landscape ? 235 : 130,
+                        child: MediaCard(
+                          server: widget.server,
+                          item: pager.items[i],
+                          landscape: widget.landscape,
+                          onTap: () =>
+                              openMedia(context, widget.server, pager.items[i]),
+                          onLongPress: () => mediaActions(
+                            context,
+                            widget.server,
+                            pager.items[i],
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class LibraryTile extends StatelessWidget {
+  final Server server;
+  final MediaItem library;
+  final List<MediaItem> items;
+  final String? cover;
+  final VoidCallback onTap;
+  const LibraryTile({
+    super.key,
+    required this.server,
+    required this.library,
+    required this.items,
+    required this.cover,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final preview = app.flag('showPreviewImage');
+    final posters = preview ? items.take(4).toList() : <MediaItem>[];
+    final fallback = DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xffe3edfa), Color(0xfff4e9f6)],
+        ),
+      ),
+      child: Stack(
+        children: [
+          for (final (index, item) in posters.indexed)
+            Positioned(
+              right: 3 + index * 14,
+              top: 12 + index * 2,
+              child: Transform.rotate(
+                angle: (index - 1.5) * .13,
+                child: SizedBox(
+                  width: 54,
+                  height: 82,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: Artwork(
+                      url: app.api(server).artwork(item),
+                      fit: app.flag('thumbnailFill')
+                          ? BoxFit.cover
+                          : BoxFit.contain,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: 12,
+            child: Text(
+              library.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                shadows: [Shadow(color: Colors.white, blurRadius: 10)],
+              ),
+            ),
+          ),
+          if (posters.isEmpty)
+            Positioned(
+              left: 14,
+              top: 16,
+              child: Icon(
+                library.collectionType == 'tvshows'
+                    ? CupertinoIcons.tv
+                    : CupertinoIcons.film,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      button: true,
+      label: library.name,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: 188,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Artwork(
+                  url: preview ? cover : null,
+                  fit: app.flag('thumbnailFill')
+                      ? BoxFit.cover
+                      : BoxFit.contain,
+                  fallback: fallback,
+                ),
+                if (preview && cover != null) ...[
+                  const Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Color(0xaa101c30)],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 12,
+                    child: Text(
+                      library.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

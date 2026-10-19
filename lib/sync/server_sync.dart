@@ -1,0 +1,293 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
+import '../core/api.dart';
+import '../core/models.dart';
+
+const syncFormat = 'myjellyfinclient-servers';
+const syncLimit = 2 * 1024 * 1024;
+final _aad = utf8.encode('$syncFormat:1');
+
+List<Server> validateServers(Object? value) {
+  if (value is! List || value.length > 1000) {
+    throw const FormatException('同步服务器列表无效或过大');
+  }
+  final ids = <String>{};
+  String text(Json row, String key, int max) {
+    final v = row[key];
+    if (v is! String ||
+        v.trim().isEmpty ||
+        v.length > max ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(v)) {
+      throw const FormatException('同步文件包含无效字段');
+    }
+    return v;
+  }
+
+  return value.map((entry) {
+    final row = object(entry);
+    final protocol = text(row, 'protocol', 30);
+    if (!['emby', 'jellyfin'].contains(protocol)) {
+      throw const FormatException('同步文件包含不支持的服务器类型');
+    }
+    final address = text(row, 'address', 8192);
+    normalizeAddress(address);
+    final id = text(row, 'id', 128), device = text(row, 'deviceId', 128);
+    if (!RegExp(r'^[a-zA-Z0-9._-]{1,128}$').hasMatch(id) ||
+        !RegExp(r'^[a-zA-Z0-9._-]{1,128}$').hasMatch(device) ||
+        ['__proto__', 'constructor', 'prototype'].contains(id) ||
+        !ids.add(id)) {
+      throw const FormatException('同步文件包含无效或重复身份');
+    }
+    if (row['authorizationOnly'] != null && row['authorizationOnly'] is! bool) {
+      throw const FormatException('同步鉴权方式无效');
+    }
+    return Server(
+      id: id,
+      name: text(row, 'name', 8192),
+      address: address,
+      protocol: protocol,
+      userId: text(row, 'userId', 1024),
+      userName: row['userName'] == null ? '' : text(row, 'userName', 1024),
+      token: text(row, 'token', 16384),
+      deviceId: device,
+      authorizationOnly: row['authorizationOnly'] == true,
+      version: row['version'] == null ? '' : text(row, 'version', 1024),
+      remoteServerId: row['remoteServerId'] == null
+          ? ''
+          : text(row, 'remoteServerId', 1024),
+      clientName: row['clientName'] == null
+          ? ''
+          : text(row, 'clientName', 1024),
+    );
+  }).toList();
+}
+
+Future<SecretKey> _key(String passphrase, List<int> salt) {
+  if (passphrase.length < 10 ||
+      passphrase.length > 1024 ||
+      passphrase.trim().isEmpty) {
+    throw const FormatException('加密口令须为 10–1024 个字符');
+  }
+  return Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: 600000,
+    bits: 256,
+  ).deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
+}
+
+Future<String> encryptSnapshot(List<Server> servers, String passphrase) async {
+  validateServers(servers.map((s) => s.toJson()).toList());
+  final payload = utf8.encode(
+    jsonEncode({
+      'format': syncFormat,
+      'version': 1,
+      'servers': servers.map((s) => s.toJson()).toList(),
+    }),
+  );
+  if (payload.length > syncLimit ~/ 2) throw const FormatException('同步配置过大');
+  final random = Random.secure();
+  final salt = List.generate(16, (_) => random.nextInt(256));
+  final nonce = List.generate(12, (_) => random.nextInt(256));
+  final box = await AesGcm.with256bits().encrypt(
+    payload,
+    secretKey: await _key(passphrase, salt),
+    nonce: nonce,
+    aad: _aad,
+  );
+  return jsonEncode({
+    'format': syncFormat,
+    'version': 1,
+    'algorithm': 'PBKDF2-SHA256/AES-256-GCM',
+    'iterations': 600000,
+    'salt': base64Encode(salt),
+    'iv': base64Encode(nonce),
+    'ciphertext': base64Encode([...box.cipherText, ...box.mac.bytes]),
+  });
+}
+
+Future<List<Server>> decryptSnapshot(String input, String passphrase) async {
+  if (utf8.encode(input).length > syncLimit) {
+    throw const FormatException('同步配置过大');
+  }
+  final j = object(jsonDecode(input));
+  if (j['format'] != syncFormat ||
+      j['version'] != 1 ||
+      j['algorithm'] != 'PBKDF2-SHA256/AES-256-GCM' ||
+      j['iterations'] != 600000) {
+    throw const FormatException('不支持此同步格式或版本');
+  }
+  final salt = base64Decode(string(j['salt']));
+  final iv = base64Decode(string(j['iv']));
+  final ciphertext = base64Decode(string(j['ciphertext']));
+  if (salt.length != 16 ||
+      iv.length != 12 ||
+      ciphertext.length < 16 ||
+      ciphertext.length > syncLimit ~/ 2 + 16) {
+    throw const FormatException('同步密文格式无效');
+  }
+  List<int> plaintext;
+  try {
+    plaintext = await AesGcm.with256bits().decrypt(
+      SecretBox(
+        ciphertext.sublist(0, ciphertext.length - 16),
+        nonce: iv,
+        mac: Mac(ciphertext.sublist(ciphertext.length - 16)),
+      ),
+      secretKey: await _key(passphrase, salt),
+      aad: _aad,
+    );
+  } catch (_) {
+    throw const FormatException('无法解密配置：口令不正确或文件已损坏');
+  }
+  final payload = object(jsonDecode(utf8.decode(plaintext)));
+  if (payload['format'] != syncFormat || payload['version'] != 1) {
+    throw const FormatException('同步配置版本无效');
+  }
+  return validateServers(payload['servers']);
+}
+
+({List<Server> servers, int added, int updated, int retained}) planImport(
+  List<Server> local,
+  List<Server> incoming,
+) {
+  String key(Server s) =>
+      '${s.protocol}/${normalizeAddress(s.address)}/${s.userId}';
+  final claimed = <String>{};
+  var added = 0, updated = 0;
+  final next = incoming.map((remote) {
+    final matches = local
+        .where((s) => key(s) == key(remote) && !claimed.contains(s.id))
+        .toList();
+    final existing =
+        local.where((s) => s.id == remote.id).firstOrNull ??
+        (matches.length == 1 ? matches.single : null);
+    final id = existing?.id ?? remote.id;
+    if (!claimed.add(id)) throw const FormatException('同步配置身份冲突');
+    existing == null ? added++ : updated++;
+    return Server.fromJson({...remote.toJson(), 'id': id});
+  }).toList();
+  final retained = local.where((s) => !claimed.contains(s.id)).toList();
+  return (
+    servers: [...next, ...retained],
+    added: added,
+    updated: updated,
+    retained: retained.length,
+  );
+}
+
+bool privateHost(String host) {
+  final h = host.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+  if (h == 'localhost' || h == '::1') return true;
+  final ipv4 = h.startsWith('::ffff:') ? h.substring(7) : h;
+  final parts = ipv4.split('.').map(int.tryParse).toList();
+  if (parts.length == 4 &&
+      parts.every((n) => n != null && n >= 0 && n <= 255)) {
+    final a = parts[0]!, b = parts[1]!;
+    return a == 10 ||
+        a == 127 ||
+        (a == 172 && b >= 16 && b <= 31) ||
+        (a == 192 && b == 168) ||
+        (a == 169 && b == 254);
+  }
+  if (h.contains(':') && RegExp(r'^[0-9a-f:]+$').hasMatch(h)) {
+    final first = int.tryParse(h.split(':').first, radix: 16) ?? 0;
+    return first >= 0xfc00 && first <= 0xfdff ||
+        first >= 0xfe80 && first <= 0xfebf;
+  }
+  return false;
+}
+
+Uri syncAddress(String input) {
+  final directory = normalizeAddress(input);
+  if (directory.scheme != 'https' && !privateHost(directory.host)) {
+    throw const FormatException('公网 WebDAV 目录必须使用 HTTPS');
+  }
+  return directory.replace(
+    path:
+        '${directory.path.replaceAll(RegExp(r'/+$'), '')}/myjellyfinclient-servers-v1.json',
+  );
+}
+
+class WebDav {
+  final http.Client client = http.Client();
+  bool closed = false;
+  void close() {
+    closed = true;
+    client.close();
+  }
+
+  Future<({String? body, String? etag})> read(
+    Uri uri,
+    String user,
+    String password,
+  ) async {
+    final response = await send(uri, 'GET', user, password);
+    if (response.statusCode == 404) return (body: null, etag: null);
+    if (response.statusCode != 200) throw ApiException(response.statusCode);
+    final bytes = <int>[];
+    await for (final part in response.stream.timeout(
+      const Duration(seconds: 30),
+    )) {
+      if (closed) throw const Cancelled();
+      if (bytes.length + part.length > syncLimit) {
+        throw const FormatException('同步配置过大');
+      }
+      bytes.addAll(part);
+    }
+    return (body: utf8.decode(bytes), etag: response.headers['etag']);
+  }
+
+  Future<http.StreamedResponse> send(
+    Uri uri,
+    String method,
+    String user,
+    String password, {
+    String? body,
+    String? etag,
+    bool create = false,
+  }) {
+    if (closed) throw const Cancelled();
+    final request = http.Request(method, uri)..followRedirects = false;
+    request.headers['Authorization'] =
+        'Basic ${base64Encode(utf8.encode('$user:$password'))}';
+    if (body != null) {
+      request.body = body;
+      request.headers['Content-Type'] = 'application/json';
+    }
+    if (etag != null) request.headers['If-Match'] = etag;
+    if (create) request.headers['If-None-Match'] = '*';
+    return client.send(request).timeout(const Duration(seconds: 30));
+  }
+
+  Future<void> write(
+    Uri uri,
+    String user,
+    String password,
+    String body, {
+    String? etag,
+    required bool create,
+  }) async {
+    if (!create &&
+        (etag == null || etag.startsWith('W/') || !etag.startsWith('"'))) {
+      throw const FormatException('服务器没有提供强 ETag，无法安全覆盖，请使用支持 ETag 的 WebDAV');
+    }
+    final response = await send(
+      uri,
+      'PUT',
+      user,
+      password,
+      body: body,
+      etag: etag,
+      create: create,
+    );
+    if (response.statusCode == 412) {
+      throw const FormatException('云端配置已改变，请重新预览后再同步');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode);
+    }
+    await response.stream.drain<void>();
+  }
+}

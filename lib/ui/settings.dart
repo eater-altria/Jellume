@@ -1,0 +1,797 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import '../core/models.dart';
+import '../core/state.dart';
+import 'components.dart';
+import 'sync_page.dart';
+
+const settingGroups = <String, (String, IconData)>{
+  'general': ('通用', CupertinoIcons.slider_horizontal_3),
+  'list': ('列表', CupertinoIcons.square_grid_2x2),
+  'playback': ('播放', CupertinoIcons.play_circle),
+  'interface': ('播放界面', CupertinoIcons.rectangle),
+  'gesture': ('手势', CupertinoIcons.hand_draw),
+  'video': ('视频', CupertinoIcons.film),
+  'audio': ('音频', CupertinoIcons.speaker_2),
+  'subtitle': ('字幕', CupertinoIcons.captions_bubble),
+  'danmaku': ('弹幕', CupertinoIcons.text_bubble),
+};
+
+class _SettingField extends StatefulWidget {
+  final String value;
+  final String Function(String) normalize;
+  final void Function(String) onCommit;
+  final InputDecoration decoration;
+  final TextInputType? keyboardType;
+  const _SettingField({
+    super.key,
+    required this.value,
+    required this.normalize,
+    required this.onCommit,
+    required this.decoration,
+    this.keyboardType,
+  });
+  @override
+  State<_SettingField> createState() => _SettingFieldState();
+}
+
+class _SettingFieldState extends State<_SettingField> {
+  late final controller = TextEditingController(text: widget.value);
+  late String committed = widget.value;
+  final focus = FocusNode();
+  @override
+  void initState() {
+    super.initState();
+    focus.addListener(changedFocus);
+  }
+
+  void changedFocus() {
+    if (!focus.hasFocus) commit();
+  }
+
+  void commit() {
+    final next = widget.normalize(controller.text);
+    controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    if (next == committed) return;
+    committed = next;
+    widget.onCommit(next);
+  }
+
+  @override
+  void didUpdateWidget(_SettingField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != oldWidget.value && !focus.hasFocus) {
+      committed = widget.value;
+      controller.text = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    final next = widget.normalize(controller.text), save = widget.onCommit;
+    // A back gesture can remove the field before focus notifications run.
+    // Save after this frame's unmounting, without notifying ancestors mid-build.
+    if (next != committed) scheduleMicrotask(() => save(next));
+    focus.removeListener(changedFocus);
+    focus.dispose();
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+    controller: controller,
+    focusNode: focus,
+    keyboardType: widget.keyboardType,
+    decoration: widget.decoration,
+    onFieldSubmitted: (_) => commit(),
+    onTapOutside: (_) => focus.unfocus(),
+  );
+}
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.only(bottom: 120),
+    children: [
+      const PageTitle('设置', subtitle: '让观看，更合你的心意'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Glass(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            children: [
+              for (final entry in settingGroups.entries)
+                ListTile(
+                  leading: Icon(
+                    entry.value.$2,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(entry.value.$1),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => SettingsDetail(group: entry.key),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 20),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Glass(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (final iptv in [false, true])
+                ListTile(
+                  leading: Icon(
+                    iptv ? CupertinoIcons.tv : CupertinoIcons.folder,
+                  ),
+                  title: Text(iptv ? 'IPTV' : '文件'),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ComingSoonPage(iptv: iptv),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 30),
+      const Center(
+        child: Text(
+          'MyJellyfinClient · Mobile\n为你的私人影院而生',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, height: 1.9, color: Color(0xff8c99af)),
+        ),
+      ),
+    ],
+  );
+}
+
+class SettingsDetail extends StatefulWidget {
+  final String group;
+  const SettingsDetail({super.key, required this.group});
+  @override
+  State<SettingsDetail> createState() => _SettingsDetailState();
+}
+
+class _SettingsDetailState extends State<SettingsDetail> {
+  http.Client? client;
+  bool checking = false;
+  String? updateMessage, releaseVersion;
+  @override
+  void dispose() {
+    client?.close();
+    super.dispose();
+  }
+
+  Future<void> checkUpdate() async {
+    if (checking) return;
+    setState(() {
+      checking = true;
+      updateMessage = null;
+      releaseVersion = null;
+    });
+    final work = http.Client();
+    client = work;
+    try {
+      final response = await work
+          .get(
+            Uri.parse(
+              'https://api.github.com/repos/eater-altria/MyJellyfinClient/releases/latest',
+            ),
+            headers: {'Accept': 'application/vnd.github+json'},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      if (response.statusCode == 404) {
+        updateMessage = '上游项目尚无正式版本';
+      } else if (response.statusCode == 403 || response.statusCode == 429) {
+        updateMessage = 'GitHub 请求受限，请稍后重试';
+      } else if (response.statusCode != 200) {
+        updateMessage = '检查失败（HTTP ${response.statusCode}）';
+      } else {
+        final data = object(jsonDecode(response.body));
+        final version = string(data['tag_name']);
+        if (data['draft'] == true ||
+            data['prerelease'] == true ||
+            !RegExp(r'^v?\d+\.\d+\.\d+$').hasMatch(version)) {
+          updateMessage = '上游返回了无效的正式版本信息';
+        } else {
+          releaseVersion = version;
+          updateMessage = '桌面参考项目最新正式版本：$version。移动版安装包尚未发布。';
+        }
+      }
+    } on TimeoutException {
+      if (mounted) updateMessage = '检查超时，请重试';
+    } catch (_) {
+      if (mounted) updateMessage = '无法连接 GitHub，请检查网络后重试';
+    } finally {
+      work.close();
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  Widget toggle(AppState app, String key, String title, [String? subtitle]) =>
+      SwitchListTile.adaptive(
+        title: Text(title, style: const TextStyle(fontSize: 14)),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle, style: const TextStyle(fontSize: 11, height: 1.6)),
+        value: app.flag(key),
+        onChanged: (v) => app.setSetting(key, v),
+      );
+  Widget choices(
+    AppState app,
+    String key,
+    String title,
+    List<String> options, {
+    List<Object>? values,
+  }) => ListTile(
+    title: Text(title, style: const TextStyle(fontSize: 14)),
+    trailing: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 160),
+      child: DropdownButton<Object>(
+        value: app.settings[key],
+        isExpanded: true,
+        underline: const SizedBox.shrink(),
+        items: List.generate(
+          options.length,
+          (i) => DropdownMenuItem(
+            value: values?[i] ?? options[i],
+            child: Text(
+              options[i],
+              style: const TextStyle(fontSize: 12),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        onChanged: (v) {
+          if (v != null) app.setSetting(key, v);
+        },
+      ),
+    ),
+  );
+  Widget slider(
+    AppState app,
+    String key,
+    String title,
+    double min,
+    double max, {
+    String unit = '',
+    double scale = 1,
+  }) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 14))),
+            Text(
+              '${(app.value(key) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
+              style: const TextStyle(fontSize: 12, color: Color(0xff65738a)),
+            ),
+          ],
+        ),
+        Slider(
+          value: app.value(key).clamp(min, max),
+          min: min,
+          max: max,
+          divisions: max - min >= 10 ? (max - min).round() : 20,
+          onChanged: (v) => app.setSetting(key, v),
+        ),
+      ],
+    ),
+  );
+  Widget group(String title, List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 0, 10),
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 12, color: Color(0xff65738a)),
+          ),
+        ),
+        Glass(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(children: children),
+        ),
+      ],
+    ),
+  );
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Ambient(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  const BackButton(),
+                  Text(
+                    settingGroups[widget.group]!.$1,
+                    style: const TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: switch (widget.group) {
+                    'general' => [
+                      group('个性化', [
+                        const ListTile(
+                          title: Text('主题强调色', style: TextStyle(fontSize: 14)),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          child: Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children:
+                                [
+                                      0xff0a84ff,
+                                      0xff30b0c7,
+                                      0xff34c759,
+                                      0xffbf5af2,
+                                      0xffff9f0a,
+                                      0xffff6482,
+                                      0xffff453a,
+                                      0xff7d7aff,
+                                    ]
+                                    .map(
+                                      (color) => Semantics(
+                                        label: '强调色 ${color.toRadixString(16)}',
+                                        selected:
+                                            app.settings['accentColor'] ==
+                                            color,
+                                        button: true,
+                                        child: GestureDetector(
+                                          onTap: () => app.setSetting(
+                                            'accentColor',
+                                            color,
+                                          ),
+                                          child: CircleAvatar(
+                                            radius: 19,
+                                            backgroundColor: Color(color),
+                                            child:
+                                                app.settings['accentColor'] ==
+                                                    color
+                                                ? const Icon(
+                                                    CupertinoIcons.checkmark,
+                                                    color: Colors.white,
+                                                    size: 18,
+                                                  )
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                          ),
+                        ),
+                        choices(
+                          app,
+                          'defaultModule',
+                          '默认打开',
+                          ['首页', '服务器', '搜索', '观看记录', '设置'],
+                          values: [0, 1, 2, 3, 4],
+                        ),
+                      ]),
+                      group('客户端标识', [
+                        const ListTile(
+                          title: Text('Jellyfin / Emby'),
+                          subtitle: Text(
+                            'SenPlayer / 6.2.2',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        for (final protocol in ['jellyfin', 'emby'])
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: _SettingField(
+                              key: ValueKey('device/$protocol'),
+                              value: app.deviceNameFor(protocol),
+                              normalize: normalizeDeviceName,
+                              decoration: InputDecoration(
+                                labelText:
+                                    '${protocol == 'emby' ? 'Emby' : 'Jellyfin'} 设备名称',
+                              ),
+                              onCommit: (v) => app.setDeviceName(protocol, v),
+                            ),
+                          ),
+                      ]),
+                      group('设备之间', [
+                        ListTile(
+                          leading: const Icon(CupertinoIcons.cloud),
+                          title: const Text(
+                            'WebDAV 服务器同步',
+                            style: TextStyle(fontSize: 14),
+                          ),
+                          trailing: const Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 16,
+                          ),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const SyncPage()),
+                          ),
+                        ),
+                      ]),
+                      group('关于与更新', [
+                        const ListTile(
+                          title: Text('MyJellyfinClient Mobile'),
+                          subtitle: Text('1.0.0 · Flutter 移动版'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              OutlinedButton(
+                                onPressed: checking ? null : checkUpdate,
+                                child: Text(checking ? '正在检查…' : '检查参考项目更新'),
+                              ),
+                              if (updateMessage != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Text(
+                                    updateMessage!,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.6,
+                                    ),
+                                  ),
+                                ),
+                              if (releaseVersion != null)
+                                TextButton(
+                                  onPressed: () => launchUrl(
+                                    Uri.parse(
+                                      'https://github.com/eater-altria/MyJellyfinClient/releases',
+                                    ),
+                                    mode: LaunchMode.externalApplication,
+                                  ),
+                                  child: const Text('前往 GitHub Release'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ]),
+                    ],
+                    'list' => [
+                      group('媒体展示', [
+                        toggle(app, 'thumbnailFill', '缩略图铺满'),
+                        toggle(
+                          app,
+                          'showPreviewImage',
+                          '显示预览图片',
+                          '关闭后不加载海报、详情背景和 LOGO',
+                        ),
+                        toggle(app, 'showPlayProgress', '显示播放进度'),
+                        toggle(app, 'showMediaDuration', '显示媒体时长'),
+                        toggle(app, 'showResolution', '显示分辨率'),
+                        toggle(app, 'simplifyResolution', '简化分辨率'),
+                        toggle(app, 'showFileSize', '显示文件大小'),
+                        toggle(app, 'showFrameRate', '显示帧率'),
+                        toggle(app, 'showNewBadge', '最近添加标记'),
+                        toggle(app, 'showHdrBadge', 'HDR 标记'),
+                        toggle(app, 'showFolderTime', '显示文件夹日期'),
+                        toggle(app, 'preferEmbeddedCover', '优先使用媒体封面'),
+                        slider(
+                          app,
+                          'previewTimePercent',
+                          '章节预览位置',
+                          0,
+                          100,
+                          unit: '%',
+                        ),
+                        toggle(
+                          app,
+                          'sortFoldersSeparately',
+                          '文件夹优先排序',
+                          '下次查询列表时生效',
+                        ),
+                      ]),
+                    ],
+                    'playback' => [
+                      group('进度与跳转', [
+                        toggle(app, 'resumeFromLastPosition', '从上次位置继续播放'),
+                        slider(
+                          app,
+                          'rewindSeconds',
+                          '后退间隔',
+                          5,
+                          120,
+                          unit: ' 秒',
+                        ),
+                        slider(
+                          app,
+                          'forwardSeconds',
+                          '前进间隔',
+                          5,
+                          120,
+                          unit: ' 秒',
+                        ),
+                      ]),
+                      group('缓存', [
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: _SettingField(
+                            value: '${app.value('playerCacheSizeMB').round()}',
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: '预读缓存上限',
+                              suffixText: 'MB',
+                              helperText: '1–8192 MB，下次播放时生效',
+                            ),
+                            normalize: (v) =>
+                                '${(int.tryParse(v) ?? app.value('playerCacheSizeMB').round()).clamp(1, 8192)}',
+                            onCommit: (v) => app.setSetting(
+                              'playerCacheSizeMB',
+                              int.parse(v),
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ],
+                    'interface' => [
+                      group('播放控件', [
+                        slider(
+                          app,
+                          'autoHideControlsSeconds',
+                          '自动隐藏控件',
+                          1,
+                          15,
+                          unit: ' 秒',
+                        ),
+                        toggle(app, 'autoFullscreenOnPlay', '开始播放时横屏'),
+                        toggle(app, 'showSkipButtons', '显示快进快退按钮'),
+                        toggle(app, 'showSwitchMediaButton', '显示切换剧集入口'),
+                        toggle(app, 'showScreenshotButton', '显示截图入口'),
+                      ]),
+                    ],
+                    'gesture' => [
+                      group('触屏操作', [
+                        const ListTile(
+                          title: Text(
+                            '轻点显示 / 隐藏控件',
+                            style: TextStyle(fontSize: 14),
+                          ),
+                          subtitle: Text(
+                            '双击画面暂停 / 播放；长按左右两侧临时变速',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                        choices(
+                          app,
+                          'longPressLeftRate',
+                          '长按左侧倍速',
+                          ['0.25×', '0.5×', '1×', '1.5×', '2×', '3×'],
+                          values: [.25, .5, 1.0, 1.5, 2.0, 3.0],
+                        ),
+                        choices(
+                          app,
+                          'longPressRightRate',
+                          '长按右侧倍速',
+                          ['0.5×', '1×', '1.5×', '2×', '3×'],
+                          values: [.5, 1.0, 1.5, 2.0, 3.0],
+                        ),
+                      ]),
+                    ],
+                    'video' => [
+                      group('解码与截图', [
+                        toggle(app, 'preferHwDecode', '优先硬件加速', '下次播放时生效'),
+                        choices(
+                          app,
+                          'screenshotFormat',
+                          '截图格式',
+                          ['JPEG', 'PNG'],
+                          values: ['jpg', 'png'],
+                        ),
+                        const ListTile(
+                          subtitle: Text(
+                            'HDR 显示和色彩准确性需在支持的真机上单独验证。',
+                            style: TextStyle(fontSize: 11, height: 1.6),
+                          ),
+                        ),
+                      ]),
+                    ],
+                    'audio' => [
+                      group('音轨', [
+                        toggle(app, 'rememberAudioTrack', '记住选择的音轨'),
+                        choices(
+                          app,
+                          'preferredAudioLanguage',
+                          '偏好音频语言',
+                          ['默认', '中文', '英文', '日语'],
+                          values: ['默认', 'chi', 'eng', 'jpn'],
+                        ),
+                        toggle(app, 'audioBoost', '允许音量增益', '播放器音量最高可调至 150%'),
+                      ]),
+                    ],
+                    'subtitle' => [
+                      group('字幕偏好', [
+                        toggle(app, 'rememberSubtitle', '记住选择的字幕'),
+                        choices(
+                          app,
+                          'preferredSubtitleLanguage',
+                          '偏好字幕语言',
+                          ['默认', '简体中文', '繁体中文', '英文', '关闭'],
+                          values: ['默认', '简体中文', '繁体中文', 'eng', '关闭'],
+                        ),
+                        choices(
+                          app,
+                          'externalSubtitleRule',
+                          '外挂字幕规则',
+                          ['同目录同名', '同目录', '不加载'],
+                          values: ['sameFolderSameName', 'sameFolder', 'none'],
+                        ),
+                        const ListTile(
+                          subtitle: Text(
+                            '播放设置中可选择音轨、字幕或导入本地字幕文件。',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ]),
+                    ],
+                    'danmaku' => [
+                      group('弹幕来源', [
+                        toggle(app, 'danmakuEnabled', '启用弹幕'),
+                        choices(
+                          app,
+                          'danmakuSource',
+                          '默认来源',
+                          ['服务器插件', '自定义 API'],
+                          values: ['server', 'api'],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: _SettingField(
+                            value: app.text('danmakuApiUrl'),
+                            normalize: (v) => v.trim(),
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              labelText: '弹弹play 兼容 API 地址',
+                            ),
+                            onCommit: (v) => app.setSetting('danmakuApiUrl', v),
+                          ),
+                        ),
+                      ]),
+                      group('显示与同步', [
+                        slider(
+                          app,
+                          'danmakuOpacity',
+                          '不透明度',
+                          .1,
+                          1,
+                          unit: '%',
+                          scale: 100,
+                        ),
+                        slider(app, 'danmakuFontSize', '字号', 12, 48),
+                        slider(
+                          app,
+                          'danmakuArea',
+                          '显示区域',
+                          .25,
+                          1,
+                          unit: '%',
+                          scale: 100,
+                        ),
+                        slider(
+                          app,
+                          'danmakuDuration',
+                          '显示时长',
+                          4,
+                          20,
+                          unit: ' 秒',
+                          scale: 1 / .7,
+                        ),
+                        slider(
+                          app,
+                          'danmakuOffset',
+                          '时间偏移',
+                          -600,
+                          600,
+                          unit: ' 秒',
+                        ),
+                      ]),
+                    ],
+                    _ => [],
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ComingSoonPage extends StatefulWidget {
+  final bool iptv;
+  const ComingSoonPage({super.key, this.iptv = false});
+  @override
+  State<ComingSoonPage> createState() => _ComingSoonPageState();
+}
+
+class _ComingSoonPageState extends State<ComingSoonPage> {
+  bool network = false;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.transparent,
+    body: Ambient(
+      child: SafeArea(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const BackButton(),
+                Text(
+                  widget.iptv ? 'IPTV' : '文件',
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            if (!widget.iptv)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('本地文件')),
+                    ButtonSegment(value: true, label: Text('网络链接')),
+                  ],
+                  selected: {network},
+                  onSelectionChanged: (s) => setState(() => network = s.first),
+                ),
+              ),
+            Expanded(
+              child: FeedbackPane(
+                title: widget.iptv
+                    ? '精彩，正在路上'
+                    : network
+                    ? '用链接发现更多内容'
+                    : '你的本地放映室',
+                message: widget.iptv
+                    ? 'M3U 播放列表与直播电视即将推出。'
+                    : network
+                    ? '网络链接播放即将推出。'
+                    : '本地文件与文件夹播放即将推出。\n现在可以连接服务器，开始观看。',
+                icon: widget.iptv ? CupertinoIcons.tv : CupertinoIcons.folder,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

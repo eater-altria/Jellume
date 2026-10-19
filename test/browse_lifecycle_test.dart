@@ -1,0 +1,429 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_jellyfin_mobile/core/api.dart';
+import 'package:my_jellyfin_mobile/core/home_controller.dart';
+import 'package:my_jellyfin_mobile/core/models.dart';
+import 'package:my_jellyfin_mobile/core/pagination.dart';
+import 'package:my_jellyfin_mobile/main.dart';
+import 'package:my_jellyfin_mobile/ui/browse.dart';
+import 'package:my_jellyfin_mobile/ui/components.dart';
+import 'package:my_jellyfin_mobile/ui/page_visibility.dart';
+import 'support/fixture_api.dart';
+
+void main() {
+  test(
+    'full detail collections page beyond preview and refetch on refresh',
+    () async {
+      var calls = 0;
+      final pager = MediaPager(
+        fullCollectionPages((scope) async {
+          calls++;
+          return MediaPage(
+            List.generate(calls == 1 ? 81 : 75, (i) => media('item-$i')),
+            81,
+          );
+        }),
+        batchSize: 36,
+      );
+      await pager.load();
+      expect(pager.items.length, 36);
+      await pager.load();
+      await pager.load();
+      expect(pager.items.length, 81);
+      expect(calls, 1);
+      expect(pager.complete, true);
+      await pager.load(refresh: true);
+      expect(pager.items.length, 36);
+      expect(pager.total, 75);
+      expect(calls, 2);
+      pager.dispose();
+    },
+  );
+  testWidgets(
+    'a favorite card can reopen its actions after switching the browse mode',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = FixtureApi(),
+          app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi());
+      final state = FixtureApp(app.preferences, api);
+      var favorite = false;
+      api.onQuery = (params, _) async => MediaPage(
+        params['Filters'] == 'IsFavorite' && !favorite
+            ? []
+            : [media('Alpha', favorite: favorite)],
+        1,
+      );
+      await tester.pumpWidget(
+        AppScope(
+          state: state,
+          child: MaterialApp(
+            home: BrowsePage(
+              server: fixtureServer,
+              title: '电影',
+              container: library,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byType(MediaCard).first);
+      await tester.pumpAndSettle();
+      favorite = true;
+      await tester.tap(find.text('收藏').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收藏').last);
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byType(MediaCard).first);
+      await tester.pumpAndSettle();
+      expect(find.text('取消收藏'), findsOneWidget);
+      favorite = false;
+      await tester.tap(find.text('取消收藏'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MediaCard), findsNothing);
+    },
+  );
+  test(
+    'media patches are isolated when an existing connection changes account or token',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final app = FixtureApp(
+        await SharedPreferences.getInstance(),
+        FixtureApi(),
+      );
+      final item = media('same-id');
+      app.updateUserData(fixtureServer, item, {'IsFavorite': true});
+      expect(app.current(fixtureServer, item).favorite, true);
+      final replacement = Server.fromJson({
+        ...fixtureServer.toJson(),
+        'userId': 'another-user',
+        'token': 'new-token',
+      });
+      app.servers = [replacement];
+      expect(app.current(replacement, item).favorite, false);
+      app.updateUserData(fixtureServer, item, {'Played': true});
+      expect(app.current(replacement, item).played, false);
+      app.updateUserData(replacement, item, {'Played': true});
+      expect(app.current(replacement, item).played, true);
+      final renewed = Server.fromJson({
+        ...replacement.toJson(),
+        'token': 'renewed-token',
+      });
+      app.servers = [renewed];
+      expect(app.current(renewed, item).played, false);
+      app.dispose();
+    },
+  );
+  testWidgets(
+    'retained navigation is capped at twenty pages and still returns to the shell',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          navigatorObservers: [BrowseRouteObserver()],
+          home: const Text('root'),
+        ),
+      );
+      for (var i = 0; i < 25; i++) {
+        unawaited(
+          navigator.currentState!.push(
+            MaterialPageRoute<void>(builder: (_) => Text('page-$i')),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(Text, skipOffstage: false), findsNWidgets(20));
+      for (var i = 0; i < 19; i++) {
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('root'), findsOneWidget);
+      expect(navigator.currentState!.canPop(), false);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  test(
+    'refresh retains items, deduplicates presses, resumes the original operation and rejects late responses',
+    () async {
+      final refresh = Completer<MediaPage>(), resumed = Completer<MediaPage>();
+      var calls = 0;
+      final scopes = <RequestScope>[];
+      final pager = MediaPager((offset, scope) {
+        scopes.add(scope);
+        calls++;
+        return calls == 1
+            ? Future.value(MediaPage([media('old')], 1))
+            : calls == 2
+            ? refresh.future
+            : resumed.future;
+      });
+      await pager.load();
+      final pending = pager.load(refresh: true),
+          duplicate = pager.load(refresh: true);
+      expect(identical(pending, duplicate), true);
+      expect(pager.items.single.id, 'old');
+      expect(pager.refreshing, true);
+      pager.pause();
+      expect(scopes.last.cancelled, true);
+      final restarted = pager.resume();
+      expect(calls, 3);
+      refresh.complete(MediaPage([media('stale')], 1));
+      await pending;
+      expect(pager.items.single.id, 'old');
+      resumed.complete(MediaPage([media('fresh')], 1));
+      await restarted;
+      expect(pager.items.single.id, 'fresh');
+      expect(pager.refreshing, false);
+      pager.dispose();
+    },
+  );
+  test(
+    'removing a favorite restarts a pending page at the corrected server offset',
+    () async {
+      final oldPage = Completer<MediaPage>();
+      final offsets = <int>[];
+      final pager = MediaPager((offset, scope) {
+        offsets.add(offset);
+        if (offsets.length == 1) {
+          return Future.value(MediaPage([media('a'), media('b')], 4));
+        }
+        if (offsets.length == 2) return oldPage.future;
+        return Future.value(MediaPage([media('c'), media('d')], 3));
+      });
+      await pager.load();
+      final old = pager.load();
+      pager.removeWhere((i) => i.id == 'a');
+      await drain();
+      oldPage.complete(MediaPage([media('stale')], 4));
+      await old;
+      expect(offsets, [0, 2, 1]);
+      expect(pager.items.map((i) => i.id), ['b', 'c', 'd']);
+      expect(pager.total, 3);
+      expect(pager.offset, 3);
+      expect(pager.complete, true);
+      pager.dispose();
+    },
+  );
+  test(
+    'home refresh retains row identity, does not blank old media, and updates the selected backdrop',
+    () async {
+      final api = FixtureApi(), home = HomeController(FixtureApi());
+      home.dispose();
+      final controller = HomeController(api);
+      await controller.refresh();
+      final old = controller.rows['movies'];
+      controller.selectHero(old!.items.last);
+      expect(controller.hero!.id, 'Beta');
+      final replacement = Completer<MediaPage>();
+      api.onQuery = (p, s) => replacement.future;
+      final job = controller.refresh();
+      await drain();
+      expect(identical(controller.rows['movies'], old), true);
+      expect(old.items.first.id, 'Alpha');
+      expect(old.refreshing, true);
+      replacement.complete(MediaPage([media('Beta'), media('Gamma')], 2));
+      await job;
+      expect(controller.hero!.id, 'Beta');
+      expect(controller.loading, false);
+      controller.dispose();
+    },
+  );
+  test(
+    'a hidden home cancels discovery and resends it only on reactivation',
+    () async {
+      final api = FixtureApi();
+      final first = Completer<MediaPage>();
+      var viewCalls = 0;
+      api.onViews = (scope) {
+        viewCalls++;
+        return viewCalls == 1
+            ? first.future
+            : Future.value(MediaPage([library], 1));
+      };
+      final home = HomeController(api);
+      final pending = home.refresh();
+      home.setActive(false);
+      expect(api.calls.single.scope.cancelled, true);
+      first.complete(
+        MediaPage([
+          MediaItem({'Id': 'stale', 'Type': 'CollectionFolder'}),
+        ], 1),
+      );
+      await pending;
+      expect(home.libraries, isEmpty);
+      home.setActive(true);
+      await drain();
+      expect(viewCalls, 2);
+      expect(home.libraries.single.id, 'movies');
+      expect(home.rows['movies']!.items.length, 2);
+      home.dispose();
+    },
+  );
+  test(
+    'wire count preserves pagination offsets when malformed rows are filtered',
+    () {
+      final page = MediaPage.parse({
+        'Items': [
+          {'Name': 'missing-id'},
+          {'Id': 'valid'},
+        ],
+        'TotalRecordCount': 3,
+      });
+      expect(page.rawCount, 2);
+      expect(page.items.single.id, 'valid');
+    },
+  );
+  testWidgets(
+    'classification, sort transaction, combined filters and favorite removal use the real browse widgets',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = FixtureApi(),
+          app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi());
+      final state = FixtureApp(app.preferences, api);
+      final navigator = GlobalKey<NavigatorState>(),
+          observer = BrowseRouteObserver();
+      await tester.pumpWidget(
+        AppScope(
+          state: state,
+          child: MaterialApp(
+            navigatorKey: navigator,
+            navigatorObservers: [observer],
+            builder: (context, child) =>
+                NavigationActivity(observer: observer, child: child!),
+            home: BrowsePage(
+              server: fixtureServer,
+              title: '电影',
+              container: library,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsOneWidget);
+      await tester.tap(find.text('类型与风格'));
+      await tester.pumpAndSettle();
+      expect(find.text('科幻'), findsOneWidget);
+      await tester.tap(find.text('科幻'));
+      await tester.pumpAndSettle();
+      expect(
+        api.calls.where((c) => c.kind == 'query').last.params['Genres'],
+        '科幻',
+      );
+      await tester.tap(find.text('收藏'));
+      await tester.pumpAndSettle();
+      expect(
+        api.calls.where((c) => c.kind == 'query').last.params['Filters'],
+        'IsFavorite',
+      );
+      final old = media('Alpha', favorite: true);
+      state.updateUserData(fixtureServer, old, {'IsFavorite': false});
+      await tester.pumpAndSettle();
+      expect(find.text('Alpha'), findsNothing);
+      expect(find.text('Beta'), findsOneWidget);
+      await tester.tap(find.text('↑ 名称'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加日期'));
+      await tester.tap(find.byTooltip('关闭').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('↑ 名称'),
+        findsOneWidget,
+      ); // Closing does not apply a partial choice.
+      await tester.tap(find.text('↑ 名称'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加日期'));
+      await tester.ensureVisible(find.text('降序'));
+      await tester.tap(find.text('降序'));
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      final query = api.calls.where((c) => c.kind == 'query').last.params;
+      expect(query['SortBy'], 'DateCreated');
+      expect(query['SortOrder'], 'Descending');
+      expect(query['Genres'], '科幻');
+      await tester.tap(find.text('筛选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2025'));
+      await tester.tap(find.text('应用筛选'));
+      await tester.pumpAndSettle();
+      expect(
+        api.calls.where((c) => c.kind == 'query').last.params['Years'],
+        '2025',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'search cancelled by a tab switch resumes the submitted query instead of showing an empty result',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = FixtureApi(),
+          app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi());
+      final state = FixtureApp(app.preferences, api);
+      final slow = Completer<MediaPage>();
+      var searches = 0;
+      api.onQuery = (p, scope) {
+        if (p.containsKey('SearchTerm')) {
+          searches++;
+          if (searches == 1) return slow.future;
+        }
+        return Future.value(MediaPage([media('found')], 1));
+      };
+      state.settings['defaultModule'] = 2;
+      await tester.pumpWidget(JellyfinMobile(app: state));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'needle');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      expect(
+        api.calls.where((c) => c.kind == 'query').first.scope.cancelled,
+        true,
+      );
+      slow.complete(MediaPage([media('stale')], 1));
+      await tester.pump();
+      await tester.tap(find.text('搜索').last);
+      await tester.pumpAndSettle();
+      expect(searches, 2);
+      expect(find.text('found'), findsOneWidget);
+      expect(find.text('stale'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    '320px and enlarged system text keep media metadata inside its grid cells',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final app = FixtureApp(
+        await SharedPreferences.getInstance(),
+        FixtureApi(),
+      );
+      tester.view.physicalSize = const Size(320, 760);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: BrowsePage(
+              server: fixtureServer,
+              title: '很长的媒体库名称',
+              container: library,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Alpha'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

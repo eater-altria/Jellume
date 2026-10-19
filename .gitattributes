@@ -1,0 +1,3 @@
+# Normalize text in Git; retain Windows line endings for batch launchers.
+* text=auto eol=lf
+*.bat text eol=crlf
