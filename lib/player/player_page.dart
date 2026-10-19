@@ -393,7 +393,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await FilePicker.platform.saveFile(
         dialogTitle: '保存视频截图',
         fileName:
-            'MyJellyfinClient-${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}',
+            'Jellume-${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}',
         bytes: bytes,
       );
     } catch (e) {

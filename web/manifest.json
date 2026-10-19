@@ -1,11 +1,11 @@
 {
-    "name": "my_jellyfin_mobile",
-    "short_name": "my_jellyfin_mobile",
+    "name": "Jellume",
+    "short_name": "Jellume",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Jellume — your private cinema for Jellyfin and Emby.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'client_identity.dart';
 import 'models.dart';
 
 class Cancelled implements Exception {
@@ -40,7 +41,11 @@ String readableError(Object error) => switch (error) {
   _ => '连接失败，请检查服务器地址和网络后重试',
 };
 
-Uri normalizeAddress(String value, {String? newProtocol}) {
+Uri normalizeAddress(
+  String value, {
+  String? newProtocol,
+  bool stripWebPath = false,
+}) {
   final raw = value.trim();
   var uri = Uri.tryParse(raw.contains('://') ? raw : 'http://$raw');
   if (uri == null ||
@@ -51,7 +56,15 @@ Uri normalizeAddress(String value, {String? newProtocol}) {
       uri.hasQuery) {
     throw const FormatException('请输入有效的 HTTP 或 HTTPS 服务器地址，不含账号、参数或片段');
   }
-  var path = uri.path.replaceAll(RegExp(r'/+$'), '');
+  // Only media login entries are copied from /web. WebDAV and custom danmaku
+  // endpoints may legitimately contain that directory and must retain it.
+  var path = stripWebPath
+      ? uri.path.replaceFirst(
+          RegExp(r'/web(?:/.*)?$', caseSensitive: false),
+          '',
+        )
+      : uri.path;
+  path = path.replaceAll(RegExp(r'/+$'), '');
   if (newProtocol == 'emby' &&
       !RegExp(r'/(emby|mediabrowser)$', caseSensitive: false).hasMatch(path)) {
     path += '/emby';
@@ -61,20 +74,18 @@ Uri normalizeAddress(String value, {String? newProtocol}) {
 
 class MediaApi {
   final Server server;
-  final String Function() deviceName;
-  MediaApi(this.server, {String Function()? deviceName})
-    : deviceName = deviceName ?? (() => 'MyJellyfinClient Mobile');
+  MediaApi(this.server);
   Uri get base => Uri.parse(server.address);
   String get uid => Uri.encodeComponent(server.userId);
   static const fields =
       'Overview,PrimaryImageAspectRatio,DateCreated,MediaSources,MediaStreams,Chapters,ChildCount,RecursiveItemCount,SeriesName,People,Genres,Tags,Studios';
   Json get authFields => {
-    'Client': 'SenPlayer',
-    'Device': deviceName(),
-    'DeviceId': server.deviceId,
-    'Version': '6.2.2',
-    if (server.token.isNotEmpty) 'Token': server.token,
     if (server.userId.isNotEmpty) 'UserId': server.userId,
+    'Client': ClientIdentity.name,
+    'Device': ClientIdentity.device,
+    'DeviceId': server.deviceId,
+    'Version': ClientIdentity.version,
+    if (server.token.isNotEmpty) 'Token': server.token,
   };
   Map<String, String> get headers {
     final auth =
@@ -82,7 +93,7 @@ class MediaApi {
     return {
       'Accept': '*/*',
       'Content-Type': 'application/json',
-      'User-Agent': 'SenPlayer/6.2.2',
+      'User-Agent': ClientIdentity.userAgent,
       if (server.protocol != 'emby' || server.authorizationOnly)
         'Authorization': auth,
       if (!server.authorizationOnly) 'X-Emby-Authorization': auth,
@@ -204,8 +215,8 @@ class MediaApi {
         scope: scope,
       ),
     );
-    if (string(object(result['User'])['Id']).isEmpty ||
-        string(result['AccessToken']).isEmpty) {
+    if (string(object(result['User'])['Id']).trim().isEmpty ||
+        string(result['AccessToken']).trim().isEmpty) {
       throw const FormatException('服务器登录响应无效');
     }
     return result;

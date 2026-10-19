@@ -1,5 +1,5 @@
-name: my_jellyfin_mobile
-description: "MyJellyfinClient 移动客户端，Flutter 原生界面与 mpv 播放。"
+name: jellume
+description: "Jellume 私人影院移动客户端，Flutter 原生界面与 mpv 播放。"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

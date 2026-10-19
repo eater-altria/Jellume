@@ -2,65 +2,50 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_jellyfin_mobile/core/state.dart';
-import 'package:my_jellyfin_mobile/ui/components.dart';
-import 'package:my_jellyfin_mobile/ui/settings.dart';
+import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/settings.dart';
 import 'support/fixture_api.dart';
 
 void main() {
   testWidgets(
-    'protocol device names commit on blur and retain an unfinished edit when leaving',
+    'general settings show a fixed identity without editable device fields',
     (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'settings': '{"deviceName":"Legacy phone"}',
-      });
+      SharedPreferences.setMockInitialValues({});
       final app = FixtureApp(
         await SharedPreferences.getInstance(),
         FixtureApi(),
       );
-      app.settings['deviceName'] = 'Legacy phone';
-      await tester.pumpWidget(
-        AppScope(
-          state: app,
-          child: const MaterialApp(home: SettingsDetail(group: 'general')),
-        ),
-      );
-      final jelly = find.byKey(const ValueKey('device/jellyfin'));
-      final emby = find.byKey(const ValueKey('device/emby'));
-      await tester.scrollUntilVisible(
-        jelly,
-        250,
-        scrollable: find
-            .descendant(
-              of: find.byType(ListView),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.enterText(
-        find.descendant(of: jelly, matching: find.byType(TextFormField)),
-        ' Jellyfin phone ',
-      );
-      await tester.ensureVisible(emby);
-      await tester.tap(
-        find.descendant(of: emby, matching: find.byType(TextFormField)),
-      );
-      await tester.pumpAndSettle();
-      expect(app.deviceNameFor('jellyfin'), 'Jellyfin phone');
-      expect(app.deviceNameFor('emby'), 'Legacy phone');
-      await tester.enterText(
-        find.descendant(of: emby, matching: find.byType(TextFormField)),
-        'Emby tablet',
-      );
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-      expect(app.deviceNameFor('emby'), 'Emby tablet');
-      final saved = jsonDecode(app.preferences.getString('settings')!) as Map;
-      expect(saved['deviceNames'], {
-        'jellyfin': 'Jellyfin phone',
-        'emby': 'Emby tablet',
+      app.settings.addAll({
+        'deviceName': 'Legacy phone',
+        'deviceNames': {'jellyfin': 'Old Jellyfin', 'emby': 'Old Emby'},
       });
-      expect(normalizeDeviceName('\n\r '), 'MyJellyfinClient Mobile');
+      for (final width in [390.0, 820.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 844));
+        await tester.pumpWidget(
+          AppScope(
+            state: app,
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(width == 390 ? 1.5 : 1),
+                ),
+                child: child!,
+              ),
+              home: const SettingsDetail(group: 'general'),
+            ),
+          ),
+        );
+        final identity = find.text('SenPlayer / 6.2.2 · 设备名称：SenPlayer（固定）');
+        await tester.scrollUntilVisible(identity, 200);
+        expect(identity, findsOneWidget);
+        expect(find.byType(TextFormField), findsNothing);
+        expect(find.textContaining('Legacy phone'), findsNothing);
+        expect(find.text('Jellyfin 设备名称'), findsNothing);
+        expect(find.text('Emby 设备名称'), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+      await tester.binding.setSurfaceSize(null);
       app.dispose();
     },
   );

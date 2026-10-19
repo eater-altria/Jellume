@@ -12,7 +12,7 @@ val releaseSigning = Properties().apply {
 }
 
 android {
-    namespace = "app.altriayu.my_jellyfin_mobile"
+    namespace = "app.altriayu.jellume"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.altriayu.my_jellyfin_mobile"
+        applicationId = "app.altriayu.jellume"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -50,6 +50,19 @@ android {
                 "proguard-rules.pro",
             )
         }
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        // Flutter adds multiple default ABI filters, and --target-platform only
+        // limits its AOT output. Also exclude other ABIs from plugin JNI libs.
+        // Scope this to release so debug/profile can still run on emulators.
+        variant.packaging.jniLibs.excludes.addAll(
+            "**/armeabi-v7a/**",
+            "**/x86/**",
+            "**/x86_64/**",
+        )
     }
 }
 

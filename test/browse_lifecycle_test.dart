@@ -2,14 +2,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_jellyfin_mobile/core/api.dart';
-import 'package:my_jellyfin_mobile/core/home_controller.dart';
-import 'package:my_jellyfin_mobile/core/models.dart';
-import 'package:my_jellyfin_mobile/core/pagination.dart';
-import 'package:my_jellyfin_mobile/main.dart';
-import 'package:my_jellyfin_mobile/ui/browse.dart';
-import 'package:my_jellyfin_mobile/ui/components.dart';
-import 'package:my_jellyfin_mobile/ui/page_visibility.dart';
+import 'package:jellume/core/api.dart';
+import 'package:jellume/core/home_controller.dart';
+import 'package:jellume/core/models.dart';
+import 'package:jellume/core/pagination.dart';
+import 'package:jellume/main.dart';
+import 'package:jellume/ui/browse.dart';
+import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/page_visibility.dart';
 import 'support/fixture_api.dart';
 
 void main() {
@@ -372,7 +372,7 @@ void main() {
         return Future.value(MediaPage([media('found')], 1));
       };
       state.settings['defaultModule'] = 2;
-      await tester.pumpWidget(JellyfinMobile(app: state));
+      await tester.pumpWidget(JellumeApp(app: state));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'needle');
       await tester.testTextInput.receiveAction(TextInputAction.search);

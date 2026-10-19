@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import '../core/presentation.dart';
+import 'artwork_image.dart';
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child})
@@ -41,7 +42,7 @@ class _GlassState extends State<Glass> {
 
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.of(context).highContrast;
+    final reduced = MediaQuery.highContrastOf(context);
     ui.ImageFilter filter = ui.ImageFilter.blur(
       sigmaX: widget.prominent ? 10 : 16,
       sigmaY: widget.prominent ? 10 : 16,
@@ -134,11 +135,13 @@ class Ambient extends StatelessWidget {
       ),
       if (image != null && AppScope.of(context).flag('showPreviewImage'))
         Positioned.fill(
-          child: Opacity(
-            opacity: .24,
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35),
-              child: Artwork(url: image, fit: BoxFit.cover),
+          child: RepaintBoundary(
+            child: Opacity(
+              opacity: .24,
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35),
+                child: Artwork(url: image, fit: BoxFit.cover),
+              ),
             ),
           ),
         ),
@@ -173,13 +176,30 @@ class Artwork extends StatelessWidget {
           ),
         );
     if (url == null) return empty;
-    return Image.network(
-      url!,
-      fit: fit,
-      gaplessPlayback: true,
-      excludeFromSemantics: true,
-      errorBuilder: (_, _, _) => empty,
-      loadingBuilder: (_, child, progress) => progress == null ? child : empty,
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = constraints.biggest;
+        final provider = NetworkImage(url!);
+        return Image(
+          image: size.isFinite && !size.isEmpty
+              ? ArtworkImage(
+                  provider,
+                  width: (size.width * pixelRatio).ceil(),
+                  height: (size.height * pixelRatio).ceil(),
+                  fit: fit,
+                )
+              : provider,
+          fit: fit,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => empty,
+          // Loading progress does not change this placeholder. Avoid rebuilding
+          // every frame/chunk while multiple posters are downloading.
+          frameBuilder: (_, child, frame, synchronous) =>
+              synchronous || frame != null ? child : empty,
+        );
+      },
     );
   }
 }

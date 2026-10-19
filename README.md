@@ -1,8 +1,8 @@
-# MyJellyfinClient Mobile
+# Jellume
 
 把私人媒体库带到手机上：连接 Jellyfin / Emby，浏览电影与剧集，继续上次的观看进度，在玻璃风格界面中完成选片与播放。
 
-MyJellyfinClient Mobile 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Android，使用 media_kit / mpv 提供原生播放能力。项目参考桌面版 `MyJellyfinClient`，将媒体浏览、播放控制、弹幕和加密连接同步适配到触控界面，并提供手机与平板两种导航布局。
+Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Android，使用 media_kit / mpv 提供原生播放能力。项目参考桌面版 `MyJellyfinClient`，将媒体浏览、播放控制、弹幕和加密连接同步适配到触控界面，并提供手机与平板两种导航布局。
 
 本应用需要连接你已有的 Jellyfin / Emby 服务器。媒体内容、账号权限和服务端能力由所连接的服务器提供，应用默认不含媒体资源、演示服务器或预置账号。运行和构建不依赖相邻桌面项目，也不会读取桌面版保存的账号。
 
@@ -15,6 +15,9 @@ MyJellyfinClient Mobile 是基于 Flutter 开发的独立移动客户端，面�
 - 支持 Jellyfin 与 Emby 登录，保存多个服务器连接并切换使用。
 - 提供连接新增、编辑、删除和长按排序，使用独立设备身份。
 - 支持带路径前缀的反向代理部署，连接信息保存在本机平台安全存储中。
+- Jellyfin / Emby 的客户端名称与设备名称固定为 `SenPlayer`，版本固定为 `6.2.2`，通用设置仅显示标识；旧设备名称设置和同步连接中的旧客户端名称不影响实际请求，独立设备 ID 保持不变。
+
+请求参照桌面项目已验证的 SenPlayer 连接协议：手选协议后先登录，再携带新会话的 `UserId` / `Token` 读取公开元数据；登录 JSON 同时发送 `Username`、`Pw`、`Password`。API 使用 `MediaBrowser` 鉴权和 `SenPlayer/6.2.2` User-Agent，Jellyfin 发送双鉴权头，Emby 默认使用 `X-Emby-Authorization`，登录后附加 `X-Emby-Token`；已验证的旧 `authorizationOnly` 入口继续保留。新 Emby 地址幂等补 `/emby`，保留反向代理前缀及旧连接已验证入口，并支持去除复制地址中的 `/web/...` 路径。元数据读取失败不丢弃有效登录，登录失败或取消不保存连接，密码不持久化。
 
 ### 浏览、搜索与收藏
 
@@ -56,7 +59,19 @@ MyJellyfinClient Mobile 是基于 Flutter 开发的独立移动客户端，面�
 
 本地文件、网络链接和 IPTV 仍是占位入口。播放器缓存与会话切换、字幕匹配和记忆、弹幕边界、部分设置映射及视觉细节仍需完善。设置中的版本查询针对桌面参考项目，不是移动版自动更新服务。
 
+SenPlayer 对齐依据为桌面参考项目的源码和其 SenPlayer 6.2.2 连接记录，范围是已知连接及 API 鉴权协议；不能据此宣称复刻 SenPlayer 的全部网络行为。参考项目未实现的 `System/Ext/ServerDomains` 备用线路同步本版同样未实现；媒体、封面和字幕继续使用现有移动端链路及实际 mpv 能力协商，外部资源不追加服务器凭据。TLS、真实服务器限制、真机解码及完整 SenPlayer 行为仍需独立验证。
+
 已有合成服务器下的 iOS 原生流程验证及 Android release 安装、启动记录；真实 Jellyfin / Emby 部署兼容、Android 完整功能流程、真机解码、HDR、性能和 WebDAV 原生全流程需要独立验证。`web/` 是保留的平台工程，不代表 Web 播放和功能兼容已验收。
+
+首页媒体分区已改为按可见区域懒加载，保留各行横向滚动位置；内容面板复用已模糊的背景，避免整条长列表再次进行背景模糊与折射。导航、弹层和播放控件仍保留原玻璃效果。封面按显示区域和设备像素比解码，保持原图比例及 cover / contain 行为，减少小卡片使用大图的内存与纹理开销。这些改动消除了明确的额外渲染工作，但尚无 Android 真机优化前后帧耗时对比，不能据此承诺特定帧率。
+
+## 产品标识
+
+产品名称为 **Jellume**，Dart 包名为 `jellume`，Android applicationId / namespace 与 iOS Bundle ID 均为 `app.altriayu.jellume`，iOS 测试包为 `app.altriayu.jellume.RunnerTests`。Web 工程的标题和安装名称也使用 Jellume。
+
+更换包标识后，系统将其视为独立应用，不能直接覆盖旧包，也不会自动迁移旧包的安全存储、连接与设置。需要保留连接时，可在旧版通过 WebDAV 加密同步，再在 Jellume 中预览确认导入；普通设置仍需重新配置。现有本机签名密钥和 `android/key.properties` 不因品牌改名而重命名或替换，下面的密钥路径仅为新配置示例。
+
+应用品牌与连接兼容标识分别维护：已验证的 `SenPlayer/6.2.2` 请求标识继续保留；WebDAV 文件名 `myjellyfinclient-servers-v1.json`、格式标记和加密 AAD 保持兼容。桌面参考项目名称、目录和 GitHub 更新地址仍指向原项目。正式 Logo 采用方案 A 的蓝紫玻璃 j，主图位于 `assets/branding/jellume-icon.png`；已接入 Android（含自适应图标）、iOS 与 Web 图标。
 
 ## 开发环境
 
@@ -97,7 +112,7 @@ flutter build apk --debug
 发布构建使用独立签名。在本机创建 `android/key.properties`：
 
 ```properties
-storeFile=../.signing/myjellyfin-mobile-release.jks
+storeFile=../.signing/jellume-release.jks
 storePassword=REPLACE_WITH_LOCAL_SECRET
 keyAlias=REPLACE_WITH_KEY_ALIAS
 keyPassword=REPLACE_WITH_LOCAL_SECRET
@@ -106,10 +121,12 @@ keyPassword=REPLACE_WITH_LOCAL_SECRET
 `storeFile` 相对 `android/` 解析；示例要求对应密钥已存在。此文件、密钥和密码不得提交。已发布应用的后续更新必须沿用原签名，密钥和配置应单独备份。
 
 ```sh
-flutter build apk --release
+flutter build apk --release --target-platform android-arm64
 ```
 
-默认产物为 `build/app/outputs/flutter-apk/app-release.apk`。仓库不提供预编译安装包。
+默认产物为 `build/app/outputs/flutter-apk/app-release.apk`。release 配置只打包 ARMv8（`arm64-v8a`），不支持 32 位 ARM 或 x86 Android 设备；debug / profile 保留其他架构的测试能力。命令中的 `--target-platform android-arm64` 同时避免编译无用的 Dart AOT 架构。仓库不提供预编译安装包。
+
+发布变体还会排除插件携带的其他 ABI 原生库；仅传入 `--target-platform` 不足以约束这些依赖。2026-10-19 的 release 构建已检查 APK 内只有 `lib/arm64-v8a/`，包含 Flutter AOT、引擎及 mpv 库；本次没有连接 Android 设备，未复验安装、启动或真机帧率。
 
 各平台构建和原生集成测试应串行执行，避免共享生成文件互相覆盖。iOS 集成测试之后构建 Android release 时，使用完整发布命令重新生成插件注册文件，不复用 `--no-pub` 留下的测试插件配置。修改原生依赖或混淆规则后需重新验证 release 包，debug 构建不能代替此项检查。
 
@@ -123,7 +140,15 @@ flutter test
 flutter build ios --simulator --debug
 ```
 
-最近一次仓库整理时，上述检查通过，单元和组件测试共 22 项。构建成功只证明对应目标可构建，不代表真机或实际服务器验收完成。
+本次渲染优化的静态分析、26 项单元和组件测试及 iOS 模拟器 debug 构建通过。新增测试覆盖手机和平板、大字号和高对比度模式的 40 个媒体库懒加载、横向位置恢复，以及图片实际解码尺寸、比例和缓存区分。构建成功只证明对应目标可构建，不代表真机或实际服务器验收完成。
+
+2026-10-19 使用专用 iPhone 模拟器完成 Jellyfin 合成浏览回归、滚动采样入口验证和首页 / 媒体库截图检查。采样流程已验证能输出数据，但此次为 iOS debug 运行，不作为 Android 性能结论。
+
+2026-10-19 固定 SenPlayer 标识的回归通过静态分析及 35 项单元 / 组件测试，覆盖真实回环 HTTP 请求头、登录载荷与顺序、旧连接入口和设备 ID、失败回滚、取消及 WebDAV 地址边界。专用 iPhone 模拟器通过两种协议的原生连接流程，并检查普通与 1.5 倍字号设置截图。此次未验证 Android 真机和真实媒体服务器；未据此宣称完整 SenPlayer 兼容。
+
+2026-10-19 Jellume 品牌改名后重新通过 `flutter analyze`、35 项 `flutter test`、`flutter build ios --simulator --debug` 与完整 `flutter build apk --release`。已在专用 iPhone 模拟器安装、启动新 Bundle ID，并确认显示名称；Android APK 元数据已检查新包名、显示名称和启动 Activity。此次无 Android 设备，未验证 Android 安装启动；正式 Logo 等待选择。
+
+2026-10-19 方案 A 正式图标替换后再次通过静态分析、35 项测试、iOS 模拟器 debug 构建与启动，以及 `flutter build apk --release --target-platform android-arm64`。APK 已验证发布签名、应用标识、Android 自适应图标资源及仅含 `arm64-v8a` 原生库。此次无 Android 测试设备，未验证 Android 安装启动或不同桌面的实际裁切效果。
 
 ### 原生集成测试
 
@@ -145,6 +170,10 @@ node tool/fixture_server.cjs
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/app_test.dart -d <iOS模拟器UDID>
 
+# 两种协议的固定 SenPlayer 标识、登录顺序与通用设置（含大字号）
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/client_identity_native_test.dart -d <iOS模拟器UDID>
+
 # 浏览生命周期、封面回退、分类与收藏
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/browse_native_test.dart \
@@ -157,6 +186,22 @@ flutter drive --driver=test_driver/integration_test.dart \
 ```
 
 测试会写入平台安全存储和设置，并在结束清理阶段尝试恢复原连接与设置，建议使用专门的测试模拟器。素材生成在 `.tmp/fixture/`，截图生成在 `docs/verification/`，均不纳入 Git。结束后在服务终端按 Ctrl+C 停止服务。
+
+### Android 滚动性能采样
+
+多架构 APK 在运行时使用设备匹配的原生库，拆分 ABI 主要减少下载和安装包大小，不能代替渲染性能优化。性能数据应在同一台 Android 真机、相同刷新率和系统状态下使用 profile 模式比较，debug 或 iOS 模拟器数据不能代表 Android release 表现。
+
+启动上述合成服务器后，使用专用 Android 测试设备执行：
+
+```sh
+adb -s <Android设备ID> reverse tcp:5277 tcp:5277
+flutter drive --profile --driver=test_driver/integration_test.dart \
+  --target=integration_test/scroll_performance_test.dart \
+  -d <Android设备ID>
+adb -s <Android设备ID> reverse --remove tcp:5277
+```
+
+该采样流程只使用内存中的合成连接，不读取或覆盖已保存账号和设置。预热后分别记录首页和媒体库网格的滚动帧耗时，输出到 `build/integration_response_data.json` 的 `home_scroll` 与 `library_scroll`。比较 UI / raster 的平均值、P90、P99 与设备帧预算（60 Hz 为 16.67 ms，120 Hz 为 8.33 ms）；不要将测试通过等同于性能达标。测试服务仍只监听开发机回环地址，通过 adb reverse 连接；需要其他测试地址时可传入 `--dart-define=TEST_SERVER_URL=<测试服务地址>`。
 
 ## 项目结构
 

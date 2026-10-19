@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../core/models.dart';
+import '../core/client_identity.dart';
 import '../core/state.dart';
 import 'components.dart';
 import 'sync_page.dart';
@@ -28,7 +29,6 @@ class _SettingField extends StatefulWidget {
   final InputDecoration decoration;
   final TextInputType? keyboardType;
   const _SettingField({
-    super.key,
     required this.value,
     required this.normalize,
     required this.onCommit,
@@ -156,7 +156,7 @@ class SettingsPage extends StatelessWidget {
       const SizedBox(height: 30),
       const Center(
         child: Text(
-          'MyJellyfinClient · Mobile\n为你的私人影院而生',
+          'Jellume\n为你的私人影院而生',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12, height: 1.9, color: Color(0xff8c99af)),
         ),
@@ -408,24 +408,10 @@ class _SettingsDetailState extends State<SettingsDetail> {
                         const ListTile(
                           title: Text('Jellyfin / Emby'),
                           subtitle: Text(
-                            'SenPlayer / 6.2.2',
+                            '${ClientIdentity.name} / ${ClientIdentity.version} · 设备名称：${ClientIdentity.device}（固定）',
                             style: TextStyle(fontSize: 12),
                           ),
                         ),
-                        for (final protocol in ['jellyfin', 'emby'])
-                          Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: _SettingField(
-                              key: ValueKey('device/$protocol'),
-                              value: app.deviceNameFor(protocol),
-                              normalize: normalizeDeviceName,
-                              decoration: InputDecoration(
-                                labelText:
-                                    '${protocol == 'emby' ? 'Emby' : 'Jellyfin'} 设备名称',
-                              ),
-                              onCommit: (v) => app.setDeviceName(protocol, v),
-                            ),
-                          ),
                       ]),
                       group('设备之间', [
                         ListTile(
@@ -446,7 +432,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                       ]),
                       group('关于与更新', [
                         const ListTile(
-                          title: Text('MyJellyfinClient Mobile'),
+                          title: Text('Jellume'),
                           subtitle: Text('1.0.0 · Flutter 移动版'),
                         ),
                         Padding(

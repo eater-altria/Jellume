@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:my_jellyfin_mobile/core/api.dart';
-import 'package:my_jellyfin_mobile/core/models.dart';
-import 'package:my_jellyfin_mobile/core/pagination.dart';
-import 'package:my_jellyfin_mobile/player/danmaku.dart';
-import 'package:my_jellyfin_mobile/sync/server_sync.dart';
+import 'package:jellume/core/api.dart';
+import 'package:jellume/core/models.dart';
+import 'package:jellume/core/pagination.dart';
+import 'package:jellume/player/danmaku.dart';
+import 'package:jellume/sync/server_sync.dart';
 
 const server = Server(
   id: 'local',

@@ -7,13 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:my_jellyfin_mobile/core/state.dart';
-import 'package:my_jellyfin_mobile/main.dart';
-import 'package:my_jellyfin_mobile/player/player_page.dart';
-import 'package:my_jellyfin_mobile/ui/components.dart';
-import 'package:my_jellyfin_mobile/ui/servers.dart';
-import 'package:my_jellyfin_mobile/ui/detail.dart';
-import 'package:my_jellyfin_mobile/ui/browse.dart';
+import 'package:jellume/core/state.dart';
+import 'package:jellume/main.dart';
+import 'package:jellume/player/player_page.dart';
+import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/servers.dart';
+import 'package:jellume/ui/detail.dart';
+import 'package:jellume/ui/browse.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -44,7 +44,7 @@ void main() {
       app.activeId = null;
       app.settings = {...AppState.defaults};
       await http.get(Uri.parse('http://127.0.0.1:5277/fixture/reset'));
-      await tester.pumpWidget(JellyfinMobile(app: app));
+      await tester.pumpWidget(JellumeApp(app: app));
       Future<void> frames([int count = 6]) async {
         for (var i = 0; i < count; i++) {
           await tester.pump(const Duration(milliseconds: 200));

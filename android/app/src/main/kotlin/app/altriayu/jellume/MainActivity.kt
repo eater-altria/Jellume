@@ -1,4 +1,4 @@
-package app.altriayu.my_jellyfin_mobile
+package app.altriayu.jellume
 
 import io.flutter.embedding.android.FlutterActivity
 

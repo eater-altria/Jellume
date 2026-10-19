@@ -6,12 +6,12 @@ import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_jellyfin_mobile/core/api.dart';
-import 'package:my_jellyfin_mobile/core/state.dart';
-import 'package:my_jellyfin_mobile/main.dart';
-import 'package:my_jellyfin_mobile/ui/browse.dart';
-import 'package:my_jellyfin_mobile/ui/components.dart';
-import 'package:my_jellyfin_mobile/ui/home.dart';
+import 'package:jellume/core/api.dart';
+import 'package:jellume/core/state.dart';
+import 'package:jellume/main.dart';
+import 'package:jellume/ui/browse.dart';
+import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/home.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -92,7 +92,7 @@ void main() {
       );
       expect(login['auth'], true);
       expect(login['standardAuth'], protocol != 'emby');
-      await tester.pumpWidget(JellyfinMobile(app: app));
+      await tester.pumpWidget(JellumeApp(app: app));
       await waitFor(find.byType(HeroCarousel));
       await frames(10);
       final width = MediaQuery.sizeOf(
@@ -140,7 +140,13 @@ void main() {
                 e['kind'] == 'api' && e['path'] == '/Users/fixture-user/Views',
           )
           .length;
-      await tester.tap(find.byTooltip('刷新首页'));
+      await tester.drag(
+        find.descendant(
+          of: find.byType(HomePage),
+          matching: find.byType(CustomScrollView),
+        ),
+        const Offset(0, 350),
+      );
       await frames(2);
       expect(find.byType(HeroCarousel), findsOneWidget);
       expect(find.byType(LibraryTile), findsWidgets);

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:my_jellyfin_mobile/main.dart';
-import 'package:my_jellyfin_mobile/core/state.dart';
+import 'package:jellume/main.dart';
+import 'package:jellume/core/state.dart';
 
 void main() {
   testWidgets(
@@ -16,7 +16,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final app = AppState(await SharedPreferences.getInstance());
-      await tester.pumpWidget(JellyfinMobile(app: app));
+      await tester.pumpWidget(JellumeApp(app: app));
       await tester.pumpAndSettle();
       expect(find.text('连接你的媒体世界'), findsOneWidget);
       await tester.tap(find.text('添加服务器').last);

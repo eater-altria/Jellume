@@ -71,6 +71,8 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     }
     final api = AppScope.of(context).api(server);
     final heroes = controller?.heroes ?? <MediaItem>[];
+    final sections = controller?.sections.toList() ?? [];
+    final highContrast = MediaQuery.highContrastOf(context);
     return Ambient(
       image: controller?.hero == null
           ? null
@@ -144,9 +146,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                     server: server,
                     items: heroes,
                     active: isPageActive,
-                    search: widget.search,
                     onChanged: controller!.selectHero,
-                    refresh: loading ? null : load,
                   ),
                 ),
               ),
@@ -192,29 +192,53 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                   ],
                 ),
               ),
-            if (rows.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Glass(
-                    prominent: true,
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Column(
-                      children: [
-                        for (final entry in controller!.sections)
-                          MediaSection(
-                            key: ValueKey(entry.key),
-                            active: isPageActive,
-                            server: server,
-                            title: entry.key == 'resume'
-                                ? '继续观看'
-                                : entry.key == 'next'
-                                ? '接下来'
-                                : '最新${libraries.where((l) => l.id == entry.key).firstOrNull?.name ?? ''}',
-                            pager: entry.value,
-                            landscape: ['resume', 'next'].contains(entry.key),
+            if (sections.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                // Ambient already blurs this background. A second backdrop
+                // filter over the entire list adds an offscreen pass and a
+                // Column forces every horizontal row to build at once.
+                sliver: DecoratedSliver(
+                  decoration: BoxDecoration(
+                    color: highContrast ? Colors.white : null,
+                    gradient: highContrast
+                        ? null
+                        : LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Colors.white.withValues(alpha: .7),
+                              Colors.white.withValues(alpha: .32),
+                            ],
                           ),
-                      ],
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: Colors.white, width: .8),
+                  ),
+                  sliver: SliverPadding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    sliver: SliverList.builder(
+                      itemCount: sections.length,
+                      findChildIndexCallback: (key) {
+                        final index = sections.indexWhere(
+                          (entry) => ValueKey(entry.key) == key,
+                        );
+                        return index < 0 ? null : index;
+                      },
+                      itemBuilder: (context, index) {
+                        final entry = sections[index];
+                        return MediaSection(
+                          key: ValueKey(entry.key),
+                          active: isPageActive,
+                          server: server,
+                          title: entry.key == 'resume'
+                              ? '继续观看'
+                              : entry.key == 'next'
+                              ? '接下来'
+                              : '最新${libraries.where((l) => l.id == entry.key).firstOrNull?.name ?? ''}',
+                          pager: entry.value,
+                          landscape: ['resume', 'next'].contains(entry.key),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -238,16 +262,12 @@ class HeroCarousel extends StatefulWidget {
   final Server server;
   final List<MediaItem> items;
   final bool active;
-  final VoidCallback? refresh;
-  final VoidCallback search;
   final ValueChanged<MediaItem> onChanged;
   const HeroCarousel({
     super.key,
     required this.server,
     required this.items,
     required this.active,
-    this.refresh,
-    required this.search,
     required this.onChanged,
   });
   @override
@@ -437,21 +457,6 @@ class _HeroCarouselState extends State<HeroCarousel> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      tooltip: '搜索当前服务器',
-                      onPressed: widget.search,
-                      color: Colors.white,
-                      icon: const Icon(CupertinoIcons.search, size: 18),
-                    ),
-                    IconButton(
-                      tooltip: widget.refresh == null ? '正在刷新' : '刷新首页',
-                      onPressed: widget.refresh,
-                      color: Colors.white,
-                      icon: const Icon(
-                        CupertinoIcons.arrow_clockwise,
-                        size: 18,
-                      ),
-                    ),
-                    IconButton(
                       tooltip: '上一张',
                       onPressed: widget.items.length < 2
                           ? null
@@ -584,6 +589,7 @@ class _MediaSectionState extends State<MediaSection> {
                 landscape: widget.landscape,
               ),
               child: ListView.separated(
+                key: PageStorageKey(widget.pager),
                 controller: scroll,
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 scrollDirection: Axis.horizontal,

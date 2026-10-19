@@ -22,17 +22,17 @@ Future<void> main() async {
   } catch (_) {}
   final app = AppState(await SharedPreferences.getInstance());
   await app.load();
-  runApp(JellyfinMobile(app: app));
+  runApp(JellumeApp(app: app));
 }
 
-class JellyfinMobile extends StatefulWidget {
+class JellumeApp extends StatefulWidget {
   final AppState app;
-  const JellyfinMobile({super.key, required this.app});
+  const JellumeApp({super.key, required this.app});
   @override
-  State<JellyfinMobile> createState() => _JellyfinMobileState();
+  State<JellumeApp> createState() => _JellumeAppState();
 }
 
-class _JellyfinMobileState extends State<JellyfinMobile> {
+class _JellumeAppState extends State<JellumeApp> {
   final observer = BrowseRouteObserver();
   AppState get app => widget.app;
   @override
@@ -47,7 +47,7 @@ class _JellyfinMobileState extends State<JellyfinMobile> {
           navigatorObservers: [observer],
           builder: (context, child) =>
               NavigationActivity(observer: observer, child: child!),
-          title: 'MyJellyfinClient',
+          title: 'Jellume',
           locale: const Locale('zh', 'CN'),
           supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,

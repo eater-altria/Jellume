@@ -1,0 +1,5 @@
+{
+  "generator": "built-in image_gen",
+  "selectedConcept": "A — glass j",
+  "prompt": "Use case: precise-object-edit. Input image: edit target, selected Jellume logo concept A. Convert this selected design into a production-ready square mobile app icon. Preserve exactly the same distinctive lowercase glass j, its separate round glass dot, cyan blue violet translucent glass ribbon, and right-pointing triangular negative space. Preserve the design identity and proportions; do not redesign the mark. Remove the wordmark, remove the light studio background, remove the physical rounded-square tile edge, bevel and outer shadow. Extend the dark midnight navy and subtle blue-violet background seamlessly to all four edges and square corners of the entire canvas. One centered logo only; no text, no inset tile, no frame, no rounded canvas corners, no perspective, no watermarks. The glass j plus dot should fit inside the central 62 percent of the square with generous navy safe margins for Android circular masking. Front-on square 1024 by 1024 opaque RGB app icon artwork."
+}

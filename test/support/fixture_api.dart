@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'package:my_jellyfin_mobile/core/api.dart';
-import 'package:my_jellyfin_mobile/core/models.dart';
-import 'package:my_jellyfin_mobile/core/state.dart';
+import 'package:jellume/core/api.dart';
+import 'package:jellume/core/models.dart';
+import 'package:jellume/core/state.dart';
 
 const fixtureServer = Server(
   id: 'fixture',

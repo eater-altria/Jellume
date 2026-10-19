@@ -6,13 +6,6 @@ import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'models.dart';
 
-String normalizeDeviceName(String value) {
-  final text = value.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '').trim();
-  return text.isEmpty
-      ? 'MyJellyfinClient Mobile'
-      : String.fromCharCodes(text.runes.take(128));
-}
-
 class AppState extends ChangeNotifier {
   final SharedPreferences preferences;
   final FlutterSecureStorage secure;
@@ -27,7 +20,6 @@ class AppState extends ChangeNotifier {
   static const defaults = <String, dynamic>{
     'accentColor': 0xff0a84ff,
     'defaultModule': 0,
-    'deviceName': 'MyJellyfinClient Mobile',
     'showItemCountInTitle': false,
     'showFolderTime': false,
     'previewTimePercent': 10,
@@ -77,18 +69,10 @@ class AppState extends ChangeNotifier {
   bool flag(String key) => settings[key] == true;
   double value(String key) => number(settings[key], number(defaults[key]));
   String text(String key) => string(settings[key], string(defaults[key]));
-  String deviceNameFor(String protocol) =>
-      string(object(settings['deviceNames'])[protocol], text('deviceName'));
-  Future<void> setDeviceName(String protocol, String value) => setSetting(
-    'deviceNames',
-    {...object(settings['deviceNames']), protocol: value},
-  );
   Server? get active =>
       servers.where((s) => s.id == activeId).firstOrNull ?? servers.firstOrNull;
-  MediaApi api(Server server) => _apis.putIfAbsent(
-    server.id,
-    () => MediaApi(server, deviceName: () => deviceNameFor(server.protocol)),
-  );
+  MediaApi api(Server server) =>
+      _apis.putIfAbsent(server.id, () => MediaApi(server));
   Future<void> load() async {
     final raw = preferences.getString('settings');
     if (raw != null) settings = {...defaults, ...object(jsonDecode(raw))};
@@ -142,15 +126,19 @@ class AppState extends ChangeNotifier {
     Server? existing,
     bool registerDevice = false,
   }) async {
-    final normalized = normalizeAddress(
-      address,
-      newProtocol:
-          existing != null &&
-              existing.address == normalizeAddress(address).toString() &&
-              existing.protocol == protocol
-          ? null
-          : protocol,
-    ).toString();
+    final entry = normalizeAddress(address).toString();
+    final mediaEntry = normalizeAddress(address, stripWebPath: true).toString();
+    final sameEntry =
+        existing != null &&
+        (existing.address == entry || existing.address == mediaEntry) &&
+        existing.protocol == protocol;
+    final normalized = sameEntry
+        ? existing.address
+        : normalizeAddress(
+            address,
+            newProtocol: protocol,
+            stripWebPath: true,
+          ).toString();
     final draft = Server(
       id: existing?.id ?? const Uuid().v4(),
       name: name,
@@ -159,23 +147,33 @@ class AppState extends ChangeNotifier {
       userId: '',
       userName: username,
       token: '',
+      authorizationOnly: sameEntry && existing.authorizationOnly,
       deviceId: registerDevice
           ? const Uuid().v4()
           : existing?.deviceId ?? const Uuid().v4(),
       clientName: existing?.clientName ?? '',
     );
-    final api = MediaApi(draft, deviceName: () => deviceNameFor(protocol));
+    final api = MediaApi(draft);
     final result = await api.login(username, password, scope);
+    scope.check();
+    final user = object(result['User']);
+    final authenticated = Server.fromJson({
+      ...draft.toJson(),
+      'userId': user['Id'],
+      'userName': string(user['Name']).trim().isEmpty ? username : user['Name'],
+      'token': result['AccessToken'],
+    });
     var info = <String, dynamic>{};
     try {
-      info = object(await api.get('/System/Info/Public', scope: scope));
+      info = object(
+        await MediaApi(authenticated).get('/System/Info/Public', scope: scope),
+      );
     } on Cancelled {
       rethrow;
     } catch (_) {
       /* Valid login survives unavailable public metadata. */
     }
     scope.check();
-    final user = object(result['User']);
     final server = Server(
       id: draft.id,
       name: name.trim().isEmpty
@@ -184,9 +182,10 @@ class AppState extends ChangeNotifier {
       address: normalized,
       protocol: protocol,
       userId: string(user['Id']),
-      userName: string(user['Name'], username),
+      userName: authenticated.userName,
       token: string(result['AccessToken']),
       deviceId: draft.deviceId,
+      authorizationOnly: draft.authorizationOnly,
       clientName: draft.clientName,
       version: string(info['Version']),
       remoteServerId: string(info['Id'], string(result['ServerId'])),
