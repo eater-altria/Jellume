@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/state.dart';
+import 'l10n/strings.dart';
 import 'ui/components.dart';
 import 'ui/home.dart';
 import 'ui/search_history.dart';
@@ -39,6 +40,7 @@ class _JellumeAppState extends State<JellumeApp> {
   late int _accentColor;
   late ThemeData _theme, _darkTheme;
   late ThemeMode _themeMode;
+  late String _language;
   AppState get app => widget.app;
 
   @override
@@ -48,6 +50,7 @@ class _JellumeAppState extends State<JellumeApp> {
     _theme = createAppTheme(Color(_accentColor), Brightness.light);
     _darkTheme = createAppTheme(Color(_accentColor), Brightness.dark);
     _themeMode = appThemeMode(app.text('themeMode'));
+    _language = app.text('language');
     app.addListener(_updateTheme);
   }
 
@@ -63,7 +66,10 @@ class _JellumeAppState extends State<JellumeApp> {
   bool _refreshTheme() {
     final color = app.value('accentColor').toInt();
     final mode = appThemeMode(app.text('themeMode'));
-    final changed = color != _accentColor || mode != _themeMode;
+    final language = app.text('language');
+    final changed =
+        color != _accentColor || mode != _themeMode || language != _language;
+    _language = language;
     if (color != _accentColor) {
       _accentColor = color;
       _theme = createAppTheme(Color(color), Brightness.light);
@@ -75,7 +81,7 @@ class _JellumeAppState extends State<JellumeApp> {
 
   void _updateTheme() {
     // AppScope still forwards every state notification to its dependents.
-    // Rebuild MaterialApp only when the accent or appearance changes;
+    // Rebuild MaterialApp only when the accent, appearance or language changes;
     // changing appearance alone keeps both cached themes.
     if (_refreshTheme()) setState(() {});
   }
@@ -103,9 +109,13 @@ class _JellumeAppState extends State<JellumeApp> {
         child: NavigationActivity(observer: observer, child: child!),
       ),
       title: 'Jellume',
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      locale: appLocale(_language),
+      supportedLocales: appSupportedLocales,
+      localeListResolutionCallback: resolveAppLocale,
+      localizationsDelegates: const [
+        AppStrings.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       theme: _theme,
       darkTheme: _darkTheme,
       themeMode: _themeMode,
@@ -196,7 +206,7 @@ class _MobileShellState extends State<MobileShell> {
                         5,
                         (i) => NavigationRailDestination(
                           icon: Icon(icons[i]),
-                          label: Text(labels[i]),
+                          label: Text(context.tr(labels[i])),
                         ),
                       ),
                     ),
@@ -233,7 +243,7 @@ class _MobileShellState extends State<MobileShell> {
                                 child: Semantics(
                                   selected: tab == i,
                                   button: true,
-                                  label: labels[i],
+                                  label: context.tr(labels[i]),
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () => select(i),
@@ -270,7 +280,7 @@ class _MobileShellState extends State<MobileShell> {
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
-                                            labels[i],
+                                            context.tr(labels[i]),
                                             style: TextStyle(
                                               fontSize: 10,
                                               color: tab == i

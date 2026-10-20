@@ -9,6 +9,10 @@ void main() {
   testWidgets(
     'narrow mobile shell and server form remain usable with keyboard',
     (tester) async {
+      tester.binding.platformDispatcher.localesTestValue = const [
+        Locale('zh', 'CN'),
+      ];
+      addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
       tester.view.physicalSize = const Size(390, 844);

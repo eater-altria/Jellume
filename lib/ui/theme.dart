@@ -91,7 +91,6 @@ ThemeData createAppTheme(Color accent, Brightness brightness) {
       onSurface: foreground,
     ),
     scaffoldBackgroundColor: surface,
-    fontFamily: 'PingFang SC',
     textTheme: (dark ? ThemeData.dark() : ThemeData.light()).textTheme.apply(
       bodyColor: foreground,
       displayColor: foreground,

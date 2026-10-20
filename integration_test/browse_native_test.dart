@@ -72,7 +72,7 @@ void main() {
       await http.get(base.resolve('/fixture/reset'));
       app.servers = [];
       app.activeId = null;
-      app.settings = {...AppState.defaults};
+      app.settings = {...AppState.defaults, 'language': 'zh-Hans'};
       final server = await app.connect(
         name: '本地合成影院',
         address: '$base/proxy',

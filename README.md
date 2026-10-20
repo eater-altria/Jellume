@@ -52,6 +52,7 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 - 手机采用底部导航，平板采用侧栏，页面适配触控、SafeArea 和键盘输入。
 - 玻璃面板结合背景模糊、高光、描边与 shader 折射；不支持相关 shader 的后端提供回退效果。
 - 在“设置 → 通用 → 外观”选择“跟随系统 / 浅色 / 深色”，默认跟随系统并实时响应系统夜间模式开关；手动选择持久保存。背景、玻璃面板、导航、输入框和媒体说明随主题切换，高对比度模式使用实色玻璃回退。
+- 支持简体中文、繁体中文、日本語和 English。默认跟随系统语言列表，按顺序选择首个支持的语言，无匹配时回退英语；中文明确脚本优先，未指定脚本时台湾、香港和澳门使用繁体，其他地区使用简体。在“设置 → 通用 → 语言”可手动选择或恢复跟随系统，选择立即生效并保存在本机，切换不重置当前页面。媒体名称、简介、类型等服务器原文不做机器翻译；音轨和字幕偏好独立于界面语言。iOS 权限弹窗由系统决定语言，已提供四语本地网络用途说明。
 - 提供主题强调色、媒体卡片信息、播放操作和弹幕显示等设置，相关能力仍在逐项完善。
 
 ## 开始使用
@@ -173,6 +174,8 @@ flutter build ios --simulator --debug
 
 2026-10-20 夜间模式通过 `flutter analyze`、74 项单元 / 组件测试和 `flutter build ios --simulator --debug`。专用 iPhone 模拟器验证运行中真实系统外观切换，以及深色首页、通用设置和弹层在手机 / 平板尺寸、1.5 倍字号与高对比度下的显示；原生玻璃滤镜动态背景、缓存与回退回归通过。设置测试覆盖手动覆盖系统、持久化恢复、重置及保持当前路由。随后通过完整 `flutter build apk --release --target-platform android-arm64`，发布 APK 已校验签名及仅含 `arm64-v8a` 原生库。本轮未验证 Android 真机安装、启动或外观切换。
 
+2026-10-20 多语言支持通过 `flutter analyze`、87 项单元 / 组件测试和 `flutter build ios --simulator --debug`。专用 iPhone 模拟器通过四语手机 / 平板尺寸、1.5 倍字号下的全部设置分组、服务器表单、同步错误与播放器按钮原生回归，并检查稳定转场后的四语截图。测试覆盖系统语言列表与英语回退、中文地区及脚本匹配、手动覆盖、运行中切换、当前路由保留、持久化恢复、重置、媒体原文保留和排序协议值不变；iOS 构建包已确认包含四语本地网络用途说明。本轮未验证 Android 构建 / 真机、iOS 真机和实际服务器兼容性。
+
 ### 原生集成测试
 
 2026-10-19 通知栏与手动小窗改动通过 `flutter analyze`、70 项单元 / 组件测试、iOS 模拟器 debug 构建及 Android ARM64 release 构建。生命周期测试覆盖暂时失焦、真正后台、可见小窗、迟到状态和退出清理；专用 iPhone 模拟器通过原有合成播放器切换、手势、横竖屏及进度回传流程，并检查本轮控件截图。Android 真机使用独立测试包和合成视频，通过通知栏展开时进度持续前进、Home 暂停且不自动进入小窗、竖屏 / 横屏手动进入画中画、系统播放 / 暂停、同一会话返回全屏及关闭小窗后暂停的流程，并检查裁剪后的小窗画面。最终 release 已校验签名及仅含 ARM64 原生库，并在同一手机覆盖更新、冷启动成功。`tool/run_playback_window_test.py` 的 HyperOS 菜单定位按本机校验，其他系统的控件定位可能需要适配；系统菜单会自动收起，脚本按实际播放状态核验操作结果。真实媒体源、其他机型、HDR 和锁屏的实际行为仍需独立验证。
@@ -205,6 +208,11 @@ flutter drive --driver=test_driver/integration_test.dart \
 # 使用原生后端验证 shader；此项不需要合成服务器或已保存账号
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/glass_native_test.dart -d <iOS模拟器UDID>
+
+# 多语言：四语通用设置、全部设置分组、表单、同步错误与播放器按钮，手机 / 平板及大字号
+# 使用内存数据，不读取已保存账号或设置
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/localization_native_test.dart -d <iOS模拟器UDID>
 
 # 夜间模式：深色手机 / 平板布局、大字号、高对比度和真实系统外观切换
 # 使用内存合成数据，不读取账号；运行器会恢复模拟器原先的外观
@@ -279,6 +287,7 @@ python3 tool/run_android_test.py <Android设备ID> --mode debug \
 | `lib/main.dart` | 应用初始化与导航外壳 |
 | `lib/core/` | 模型、API、请求取消、分页、持久状态和列表表达 |
 | `lib/ui/` | 页面、导航、玻璃组件和生命周期协调 |
+| `lib/l10n/` | 四语文案、占位参数、系统语言解析和 Flutter 本地化委托 |
 | `lib/player/` | 播放会话、媒体协商、控件与弹幕 |
 | `lib/sync/` | 加密格式、WebDAV 条件读写与连接合并 |
 | `shaders/` | 玻璃背景 shader；不支持的后端使用模糊、高光和描边回退 |
@@ -298,3 +307,5 @@ python3 tool/run_android_test.py <Android设备ID> --mode debug \
 维护约束见 [AGENTS.md](AGENTS.md)。Git 保留源码、测试、构建脚本、必要资源、依赖锁文件和根目录说明；`.gitattributes` 统一文本换行并保留 Windows 批处理脚本的 CRLF。
 
 `.gitignore` 排除构建缓存、本机配置、密钥、`.tmp/` 测试素材、`docs/` 本地验收资料和 `releases/` 发布产物。这些文件不会随克隆提供，克隆后无需预先创建；新结论和维护必需信息应更新到受版本控制的说明中。
+
+多语言文案以 `lib/l10n/catalog.dart` 中的简体中文模板为键，三列依次为英语、繁体中文、日语；新增文案须同时补齐三列，并保留 `{0}` 等参数编号。显示时使用当前 `BuildContext` 的本地化资源，异步错误保留原始对象到渲染时翻译，不翻译持久设置值或 API 协议字段。语言选择不包含在 WebDAV 服务器连接同步中。

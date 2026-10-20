@@ -20,6 +20,7 @@ class AppState extends ChangeNotifier {
   static const defaults = <String, dynamic>{
     'accentColor': 0xff0a84ff,
     'themeMode': 'system',
+    'language': 'system',
     'defaultModule': 0,
     'showItemCountInTitle': false,
     'showFolderTime': false,

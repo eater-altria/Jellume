@@ -45,7 +45,11 @@ void main() {
     );
     app.servers = [server];
     app.activeId = server.id;
-    app.settings = {...AppState.defaults, 'autoHideControlsSeconds': 0};
+    app.settings = {
+      ...AppState.defaults,
+      'language': 'zh-Hans',
+      'autoHideControlsSeconds': 0,
+    };
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       app.dispose();

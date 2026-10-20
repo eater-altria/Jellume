@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/pagination.dart';
@@ -64,8 +65,8 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final server = widget.server;
     if (server == null) {
       return FeedbackPane(
-        title: '故事，从连接开始',
-        message: '连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。',
+        title: context.tr('故事，从连接开始'),
+        message: context.tr('连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。'),
         icon: CupertinoIcons.play_rectangle,
         retry: null,
       );
@@ -83,17 +84,17 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
           slivers: [
             SliverToBoxAdapter(
               child: PageTitle(
-                '现在，开始放映',
+                context.tr('现在，开始放映'),
                 subtitle: server.name,
                 actions: [
                   IconButton(
-                    tooltip: '选择服务器',
+                    tooltip: context.tr('选择服务器'),
                     onPressed: () => sheet(
                       context,
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const SheetHeader('切换服务器'),
+                          SheetHeader(context.tr('切换服务器')),
                           ...AppScope.of(context).servers.map(
                             (s) => ListTile(
                               leading: ServerIcon(s.protocol),
@@ -115,7 +116,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                     icon: const Icon(CupertinoIcons.square_stack_3d_up),
                   ),
                   IconButton(
-                    tooltip: '搜索',
+                    tooltip: context.tr('搜索'),
                     onPressed: widget.search,
                     icon: const Icon(CupertinoIcons.search),
                   ),
@@ -125,8 +126,8 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
             if (error != null)
               SliverToBoxAdapter(
                 child: FeedbackPane(
-                  title: '媒体库加载失败',
-                  message: readableError(error!),
+                  title: context.tr('媒体库加载失败'),
+                  message: readableError(error!, context.strings),
                   retry: load,
                 ),
               ),
@@ -154,10 +155,10 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.fromLTRB(22, 0, 22, 14),
                       child: Text(
-                        '我的媒体',
+                        context.tr('我的媒体'),
                         style: TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w600,
@@ -216,10 +217,16 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                           active: isPageActive,
                           server: server,
                           title: entry.key == 'resume'
-                              ? '继续观看'
+                              ? context.tr('继续观看')
                               : entry.key == 'next'
-                              ? '接下来'
-                              : '最新${libraries.where((l) => l.id == entry.key).firstOrNull?.name ?? ''}',
+                              ? context.tr('接下来')
+                              : context.tr('最新{0}', [
+                                  libraries
+                                          .where((l) => l.id == entry.key)
+                                          .firstOrNull
+                                          ?.name ??
+                                      '',
+                                ]),
                           pager: entry.value,
                           landscape: ['resume', 'next'].contains(entry.key),
                         );
@@ -229,10 +236,10 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                 ),
               ),
             if (!loading && error == null && libraries.isEmpty)
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: FeedbackPane(
-                  title: '还没有媒体库',
-                  message: '请先在服务器中添加媒体库，并授予当前账号访问权限。',
+                  title: context.tr('还没有媒体库'),
+                  message: context.tr('请先在服务器中添加媒体库，并授予当前账号访问权限。'),
                 ),
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 120)),
@@ -364,8 +371,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              '为你精选',
+                            Text(
+                              context.tr('为你精选'),
                               style: TextStyle(
                                 color: Colors.white70,
                                 fontSize: 12,
@@ -374,7 +381,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              item.name,
+                              item.localizedName(context.strings),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -387,7 +394,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                             const SizedBox(height: 10),
                             Text(
                               [
-                                item.subtitle,
+                                item.localizedSubtitle(context.strings),
                                 if (item.rating > 0)
                                   '★ ${item.rating.toStringAsFixed(1)}',
                               ].where((s) => s.isNotEmpty).join('  '),
@@ -404,7 +411,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                                 vertical: 12,
                               ),
                               radius: 24,
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
@@ -414,7 +421,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                                   ),
                                   SizedBox(width: 8),
                                   Text(
-                                    '查看详情',
+                                    context.tr('查看详情'),
                                     style: TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w500,
@@ -442,7 +449,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      tooltip: '上一张',
+                      tooltip: context.tr('上一张'),
                       onPressed: widget.items.length < 2
                           ? null
                           : () => move(-1),
@@ -450,7 +457,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                       icon: const Icon(CupertinoIcons.chevron_left, size: 18),
                     ),
                     IconButton(
-                      tooltip: '下一张',
+                      tooltip: context.tr('下一张'),
                       onPressed: widget.items.length < 2 ? null : () => move(1),
                       color: Colors.white,
                       icon: const Icon(CupertinoIcons.chevron_right, size: 18),
@@ -549,7 +556,10 @@ class _MediaSectionState extends State<MediaSection> {
                       ),
                     ),
                   ),
-                  child: const Text('查看全部', style: TextStyle(fontSize: 12)),
+                  child: Text(
+                    context.tr('查看全部'),
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               ],
             ),
@@ -562,7 +572,7 @@ class _MediaSectionState extends State<MediaSection> {
                     ? const CircularProgressIndicator(strokeWidth: 2)
                     : TextButton(
                         onPressed: () => pager.load(),
-                        child: const Text('加载失败，点此重试'),
+                        child: Text(context.tr('加载失败，点此重试')),
                       ),
               ),
             )
@@ -664,7 +674,7 @@ class LibraryTile extends StatelessWidget {
             right: 14,
             bottom: 12,
             child: Text(
-              library.name,
+              library.localizedName(context.strings),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -695,7 +705,7 @@ class LibraryTile extends StatelessWidget {
     );
     return Semantics(
       button: true,
-      label: library.name,
+      label: library.localizedName(context.strings),
       excludeSemantics: true,
       onTap: onTap,
       child: GestureDetector(
@@ -731,7 +741,7 @@ class LibraryTile extends StatelessWidget {
                     right: 14,
                     bottom: 12,
                     child: Text(
-                      library.name,
+                      library.localizedName(context.strings),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(

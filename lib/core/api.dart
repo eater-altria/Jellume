@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'client_identity.dart';
+import '../l10n/strings.dart';
 import 'models.dart';
 
 class Cancelled implements Exception {
@@ -33,13 +34,22 @@ class ApiException implements Exception {
       : '服务器请求失败（HTTP $status），请重试';
 }
 
-String readableError(Object error) => switch (error) {
-  ApiException() => error.toString(),
-  TimeoutException() => '连接超时，请检查网络后重试',
-  FormatException() => error.message,
-  Cancelled() => '操作已取消',
-  _ => '连接失败，请检查服务器地址和网络后重试',
-};
+String readableError(Object error, [AppStrings strings = AppStrings.source]) {
+  if (error is ApiException) {
+    return strings.text(
+      error.status == 401 || error.status == 403
+          ? '登录已失效或没有访问权限，请重新登录（HTTP {0}）'
+          : '服务器请求失败（HTTP {0}），请重试',
+      [error.status],
+    );
+  }
+  return strings.text(switch (error) {
+    TimeoutException() => '连接超时，请检查网络后重试',
+    FormatException() => error.message,
+    Cancelled() => '操作已取消',
+    _ => '连接失败，请检查服务器地址和网络后重试',
+  });
+}
 
 Uri normalizeAddress(
   String value, {

@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/pagination.dart';
@@ -13,7 +14,11 @@ void openMedia(BuildContext context, Server server, MediaItem item) {
     context,
     MaterialPageRoute(
       builder: (_) => item.isContainer
-          ? BrowsePage(server: server, title: item.name, container: item)
+          ? BrowsePage(
+              server: server,
+              title: item.localizedName(context.strings),
+              container: item,
+            )
           : DetailPage(server: server, initial: item),
     ),
   );
@@ -219,7 +224,7 @@ class _BrowsePageState extends State<BrowsePage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SheetHeader('排序方式'),
+              SheetHeader(context.tr('排序方式')),
               RadioGroup<String>(
                 groupValue: selectedSort,
                 onChanged: (v) => local(() => selectedSort = v!),
@@ -227,7 +232,7 @@ class _BrowsePageState extends State<BrowsePage>
                   children: [
                     for (final entry in librarySorts.entries)
                       RadioListTile<String>(
-                        title: Text(entry.value),
+                        title: Text(context.tr(entry.value)),
                         value: entry.key,
                       ),
                   ],
@@ -237,14 +242,14 @@ class _BrowsePageState extends State<BrowsePage>
               RadioGroup<String>(
                 groupValue: selectedOrder,
                 onChanged: (v) => local(() => selectedOrder = v!),
-                child: const Column(
+                child: Column(
                   children: [
                     RadioListTile<String>(
-                      title: Text('升序'),
+                      title: Text(context.tr('升序')),
                       value: 'Ascending',
                     ),
                     RadioListTile<String>(
-                      title: Text('降序'),
+                      title: Text(context.tr('降序')),
                       value: 'Descending',
                     ),
                   ],
@@ -254,7 +259,7 @@ class _BrowsePageState extends State<BrowsePage>
                 padding: const EdgeInsets.all(20),
                 child: FilledButton(
                   onPressed: () => Navigator.pop(context, true),
-                  child: const Text('完成'),
+                  child: Text(context.tr('完成')),
                 ),
               ),
             ],
@@ -318,8 +323,8 @@ class _BrowsePageState extends State<BrowsePage>
     }
     if (facetError != null) {
       return FeedbackPane(
-        title: '分类加载失败',
-        message: readableError(facetError!),
+        title: context.tr('分类加载失败'),
+        message: readableError(facetError!, context.strings),
         retry: () => loadFacets(refresh: true),
       );
     }
@@ -336,8 +341,8 @@ class _BrowsePageState extends State<BrowsePage>
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
           child: TextField(
             key: ValueKey(view),
-            decoration: const InputDecoration(
-              hintText: '搜索类型或标签',
+            decoration: InputDecoration(
+              hintText: context.tr('搜索类型或标签'),
               prefixIcon: Icon(CupertinoIcons.search),
             ),
             onChanged: (v) => setState(() => facetSearch = v),
@@ -347,7 +352,9 @@ class _BrowsePageState extends State<BrowsePage>
         Expanded(
           child: values.isEmpty
               ? FeedbackPane(
-                  title: facetSearch.isEmpty ? '服务器暂无分类信息' : '没有匹配的分类',
+                  title: facetSearch.isEmpty
+                      ? context.tr('服务器暂无分类信息')
+                      : context.tr('没有匹配的分类'),
                 )
               : GridView.builder(
                   padding: const EdgeInsets.all(18),
@@ -396,7 +403,7 @@ class _BrowsePageState extends State<BrowsePage>
         ...string(
           filters[key],
         ).split(key == 'Years' ? ',' : '|').where((s) => s.isNotEmpty),
-      if (favorites) '仅看收藏',
+      if (favorites) context.tr('仅看收藏'),
     ];
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -420,7 +427,7 @@ class _BrowsePageState extends State<BrowsePage>
                     ),
                   ),
                   IconButton(
-                    tooltip: '刷新',
+                    tooltip: context.tr('刷新'),
                     onPressed: (facetLoading || page?.refreshing == true)
                         ? null
                         : refresh,
@@ -440,13 +447,13 @@ class _BrowsePageState extends State<BrowsePage>
                     children: [
                       ActionChip(
                         label: Text(
-                          '${order == 'Ascending' ? '↑' : '↓'} ${librarySorts[sort]}',
+                          '${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}',
                         ),
                         onPressed: selectSort,
                       ),
                       if (widget.container != null)
                         ActionChip(
-                          label: const Text('筛选'),
+                          label: Text(context.tr('筛选')),
                           onPressed: selectFilters,
                         ),
                     ],
@@ -458,17 +465,17 @@ class _BrowsePageState extends State<BrowsePage>
                   child: Row(
                     children: [
                       for (final entry in {
-                        'items': '全部媒体',
-                        'favorites': '收藏',
+                        'items': context.tr('全部媒体'),
+                        'favorites': context.tr('收藏'),
                         if (widget.container != null) ...{
-                          'genres': '类型与风格',
-                          'tags': '标签',
+                          'genres': context.tr('类型与风格'),
+                          'tags': context.tr('标签'),
                         },
                       }.entries)
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
-                            label: Text(entry.value),
+                            label: Text(context.tr(entry.value)),
                             selected: view == entry.key,
                             onSelected: (_) => selectView(entry.key),
                           ),
@@ -500,7 +507,7 @@ class _BrowsePageState extends State<BrowsePage>
                               view = 'items';
                               createPager();
                             }),
-                            child: const Text('清除筛选'),
+                            child: Text(context.tr('清除筛选')),
                           ),
                         ],
                       ),
@@ -513,7 +520,7 @@ class _BrowsePageState extends State<BrowsePage>
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
                     child: Text(
-                      '${page!.total} 项',
+                      context.tr('{0} 项', [page!.total]),
                       style: TextStyle(
                         color: secondaryText(context),
                         fontSize: 12,
@@ -528,10 +535,12 @@ class _BrowsePageState extends State<BrowsePage>
                     ? const Center(child: CircularProgressIndicator())
                     : items.isEmpty
                     ? FeedbackPane(
-                        title: page?.error != null ? '加载失败' : '没有符合条件的媒体',
+                        title: page?.error != null
+                            ? context.tr('加载失败')
+                            : context.tr('没有符合条件的媒体'),
                         message: page?.error == null
-                            ? '试试调整筛选条件'
-                            : readableError(page!.error!),
+                            ? context.tr('试试调整筛选条件')
+                            : readableError(page!.error!, context.strings),
                         retry: page?.error == null ? null : () => page!.load(),
                       )
                     : RefreshIndicator(
@@ -626,8 +635,10 @@ class PagerFooter extends StatelessWidget {
                     onPressed: pager.active ? () => pager.load() : null,
                     child: Text(
                       pager.error != null
-                          ? '${readableError(pager.error!)} · 重试'
-                          : '加载更多',
+                          ? context.tr('{0} · 重试', [
+                              readableError(pager.error!, context.strings),
+                            ])
+                          : context.tr('加载更多'),
                     ),
                   ),
           ),
@@ -682,13 +693,13 @@ class _FilterSheetState extends State<FilterSheet> {
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
-      const SheetHeader('筛选媒体'),
+      SheetHeader(context.tr('筛选媒体')),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: TextField(
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             prefixIcon: Icon(CupertinoIcons.search),
-            hintText: '搜索选项',
+            hintText: context.tr('搜索选项'),
           ),
           onChanged: (s) => setState(() => search = s),
         ),
@@ -699,8 +710,8 @@ class _FilterSheetState extends State<FilterSheet> {
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return FeedbackPane(
-                title: '筛选加载失败',
-                message: readableError(snapshot.error!),
+                title: context.tr('筛选加载失败'),
+                message: readableError(snapshot.error!, context.strings),
                 retry: () => setState(
                   () => future = AppScope.of(context)
                       .api(widget.server)
@@ -726,14 +737,14 @@ class _FilterSheetState extends State<FilterSheet> {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: favoritesOnly,
-                    title: const Text('仅看收藏'),
+                    title: Text(context.tr('仅看收藏')),
                     onChanged: (value) =>
                         setState(() => favoritesOnly = value!),
                   ),
                   for (final entry in {
-                    'Genres': '类型与风格',
-                    'Tags': '标签',
-                    'Years': '年份',
+                    'Genres': context.tr('类型与风格'),
+                    'Tags': context.tr('标签'),
+                    'Years': context.tr('年份'),
                   }.entries) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -767,7 +778,7 @@ class _FilterSheetState extends State<FilterSheet> {
                     ),
                     if ((snapshot.data![entry.key] as List? ?? []).isEmpty)
                       Text(
-                        '服务器未提供选项',
+                        context.tr('服务器未提供选项'),
                         style: TextStyle(color: secondaryText(context)),
                       ),
                   ],
@@ -788,7 +799,7 @@ class _FilterSheetState extends State<FilterSheet> {
                   s.clear();
                 }
               }),
-              child: const Text('清空'),
+              child: Text(context.tr('清空')),
             ),
             const Spacer(),
             FilledButton(
@@ -798,7 +809,7 @@ class _FilterSheetState extends State<FilterSheet> {
                   if (e.value.isNotEmpty)
                     e.key: e.value.join(e.key == 'Years' ? ',' : '|'),
               }),
-              child: const Text('应用筛选'),
+              child: Text(context.tr('应用筛选')),
             ),
           ],
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/state.dart';
@@ -15,11 +16,11 @@ class ServersPage extends StatelessWidget {
     return Column(
       children: [
         PageTitle(
-          '服务器',
-          subtitle: '${app.servers.length} 个连接 · 你的私人媒体世界',
+          context.tr('服务器'),
+          subtitle: context.tr('{0} 个连接 · 你的私人媒体世界', [app.servers.length]),
           actions: [
             IconButton(
-              tooltip: '添加服务器',
+              tooltip: context.tr('添加服务器'),
               onPressed: () => sheet(context, const ServerForm()),
               icon: const Icon(CupertinoIcons.plus_circle),
             ),
@@ -50,8 +51,8 @@ class ServersPage extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 26),
-                          const Text(
-                            '连接你的媒体世界',
+                          Text(
+                            context.tr('连接你的媒体世界'),
                             style: TextStyle(
                               fontSize: 25,
                               fontWeight: FontWeight.w600,
@@ -59,7 +60,9 @@ class ServersPage extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
+                            context.tr(
+                              '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
+                            ),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               height: 1.8,
@@ -70,11 +73,11 @@ class ServersPage extends StatelessWidget {
                           FilledButton.icon(
                             onPressed: () => sheet(context, const ServerForm()),
                             icon: const Icon(CupertinoIcons.plus, size: 18),
-                            label: const Text('添加服务器'),
+                            label: Text(context.tr('添加服务器')),
                           ),
                           const SizedBox(height: 18),
                           Text(
-                            '支持反向代理与多个账号',
+                            context.tr('支持反向代理与多个账号'),
                             style: TextStyle(
                               fontSize: 12,
                               color: secondaryText(context),
@@ -95,7 +98,9 @@ class ServersPage extends StatelessWidget {
                     try {
                       await app.saveServers(next);
                     } catch (_) {
-                      if (context.mounted) toast(context, '保存排序失败，请重试');
+                      if (context.mounted) {
+                        toast(context, context.tr('保存排序失败，请重试'));
+                      }
                     }
                   },
                   itemBuilder: (context, index) {
@@ -124,7 +129,7 @@ class ServersPage extends StatelessWidget {
                             ),
                           ),
                           trailing: IconButton(
-                            tooltip: '服务器操作',
+                            tooltip: context.tr('服务器操作'),
                             icon: const Icon(CupertinoIcons.ellipsis),
                             onPressed: () => serverMenu(context, app, server),
                           ),
@@ -175,7 +180,7 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
           SheetHeader(server.name),
           ListTile(
             leading: const Icon(CupertinoIcons.pencil),
-            title: const Text('编辑服务器'),
+            title: Text(context.tr('编辑服务器')),
             onTap: () {
               Navigator.pop(context);
               sheet(context, ServerForm(existing: server));
@@ -183,24 +188,29 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
           ),
           ListTile(
             leading: const Icon(CupertinoIcons.trash, color: Colors.red),
-            title: const Text('删除连接', style: TextStyle(color: Colors.red)),
+            title: Text(
+              context.tr('删除连接'),
+              style: TextStyle(color: Colors.red),
+            ),
             onTap: () async {
               Navigator.pop(context);
               final confirmed = await showDialog<bool>(
                 context: context,
                 barrierDismissible: false,
                 builder: (context) => AlertDialog(
-                  title: const Text('删除服务器连接？'),
-                  content: Text('将从此设备移除「${server.name}」及其登录信息。服务器中的媒体会保留。'),
+                  title: Text(context.tr('删除服务器连接？')),
+                  content: Text(
+                    context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),
+                  ),
                   actions: [
                     TextButton(
                       onPressed: () => Navigator.pop(context, false),
-                      child: const Text('取消'),
+                      child: Text(context.tr('取消')),
                     ),
                     TextButton(
                       onPressed: () => Navigator.pop(context, true),
-                      child: const Text(
-                        '删除',
+                      child: Text(
+                        context.tr('删除'),
                         style: TextStyle(color: Colors.red),
                       ),
                     ),
@@ -213,7 +223,7 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
                     app.servers.where((s) => s.id != server.id).toList(),
                   );
                 } catch (_) {
-                  if (context.mounted) toast(context, '删除失败，请重试');
+                  if (context.mounted) toast(context, context.tr('删除失败，请重试'));
                 }
               }
             },
@@ -238,7 +248,7 @@ class _ServerFormState extends State<ServerForm> {
   final password = TextEditingController();
   late String protocol = widget.existing?.protocol ?? 'jellyfin';
   bool busy = false, register = false, obscure = true;
-  String? error;
+  Object? error;
   final scope = RequestScope();
   @override
   void dispose() {
@@ -271,7 +281,7 @@ class _ServerFormState extends State<ServerForm> {
     } catch (e) {
       if (mounted && !scope.cancelled) {
         setState(() {
-          error = readableError(e);
+          error = e;
           busy = false;
         });
       }
@@ -285,7 +295,9 @@ class _ServerFormState extends State<ServerForm> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SheetHeader(widget.existing == null ? '添加服务器' : '编辑服务器'),
+          SheetHeader(
+            widget.existing == null ? context.tr('添加服务器') : context.tr('编辑服务器'),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
             child: Column(
@@ -294,9 +306,9 @@ class _ServerFormState extends State<ServerForm> {
                 TextFormField(
                   controller: name,
                   enabled: !busy,
-                  decoration: const InputDecoration(
-                    labelText: '名称',
-                    hintText: '我的媒体服务器',
+                  decoration: InputDecoration(
+                    labelText: context.tr('名称'),
+                    hintText: context.tr('我的媒体服务器'),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -317,8 +329,8 @@ class _ServerFormState extends State<ServerForm> {
                   keyboardType: TextInputType.url,
                   autocorrect: false,
                   textCapitalization: TextCapitalization.none,
-                  decoration: const InputDecoration(
-                    labelText: '服务器地址',
+                  decoration: InputDecoration(
+                    labelText: context.tr('服务器地址'),
                     hintText: 'https://media.example.com',
                   ),
                   validator: (s) {
@@ -326,7 +338,7 @@ class _ServerFormState extends State<ServerForm> {
                       normalizeAddress(s ?? '');
                       return null;
                     } catch (_) {
-                      return '请输入有效的服务器地址';
+                      return context.tr('请输入有效的服务器地址');
                     }
                   },
                 ),
@@ -335,9 +347,10 @@ class _ServerFormState extends State<ServerForm> {
                   controller: username,
                   enabled: !busy,
                   autocorrect: false,
-                  decoration: const InputDecoration(labelText: '用户名'),
-                  validator: (s) =>
-                      s == null || s.trim().isEmpty ? '请输入用户名' : null,
+                  decoration: InputDecoration(labelText: context.tr('用户名')),
+                  validator: (s) => s == null || s.trim().isEmpty
+                      ? context.tr('请输入用户名')
+                      : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -345,9 +358,11 @@ class _ServerFormState extends State<ServerForm> {
                   enabled: !busy,
                   obscureText: obscure,
                   decoration: InputDecoration(
-                    labelText: '密码',
+                    labelText: context.tr('密码'),
                     suffixIcon: IconButton(
-                      tooltip: obscure ? '显示密码' : '隐藏密码',
+                      tooltip: obscure
+                          ? context.tr('显示密码')
+                          : context.tr('隐藏密码'),
                       icon: Icon(
                         obscure ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
                       ),
@@ -363,14 +378,14 @@ class _ServerFormState extends State<ServerForm> {
                     onChanged: busy
                         ? null
                         : (v) => setState(() => register = v!),
-                    title: const Text(
-                      '重新登记此服务器的登录设备',
+                    title: Text(
+                      context.tr('重新登记此服务器的登录设备'),
                       style: TextStyle(fontSize: 13),
                     ),
                   ),
                 const SizedBox(height: 16),
                 Text(
-                  '使用 SenPlayer 6.2.2 连接。密码仅用于本次登录，不会保存。',
+                  context.tr('使用 SenPlayer 6.2.2 连接。密码仅用于本次登录，不会保存。'),
                   style: TextStyle(
                     color: secondaryText(context),
                     fontSize: 12,
@@ -381,7 +396,7 @@ class _ServerFormState extends State<ServerForm> {
                   Padding(
                     padding: const EdgeInsets.only(top: 16),
                     child: Text(
-                      error!,
+                      readableError(error!, context.strings),
                       style: const TextStyle(color: Colors.red),
                     ),
                   ),
@@ -394,7 +409,11 @@ class _ServerFormState extends State<ServerForm> {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Text(widget.existing == null ? '连接服务器' : '重新登录并保存'),
+                      : Text(
+                          widget.existing == null
+                              ? context.tr('连接服务器')
+                              : context.tr('重新登录并保存'),
+                        ),
                 ),
               ],
             ),

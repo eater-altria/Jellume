@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/components.dart';
@@ -55,7 +56,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   List<DanmakuComment> comments = [];
   List<Json> choices = [];
   Json? selectedChoice;
-  String? danmakuError;
+  Object? danmakuError;
   bool danmakuLoading = false;
   int danmakuGeneration = 0;
   @override
@@ -134,7 +135,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     syncPlaybackWindow();
     final entered = await playbackWindow.enter();
     if (!entered && mounted && !exiting) {
-      toast(context, '无法进入小窗，请检查系统是否允许此应用使用画中画');
+      toast(context, context.tr('无法进入小窗，请检查系统是否允许此应用使用画中画'));
     }
   }
 
@@ -241,7 +242,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  void speeds() => menu('播放速度', [
+  void speeds() => menu(context.tr('播放速度'), [
     for (final rate in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
       ListTile(
         title: Text('$rate×'),
@@ -255,16 +256,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
   ]);
   void audio() => menu(
-    '音轨',
+    context.tr('音轨'),
     session!.player.state.tracks.audio
         .map(
           (track) => ListTile(
             title: Text(
               track.id == 'auto'
-                  ? '自动选择'
+                  ? context.tr('自动选择')
                   : track.id == 'no'
-                  ? '关闭音频'
-                  : track.title ?? track.language ?? '音轨 ${track.id}',
+                  ? context.tr('关闭音频')
+                  : track.title ??
+                        track.language ??
+                        context.tr('音轨 {0}', [track.id]),
             ),
             subtitle: track.language == null ? null : Text(track.language!),
             trailing: session!.player.state.track.audio.id == track.id
@@ -289,15 +292,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final streams = objects(
       s.source?['MediaStreams'],
     ).where((r) => r['Type'] == 'Subtitle' && r['IsExternal'] == true);
-    menu('字幕', [
+    menu(context.tr('字幕'), [
       ...s.player.state.tracks.subtitle.map(
         (track) => ListTile(
           title: Text(
             track.id == 'auto'
-                ? '自动选择'
+                ? context.tr('自动选择')
                 : track.id == 'no'
-                ? '关闭字幕'
-                : track.title ?? track.language ?? '字幕 ${track.id}',
+                ? context.tr('关闭字幕')
+                : track.title ??
+                      track.language ??
+                      context.tr('字幕 {0}', [track.id]),
           ),
           subtitle: track.language == null ? null : Text(track.language!),
           trailing: s.player.state.track.subtitle.id == track.id
@@ -322,10 +327,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             title: Text(
               string(
                 stream['DisplayTitle'],
-                string(stream['Language'], '外挂字幕'),
+                string(stream['Language'], context.tr('外挂字幕')),
               ),
             ),
-            subtitle: const Text('服务器外挂字幕'),
+            subtitle: Text(context.tr('服务器外挂字幕')),
             onTap: () {
               final uri = s.app
                   .api(widget.server)
@@ -340,7 +345,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             },
           ),
       ListTile(
-        title: const Text('导入字幕文件'),
+        title: Text(context.tr('导入字幕文件')),
         leading: const Icon(CupertinoIcons.folder),
         onTap: () async {
           final file = await FilePicker.platform.pickFiles(
@@ -363,7 +368,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ]);
   }
 
-  void chapters() => menu('章节', [
+  void chapters() => menu(context.tr('章节'), [
     for (final chapter in item.chapters)
       ListTile(
         leading: SizedBox(
@@ -387,7 +392,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ),
         ),
         title: Text(
-          string(chapter['Name'], '章节 ${item.chapters.indexOf(chapter) + 1}'),
+          string(
+            chapter['Name'],
+            context.tr('章节 {0}', [item.chapters.indexOf(chapter) + 1]),
+          ),
         ),
         subtitle: Text(
           clockTime(
@@ -406,10 +414,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         },
       ),
   ]);
-  void versions() => menu('媒体版本与码率', [
+  void versions() => menu(context.tr('媒体版本与码率'), [
     for (final source in item.sources)
       ListTile(
-        title: Text(string(source['Name'], '原始版本')),
+        title: Text(string(source['Name'], context.tr('原始版本'))),
         trailing: source['Id'] == session!.source?['Id']
             ? const Icon(CupertinoIcons.checkmark)
             : null,
@@ -431,7 +439,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ])
       ListTile(
         title: Text(
-          rate == null ? '原画 · 直接播放' : '${rate ~/ 1000000} Mbps · 服务器转码',
+          rate == null
+              ? context.tr('原画 · 直接播放')
+              : context.tr('{0} Mbps · 服务器转码', [rate ~/ 1000000]),
         ),
         trailing: session!.bitrate == rate
             ? const Icon(CupertinoIcons.checkmark)
@@ -455,13 +465,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
       if (bytes == null || !mounted) throw const FormatException('当前视频无法截图');
       await FilePicker.platform.saveFile(
-        dialogTitle: '保存视频截图',
+        dialogTitle: context.tr('保存视频截图'),
         fileName:
             'Jellume-${DateTime.now().millisecondsSinceEpoch}.${png ? 'png' : 'jpg'}',
         bytes: bytes,
       );
     } catch (e) {
-      if (mounted) toast(context, readableError(e));
+      if (mounted) toast(context, readableError(e, context.strings));
     }
   }
 
@@ -522,8 +532,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         setState(() {
           danmakuLoading = false;
           danmakuError = e is ApiException && e.status == 404
-              ? '服务器未提供此视频的弹幕，可导入 XML 或更换来源。'
-              : readableError(e);
+              ? const AppMessage('服务器未提供此视频的弹幕，可导入 XML 或更换来源。')
+              : e;
         });
       }
     }
@@ -543,7 +553,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           builder: (context, local) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const SheetHeader('弹幕来源'),
+              SheetHeader(context.tr('弹幕来源')),
               Flexible(
                 child: SingleChildScrollView(
                   child: Column(
@@ -553,18 +563,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       if (danmakuError != null)
                         Padding(
                           padding: const EdgeInsets.all(20),
-                          child: Text(danmakuError!),
+                          child: Text(
+                            danmakuError is AppMessage
+                                ? (danmakuError as AppMessage).resolve(
+                                    context.strings,
+                                  )
+                                : readableError(danmakuError!, context.strings),
+                          ),
                         ),
                       ListTile(
-                        title: Text('${comments.length} 条弹幕'),
+                        title: Text(context.tr('{0} 条弹幕', [comments.length])),
                         subtitle: Text(
                           selectedChoice == null
-                              ? '服务器插件 / 当前导入'
+                              ? context.tr('服务器插件 / 当前导入')
                               : '${selectedChoice!['episode']} · ${selectedChoice!['title']}',
                         ),
                       ),
                       ListTile(
-                        title: const Text('重新获取弹幕'),
+                        title: Text(context.tr('重新获取弹幕')),
                         leading: const Icon(CupertinoIcons.arrow_clockwise),
                         onTap: () async {
                           await loadDanmaku();
@@ -572,7 +588,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         },
                       ),
                       ListTile(
-                        title: const Text('搜索自定义 API 来源'),
+                        title: Text(context.tr('搜索自定义 API 来源')),
                         leading: const Icon(CupertinoIcons.search),
                         onTap: () async {
                           await loadDanmaku(search: true);
@@ -580,7 +596,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         },
                       ),
                       ListTile(
-                        title: const Text('导入 XML 文件'),
+                        title: Text(context.tr('导入 XML 文件')),
                         leading: const Icon(CupertinoIcons.folder),
                         onTap: () async {
                           final result = await FilePicker.platform.pickFiles(
@@ -599,7 +615,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             setState(() {});
                             local(() {});
                           } catch (e) {
-                            danmakuError = readableError(e);
+                            danmakuError = e;
                             local(() {});
                           }
                         },
@@ -693,15 +709,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted && !exiting) {
         setState(() => switching = false);
-        toast(context, '视频切换失败，请关闭播放后重试');
+        toast(context, context.tr('视频切换失败，请关闭播放后重试'));
       }
     }
   }
 
-  void more() => menu('播放设置', [
+  void more() => menu(context.tr('播放设置'), [
     ListTile(
       leading: const Icon(CupertinoIcons.speedometer),
-      title: Text('播放速度 · ${session!.player.state.rate}×'),
+      title: Text(context.tr('播放速度 · {0}×', [session!.player.state.rate])),
       onTap: () {
         Navigator.pop(context);
         speeds();
@@ -709,7 +725,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ),
     ListTile(
       leading: const Icon(CupertinoIcons.speaker_2),
-      title: const Text('音轨'),
+      title: Text(context.tr('音轨')),
       onTap: () {
         Navigator.pop(context);
         audio();
@@ -717,7 +733,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ),
     ListTile(
       leading: const Icon(CupertinoIcons.captions_bubble),
-      title: const Text('字幕'),
+      title: Text(context.tr('字幕')),
       onTap: () {
         Navigator.pop(context);
         subtitles();
@@ -725,7 +741,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ),
     ListTile(
       leading: const Icon(CupertinoIcons.rectangle_stack),
-      title: const Text('媒体版本与码率'),
+      title: Text(context.tr('媒体版本与码率')),
       onTap: () {
         Navigator.pop(context);
         versions();
@@ -734,7 +750,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (item.chapters.isNotEmpty)
       ListTile(
         leading: const Icon(CupertinoIcons.list_bullet),
-        title: const Text('章节'),
+        title: Text(context.tr('章节')),
         onTap: () {
           Navigator.pop(context);
           chapters();
@@ -742,7 +758,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
     ListTile(
       leading: const Icon(CupertinoIcons.text_bubble),
-      title: const Text('弹幕来源 / 导入'),
+      title: Text(context.tr('弹幕来源 / 导入')),
       onTap: () {
         Navigator.pop(context);
         danmakuMenu();
@@ -750,7 +766,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ),
     ListTile(
       leading: const Icon(CupertinoIcons.arrow_up_left_arrow_down_right),
-      title: Text(fill ? '画面 · 裁切填充' : '画面 · 适应窗口'),
+      title: Text(fill ? context.tr('画面 · 裁切填充') : context.tr('画面 · 适应窗口')),
       onTap: () {
         setState(() => fill = !fill);
         Navigator.pop(context);
@@ -759,7 +775,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (session!.app.flag('showScreenshotButton'))
       ListTile(
         leading: const Icon(CupertinoIcons.camera),
-        title: const Text('视频截图'),
+        title: Text(context.tr('视频截图')),
         onTap: () {
           Navigator.pop(context);
           screenshot();
@@ -767,10 +783,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
     ListTile(
       leading: const Icon(CupertinoIcons.info_circle),
-      title: const Text('媒体信息'),
+      title: Text(context.tr('媒体信息')),
       onTap: () {
         Navigator.pop(context);
-        menu('媒体信息', [
+        menu(context.tr('媒体信息'), [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: SourceInformation(source: session!.source ?? {}),
@@ -780,17 +796,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ),
     if (session!.app.flag('showSwitchMediaButton') &&
         queue?.hasContext == true) ...[
-      if (queue!.loading) const ListTile(title: Text('正在加载剧集列表…')),
+      if (queue!.loading) ListTile(title: Text(context.tr('正在加载剧集列表…'))),
       if (queue!.error != null)
         ListTile(
-          title: const Text('剧集列表加载失败，点击重试'),
+          title: Text(context.tr('剧集列表加载失败，点击重试')),
           onTap: () {
             Navigator.pop(context);
             queue!.load();
           },
         ),
       ListTile(
-        title: const Text('上一个视频'),
+        title: Text(context.tr('上一个视频')),
         enabled: !switching && queue!.adjacent(-1) != null,
         onTap: () {
           Navigator.pop(context);
@@ -798,7 +814,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         },
       ),
       ListTile(
-        title: const Text('下一个视频'),
+        title: Text(context.tr('下一个视频')),
         enabled: !switching && queue!.adjacent(1) != null,
         onTap: () {
           Navigator.pop(context);
@@ -899,7 +915,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           levelDragging = false;
                           armHide();
                         },
-                        onError: (_) => toast(context, '调节失败，请重试'),
+                        onError: (_) => toast(context, context.tr('调节失败，请重试')),
                         onTap: () {
                           setState(() => controls = !controls);
                           if (controls) armHide();
@@ -929,8 +945,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   if (!compact && s.error != null)
                     SafeArea(
                       child: FeedbackPane(
-                        title: '播放失败',
-                        message: readableError(s.error!),
+                        title: context.tr('播放失败'),
+                        message: readableError(s.error!, context.strings),
                         retry: () => s.open(),
                       ),
                     ),
@@ -947,7 +963,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 padding: EdgeInsets.zero,
                                 radius: 24,
                                 child: IconButton(
-                                  tooltip: '关闭播放',
+                                  tooltip: context.tr('关闭播放'),
                                   onPressed: exit,
                                   color: Colors.white,
                                   icon: const Icon(CupertinoIcons.xmark),
@@ -956,7 +972,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  item.displayTitle,
+                                  item.localizedDisplayTitle(context.strings),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1123,7 +1139,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                       actions: [
                                         if (playbackWindow.supported)
                                           IconButton(
-                                            tooltip: '小窗播放',
+                                            tooltip: context.tr('小窗播放'),
                                             onPressed:
                                                 !s.ready ||
                                                     s.error != null ||
@@ -1136,7 +1152,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             ),
                                           ),
                                         IconButton(
-                                          tooltip: '弹幕',
+                                          tooltip: context.tr('弹幕'),
                                           onPressed: () {
                                             s.app.setSetting(
                                               'danmakuEnabled',
@@ -1157,7 +1173,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                         ),
                                         if (c.maxWidth > 500)
                                           IconButton(
-                                            tooltip: '字幕',
+                                            tooltip: context.tr('字幕'),
                                             onPressed: subtitles,
                                             color: Colors.white,
                                             icon: const Icon(
@@ -1165,7 +1181,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             ),
                                           ),
                                         IconButton(
-                                          tooltip: '更多播放设置',
+                                          tooltip: context.tr('更多播放设置'),
                                           onPressed: more,
                                           color: Colors.white,
                                           icon: const Icon(
@@ -1173,7 +1189,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                           ),
                                         ),
                                         IconButton(
-                                          tooltip: '横竖屏切换',
+                                          tooltip: context.tr('横竖屏切换'),
                                           onPressed: fullscreen,
                                           color: Colors.white,
                                           icon: const Icon(

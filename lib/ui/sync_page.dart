@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../sync/server_sync.dart';
@@ -19,6 +20,7 @@ class _SyncPageState extends State<SyncPage> {
   WebDav client = WebDav();
   bool initialized = false, busy = false;
   String? status;
+  Object? error;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -39,6 +41,7 @@ class _SyncPageState extends State<SyncPage> {
     setState(() {
       busy = true;
       status = '正在读取云端配置…';
+      error = null;
     });
     try {
       final uri = syncAddress(directory.text);
@@ -64,7 +67,7 @@ class _SyncPageState extends State<SyncPage> {
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
-          title: Text(upload ? '确认上传？' : '确认恢复？'),
+          title: Text(upload ? context.tr('确认上传？') : context.tr('确认恢复？')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -72,8 +75,15 @@ class _SyncPageState extends State<SyncPage> {
               children: [
                 Text(
                   upload
-                      ? '将使用本机 ${local.length} 个连接覆盖云端 ${incoming.length} 个连接。'
-                      : '新增 ${plan.added} 个，更新 ${plan.updated} 个，保留本机 ${plan.retained} 个连接。',
+                      ? context.tr('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', [
+                          local.length,
+                          incoming.length,
+                        ])
+                      : context.tr('新增 {0} 个，更新 {1} 个，保留本机 {2} 个连接。', [
+                          plan.added,
+                          plan.updated,
+                          plan.retained,
+                        ]),
                 ),
                 const SizedBox(height: 14),
                 ...((upload ? local : plan.servers).map(
@@ -87,7 +97,7 @@ class _SyncPageState extends State<SyncPage> {
                 )),
                 const SizedBox(height: 10),
                 Text(
-                  '配置包含登录令牌，以加密形式保存。',
+                  context.tr('配置包含登录令牌，以加密形式保存。'),
                   style: TextStyle(fontSize: 12, color: secondaryText(context)),
                 ),
               ],
@@ -96,11 +106,11 @@ class _SyncPageState extends State<SyncPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
+              child: Text(context.tr('取消')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认'),
+              child: Text(context.tr('确认')),
             ),
           ],
         ),
@@ -131,7 +141,9 @@ class _SyncPageState extends State<SyncPage> {
         setState(() => status = upload ? '加密配置已上传' : '服务器连接已恢复，可直接浏览媒体');
       }
     } catch (e) {
-      if (mounted && !work.closed) setState(() => status = readableError(e));
+      if (mounted && !work.closed) {
+        setState(() => error = e);
+      }
     } finally {
       if (mounted && identical(client, work)) setState(() => busy = false);
     }
@@ -156,12 +168,14 @@ class _SyncPageState extends State<SyncPage> {
       child: SafeArea(
         child: Column(
           children: [
-            const Row(
+            Row(
               children: [
                 BackButton(),
-                Text(
-                  'WebDAV 服务器同步',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                Expanded(
+                  child: Text(
+                    context.tr('WebDAV 服务器同步'),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ],
             ),
@@ -173,8 +187,8 @@ class _SyncPageState extends State<SyncPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          '在设备之间，接续你的媒体世界',
+                        Text(
+                          context.tr('在设备之间，接续你的媒体世界'),
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w600,
@@ -182,7 +196,9 @@ class _SyncPageState extends State<SyncPage> {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          '与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。',
+                          context.tr(
+                            '与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。',
+                          ),
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.7,
@@ -193,8 +209,8 @@ class _SyncPageState extends State<SyncPage> {
                         TextField(
                           controller: directory,
                           enabled: !busy,
-                          decoration: const InputDecoration(
-                            labelText: 'WebDAV 目录',
+                          decoration: InputDecoration(
+                            labelText: context.tr('WebDAV 目录'),
                             hintText: 'https://dav.example.com/folder',
                           ),
                         ),
@@ -202,8 +218,8 @@ class _SyncPageState extends State<SyncPage> {
                         TextField(
                           controller: user,
                           enabled: !busy,
-                          decoration: const InputDecoration(
-                            labelText: 'WebDAV 账号',
+                          decoration: InputDecoration(
+                            labelText: context.tr('WebDAV 账号'),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -211,8 +227,8 @@ class _SyncPageState extends State<SyncPage> {
                           controller: password,
                           enabled: !busy,
                           obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: 'WebDAV 密码',
+                          decoration: InputDecoration(
+                            labelText: context.tr('WebDAV 密码'),
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -220,8 +236,8 @@ class _SyncPageState extends State<SyncPage> {
                           controller: passphrase,
                           enabled: !busy,
                           obscureText: true,
-                          decoration: const InputDecoration(
-                            labelText: '加密口令（至少 10 字符）',
+                          decoration: InputDecoration(
+                            labelText: context.tr('加密口令（至少 10 字符）'),
                           ),
                         ),
                         const SizedBox(height: 22),
@@ -231,11 +247,11 @@ class _SyncPageState extends State<SyncPage> {
                           children: [
                             FilledButton(
                               onPressed: busy ? null : () => sync(true),
-                              child: const Text('预览并上传'),
+                              child: Text(context.tr('预览并上传')),
                             ),
                             OutlinedButton(
                               onPressed: busy ? null : () => sync(false),
-                              child: const Text('预览并恢复'),
+                              child: Text(context.tr('预览并恢复')),
                             ),
                           ],
                         ),
@@ -249,18 +265,21 @@ class _SyncPageState extends State<SyncPage> {
                               setState(() {
                                 busy = false;
                                 status = '已取消同步';
+                                error = null;
                               });
                             },
-                            child: const Text('取消'),
+                            child: Text(context.tr('取消')),
                           ),
                         ],
-                        if (status != null)
+                        if (status != null || error != null)
                           Padding(
                             padding: const EdgeInsets.only(top: 18),
                             child: Semantics(
                               liveRegion: true,
                               child: Text(
-                                status!,
+                                error != null
+                                    ? readableError(error!, context.strings)
+                                    : context.tr(status!),
                                 style: const TextStyle(height: 1.6),
                               ),
                             ),

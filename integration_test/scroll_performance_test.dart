@@ -39,6 +39,7 @@ void main() {
     );
     app.servers = [server];
     app.activeId = server.id;
+    app.settings['language'] = 'zh-Hans';
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       app.dispose();

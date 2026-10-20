@@ -42,7 +42,7 @@ void main() {
       // use the production HTTP and Keychain implementations; original data is restored.
       app.servers = [];
       app.activeId = null;
-      app.settings = {...AppState.defaults};
+      app.settings = {...AppState.defaults, 'language': 'zh-Hans'};
       await http.get(Uri.parse('http://127.0.0.1:5277/fixture/reset'));
       await tester.pumpWidget(JellumeApp(app: app));
       Future<void> frames([int count = 6]) async {

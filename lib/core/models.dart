@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../l10n/strings.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -78,7 +79,9 @@ class MediaItem {
   MediaItem(this.data);
   factory MediaItem.fromJson(Object? json) => MediaItem(object(json));
   String get id => string(data['Id']);
-  String get name => string(data['Name'], '未命名媒体');
+  String get name => localizedName(AppStrings.source);
+  String localizedName(AppStrings strings) =>
+      string(data['Name'], strings.text('未命名媒体'));
   String get type => string(data['Type']);
   String get collectionType => string(data['CollectionType']);
   String get overview => string(data['Overview']);
@@ -122,30 +125,34 @@ class MediaItem {
   bool get isEpisode => type == 'Episode';
   int? get episodeNumber => _mediaIndex(data['IndexNumber']);
   int? get seasonNumber => _mediaIndex(data['ParentIndexNumber']);
-  String get episodeSummary {
+  String get episodeSummary => localizedEpisodeSummary(AppStrings.source);
+  String localizedEpisodeSummary(AppStrings strings) {
     final parts = [
       if (seriesName.isNotEmpty) seriesName,
-      if (episodeNumber != null) '第$episodeNumber集',
+      if (episodeNumber != null) strings.text('第{0}集', [episodeNumber]),
     ];
-    return parts.isEmpty ? name : parts.join(' · ');
+    return parts.isEmpty ? localizedName(strings) : parts.join(' · ');
   }
 
-  String get displayTitle {
-    if (!isEpisode) return name;
+  String get displayTitle => localizedDisplayTitle(AppStrings.source);
+  String localizedDisplayTitle(AppStrings strings) {
+    if (!isEpisode) return localizedName(strings);
     final code = [
       if (seasonNumber != null) 'S${seasonNumber.toString().padLeft(2, '0')}',
       if (episodeNumber != null) 'E${episodeNumber.toString().padLeft(2, '0')}',
     ].join();
     return [
       if (seriesName.isNotEmpty) seriesName,
-      [if (code.isNotEmpty) code, name].join(' '),
+      [if (code.isNotEmpty) code, localizedName(strings)].join(' '),
     ].join(' · ');
   }
 
-  String get subtitle => [
+  String get subtitle => localizedSubtitle(AppStrings.source);
+  String localizedSubtitle(AppStrings strings) => [
     if (year > 0) '$year',
-    if (isEpisode && episodeNumber != null) '第 $episodeNumber 集',
-    if (duration.inMinutes > 0) '${duration.inMinutes} 分钟',
+    if (isEpisode && episodeNumber != null)
+      strings.text('第 {0} 集', [episodeNumber]),
+    if (duration.inMinutes > 0) strings.text('{0} 分钟', [duration.inMinutes]),
   ].join(' · ');
   MediaItem withUserData(Json patch) => MediaItem({
     ...data,

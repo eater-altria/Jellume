@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/api.dart';
 import '../core/pagination.dart';
@@ -120,8 +121,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   Widget build(BuildContext context) => Column(
     children: [
       PageTitle(
-        widget.history ? '观看记录' : '搜索',
-        subtitle: widget.server?.name ?? '请先连接服务器',
+        widget.history ? context.tr('观看记录') : context.tr('搜索'),
+        subtitle: widget.server?.name ?? context.tr('请先连接服务器'),
       ),
       if (!widget.history)
         Padding(
@@ -136,14 +137,14 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                 focusNode: inputFocus,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: '电影、剧集、合集…',
+                  hintText: context.tr('电影、剧集、合集…'),
                   prefixIcon: const Icon(CupertinoIcons.search),
                   border: InputBorder.none,
                   filled: false,
                   suffixIcon: value.text.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: '清空搜索',
+                          tooltip: context.tr('清空搜索'),
                           icon: const Icon(CupertinoIcons.xmark_circle_fill),
                           onPressed: () {
                             query.clear();
@@ -166,14 +167,14 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
         ),
       Expanded(
         child: widget.server == null
-            ? const FeedbackPane(
-                title: '还没有连接服务器',
-                message: '添加 Jellyfin 或 Emby 服务器后即可浏览媒体。',
+            ? FeedbackPane(
+                title: context.tr('还没有连接服务器'),
+                message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
               )
             : pager == null
-            ? const FeedbackPane(
-                title: '找一部想看的',
-                message: '搜索当前服务器中的电影、剧集与合集',
+            ? FeedbackPane(
+                title: context.tr('找一部想看的'),
+                message: context.tr('搜索当前服务器中的电影、剧集与合集'),
                 icon: CupertinoIcons.search,
               )
             : pager!.items.isEmpty && pager!.loading
@@ -181,13 +182,13 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
             : pager!.items.isEmpty
             ? FeedbackPane(
                 title: pager!.error != null
-                    ? '加载失败'
+                    ? context.tr('加载失败')
                     : widget.history
-                    ? '还没有观看记录'
-                    : '没有找到相关媒体',
+                    ? context.tr('还没有观看记录')
+                    : context.tr('没有找到相关媒体'),
                 message: pager!.error != null
-                    ? readableSearchError(pager!.error!)
-                    : '试试其他内容',
+                    ? readableError(pager!.error!, context.strings)
+                    : context.tr('试试其他内容'),
                 retry: pager!.error == null ? null : () => pager!.load(),
               )
             : RefreshIndicator(
@@ -241,5 +242,3 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     ],
   );
 }
-
-String readableSearchError(Object error) => readableError(error);

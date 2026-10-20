@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/state.dart';
@@ -291,7 +292,7 @@ class FeedbackPane extends StatelessWidget {
               ],
               if (retry != null) ...[
                 const SizedBox(height: 20),
-                FilledButton(onPressed: retry, child: const Text('重试')),
+                FilledButton(onPressed: retry, child: Text(context.tr('重试'))),
               ],
             ],
           ),
@@ -351,7 +352,7 @@ class SheetHeader extends StatelessWidget {
           ),
         ),
         IconButton(
-          tooltip: '关闭',
+          tooltip: context.tr('关闭'),
           onPressed: () => Navigator.pop(context),
           icon: const Icon(CupertinoIcons.xmark_circle_fill),
         ),
@@ -397,11 +398,11 @@ class MediaCard extends StatelessWidget {
     final app = AppScope.of(context);
     final media = app.current(server, item);
     final previews = previewUrls(app.api(server), media, app, landscape);
-    final metadata = listMetadata(media, app);
+    final metadata = listMetadata(media, app, context.strings);
     final hdr = app.flag('showHdrBadge') ? hdrLabel(videoStream(media)) : '';
     return Semantics(
       button: true,
-      label: media.displayTitle,
+      label: media.localizedDisplayTitle(context.strings),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -452,7 +453,7 @@ class MediaCard extends StatelessWidget {
                       Positioned(
                         left: media.favorite ? 36 : 7,
                         top: 7,
-                        child: const _Badge(text: 'New'),
+                        child: _Badge(text: context.tr('新')),
                       ),
                     if (hdr.isNotEmpty)
                       Positioned(left: 7, bottom: 7, child: _Badge(text: hdr)),
@@ -475,7 +476,7 @@ class MediaCard extends StatelessWidget {
             Text(
               landscape && media.seriesName.isNotEmpty
                   ? media.seriesName
-                  : media.name,
+                  : media.localizedName(context.strings),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -488,7 +489,9 @@ class MediaCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
-                  media.isEpisode ? media.episodeSummary : '${media.year}',
+                  media.isEpisode
+                      ? media.localizedEpisodeSummary(context.strings)
+                      : '${media.year}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11, color: secondaryText(context)),
@@ -563,7 +566,7 @@ class _MediaActions extends StatefulWidget {
 
 class _MediaActionsState extends State<_MediaActions> {
   bool busy = false;
-  String? error;
+  Object? error;
   final scope = RequestScope();
   @override
   void dispose() {
@@ -597,7 +600,7 @@ class _MediaActionsState extends State<_MediaActions> {
     } catch (e) {
       if (mounted && !scope.cancelled) {
         setState(() {
-          error = readableError(e);
+          error = e;
           busy = false;
         });
       }
@@ -610,26 +613,31 @@ class _MediaActionsState extends State<_MediaActions> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SheetHeader(item.name),
+        SheetHeader(item.localizedName(context.strings)),
         ListTile(
           enabled: !busy,
           leading: Icon(
             item.favorite ? CupertinoIcons.star_slash : CupertinoIcons.star,
           ),
-          title: Text(item.favorite ? '取消收藏' : '收藏'),
+          title: Text(item.favorite ? context.tr('取消收藏') : context.tr('收藏')),
           onTap: () => save(true),
         ),
         ListTile(
           enabled: !busy,
           leading: const Icon(CupertinoIcons.checkmark_circle),
-          title: Text(item.played ? '标记为未观看' : '标记为已观看'),
+          title: Text(
+            item.played ? context.tr('标记为未观看') : context.tr('标记为已观看'),
+          ),
           onTap: () => save(false),
         ),
         if (busy) const LinearProgressIndicator(),
         if (error != null)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Text(error!, style: const TextStyle(color: Colors.red)),
+            child: Text(
+              readableError(error!, context.strings),
+              style: const TextStyle(color: Colors.red),
+            ),
           ),
         const SizedBox(height: 16),
       ],

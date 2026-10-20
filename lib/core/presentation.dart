@@ -1,4 +1,5 @@
 import 'api.dart';
+import '../l10n/strings.dart';
 import 'models.dart';
 import 'state.dart';
 
@@ -47,7 +48,11 @@ String formatSize(double bytes) {
   return '${(bytes / 1048576).toStringAsFixed(1)} MB';
 }
 
-List<String> listMetadata(MediaItem item, AppState app) {
+List<String> listMetadata(
+  MediaItem item,
+  AppState app, [
+  AppStrings strings = AppStrings.source,
+]) {
   final source = item.sources.firstOrNull;
   final video = videoStream(item);
   final fps = number(video['RealFrameRate'], number(video['AverageFrameRate']));
@@ -58,7 +63,7 @@ List<String> listMetadata(MediaItem item, AppState app) {
         folderDate != null)
       '${folderDate.year}-${folderDate.month.toString().padLeft(2, '0')}-${folderDate.day.toString().padLeft(2, '0')}',
     if (app.flag('showMediaDuration') && item.duration.inMinutes > 0)
-      '${item.duration.inMinutes} 分钟',
+      strings.text('{0} 分钟', [item.duration.inMinutes]),
     if (app.flag('showFileSize'))
       formatSize(number(source?['Size'], number(item.data['Size']))),
     if (app.flag('showFrameRate') && fps > 0)

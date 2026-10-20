@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../l10n/strings.dart';
 import '../ui/components.dart';
 import 'brightness.dart';
 
@@ -170,7 +171,7 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface> {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      '${gesture!.brightness ? '亮度' : '音量'} ${(gesture!.brightness ? value * 100 : value).round()}%',
+                      '${gesture!.brightness ? context.tr('亮度') : context.tr('音量')} ${(gesture!.brightness ? value * 100 : value).round()}%',
                       style: const TextStyle(color: Colors.white, fontSize: 16),
                     ),
                   ],

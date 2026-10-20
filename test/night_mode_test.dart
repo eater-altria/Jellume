@@ -17,6 +17,10 @@ void main() {
   testWidgets(
     'system changes update open routes, manual mode persists and reset follows system',
     (tester) async {
+      tester.binding.platformDispatcher.localesTestValue = const [
+        Locale('zh', 'CN'),
+      ];
+      addTearDown(tester.binding.platformDispatcher.clearLocalesTestValue);
       SharedPreferences.setMockInitialValues({});
       FlutterSecureStorage.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
@@ -50,7 +54,10 @@ void main() {
         find.byType(AnnotatedRegion<SystemUiOverlayStyle>).first,
       );
       expect(overlay.value.statusBarIconBrightness, Brightness.light);
-      final appearance = find.byType(DropdownButton<Object>).first;
+      final appearance = find.descendant(
+        of: find.byKey(const ValueKey('setting/themeMode')),
+        matching: find.byType(DropdownButton<Object>),
+      );
       await tester.tap(appearance);
       await tester.pumpAndSettle();
       await tester.tap(find.text('浅色').last);
@@ -107,6 +114,7 @@ void registerNightModeLayoutTests({Future<void> Function(String)? capture}) {
           EpisodeFixtureApi(),
         );
         app.settings['themeMode'] = 'dark';
+        app.settings['language'] = 'zh-Hans';
         addTearDown(app.dispose);
         await tester.pumpWidget(JellumeApp(app: app));
         await tester.pumpAndSettle();

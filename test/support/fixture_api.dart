@@ -102,7 +102,11 @@ class FixtureApp extends AppState {
   FixtureApp(super.preferences, this.fixture) {
     servers = [fixtureServer];
     activeId = fixtureServer.id;
-    settings = {...AppState.defaults, 'showPreviewImage': false};
+    settings = {
+      ...AppState.defaults,
+      'showPreviewImage': false,
+      'language': 'zh-Hans',
+    };
   }
   @override
   MediaApi api(Server server) => fixture;
