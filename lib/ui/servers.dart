@@ -4,6 +4,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import 'components.dart';
+import 'theme.dart';
 
 class ServersPage extends StatelessWidget {
   final void Function(Server) open;
@@ -57,12 +58,12 @@ class ServersPage extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               height: 1.8,
-                              color: Color(0xff65738a),
+                              color: secondaryText(context),
                             ),
                           ),
                           const SizedBox(height: 28),
@@ -72,11 +73,11 @@ class ServersPage extends StatelessWidget {
                             label: const Text('添加服务器'),
                           ),
                           const SizedBox(height: 18),
-                          const Text(
+                          Text(
                             '支持反向代理与多个账号',
                             style: TextStyle(
                               fontSize: 12,
-                              color: Color(0xff65738a),
+                              color: secondaryText(context),
                             ),
                           ),
                         ],
@@ -368,10 +369,10 @@ class _ServerFormState extends State<ServerForm> {
                     ),
                   ),
                 const SizedBox(height: 16),
-                const Text(
+                Text(
                   '使用 SenPlayer 6.2.2 连接。密码仅用于本次登录，不会保存。',
                   style: TextStyle(
-                    color: Color(0xff65738a),
+                    color: secondaryText(context),
                     fontSize: 12,
                     height: 1.6,
                   ),

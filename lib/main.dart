@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +11,7 @@ import 'ui/home.dart';
 import 'ui/search_history.dart';
 import 'ui/servers.dart';
 import 'ui/settings.dart';
+import 'ui/theme.dart';
 import 'ui/page_visibility.dart';
 
 Future<void> main() async {
@@ -35,14 +37,17 @@ class JellumeApp extends StatefulWidget {
 class _JellumeAppState extends State<JellumeApp> {
   final observer = BrowseRouteObserver();
   late int _accentColor;
-  late ThemeData _theme;
+  late ThemeData _theme, _darkTheme;
+  late ThemeMode _themeMode;
   AppState get app => widget.app;
 
   @override
   void initState() {
     super.initState();
     _accentColor = app.value('accentColor').toInt();
-    _theme = _createTheme(Color(_accentColor));
+    _theme = createAppTheme(Color(_accentColor), Brightness.light);
+    _darkTheme = createAppTheme(Color(_accentColor), Brightness.dark);
+    _themeMode = appThemeMode(app.text('themeMode'));
     app.addListener(_updateTheme);
   }
 
@@ -57,15 +62,21 @@ class _JellumeAppState extends State<JellumeApp> {
 
   bool _refreshTheme() {
     final color = app.value('accentColor').toInt();
-    if (color == _accentColor) return false;
-    _accentColor = color;
-    _theme = _createTheme(Color(color));
-    return true;
+    final mode = appThemeMode(app.text('themeMode'));
+    final changed = color != _accentColor || mode != _themeMode;
+    if (color != _accentColor) {
+      _accentColor = color;
+      _theme = createAppTheme(Color(color), Brightness.light);
+      _darkTheme = createAppTheme(Color(color), Brightness.dark);
+    }
+    _themeMode = mode;
+    return changed;
   }
 
   void _updateTheme() {
     // AppScope still forwards every state notification to its dependents.
-    // Recreate the application and its theme only when the color changes.
+    // Rebuild MaterialApp only when the accent or appearance changes;
+    // changing appearance alone keeps both cached themes.
     if (_refreshTheme()) setState(() {});
   }
 
@@ -75,66 +86,29 @@ class _JellumeAppState extends State<JellumeApp> {
     super.dispose();
   }
 
-  ThemeData _createTheme(Color color) => ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.light,
-    // The default Android fade redraws both glass-heavy routes throughout the
-    // transition. This framework transition can animate snapshots instead and
-    // still supports Android's interactive predictive back gesture.
-    pageTransitionsTheme: PageTransitionsTheme(
-      builders: {
-        ...const PageTransitionsTheme().builders,
-        TargetPlatform.android:
-            const PredictiveBackFullscreenPageTransitionsBuilder(),
-      },
-    ),
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: color,
-      primary: color,
-      surface: const Color(0xffedf2f8),
-    ),
-    scaffoldBackgroundColor: const Color(0xffedf2f8),
-    fontFamily: 'PingFang SC',
-    textTheme: ThemeData.light().textTheme.apply(
-      bodyColor: const Color(0xff202b3d),
-      displayColor: const Color(0xff202b3d),
-    ),
-    splashFactory: NoSplash.splashFactory,
-    dividerColor: const Color(0x1165738a),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-      ),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: Colors.white.withValues(alpha: .52),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(18),
-        borderSide: BorderSide.none,
-      ),
-    ),
-    chipTheme: ChipThemeData(
-      backgroundColor: Colors.white.withValues(alpha: .45),
-      side: BorderSide.none,
-      shape: const StadiumBorder(),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) => AppScope(
     state: app,
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorObservers: [observer],
-      builder: (context, child) =>
-          NavigationActivity(observer: observer, child: child!),
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: isDark(context)
+            ? SystemUiOverlayStyle.light.copyWith(
+                systemNavigationBarColor: Colors.transparent,
+              )
+            : SystemUiOverlayStyle.dark.copyWith(
+                systemNavigationBarColor: Colors.transparent,
+              ),
+        child: NavigationActivity(observer: observer, child: child!),
+      ),
       title: 'Jellume',
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: _theme,
+      darkTheme: _darkTheme,
+      themeMode: _themeMode,
       home: const MobileShell(),
     ),
   );
@@ -292,7 +266,7 @@ class _MobileShellState extends State<MobileShell> {
                                                 ? Theme.of(
                                                     context,
                                                   ).colorScheme.primary
-                                                : const Color(0xff65738a),
+                                                : secondaryText(context),
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
@@ -303,7 +277,7 @@ class _MobileShellState extends State<MobileShell> {
                                                   ? Theme.of(
                                                       context,
                                                     ).colorScheme.primary
-                                                  : const Color(0xff65738a),
+                                                  : secondaryText(context),
                                             ),
                                           ),
                                         ],

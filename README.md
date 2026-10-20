@@ -51,6 +51,7 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 
 - 手机采用底部导航，平板采用侧栏，页面适配触控、SafeArea 和键盘输入。
 - 玻璃面板结合背景模糊、高光、描边与 shader 折射；不支持相关 shader 的后端提供回退效果。
+- 在“设置 → 通用 → 外观”选择“跟随系统 / 浅色 / 深色”，默认跟随系统并实时响应系统夜间模式开关；手动选择持久保存。背景、玻璃面板、导航、输入框和媒体说明随主题切换，高对比度模式使用实色玻璃回退。
 - 提供主题强调色、媒体卡片信息、播放操作和弹幕显示等设置，相关能力仍在逐项完善。
 
 ## 开始使用
@@ -170,6 +171,8 @@ flutter build ios --simulator --debug
 
 2026-10-19 播放器按钮单行调整再次通过静态分析、61 项单元 / 组件测试及专用 iPhone 模拟器播放回归，检查了竖屏与横屏单行截图。220 / 320 / 800 宽度的大字号组件测试验证所有按钮同高排列、点击尺寸保留和横向滑动后的操作可达。最终串行通过 iOS 模拟器 debug 与 Android ARM64 release 构建；本轮未验证 Android 真机显示。
 
+2026-10-20 夜间模式通过 `flutter analyze`、74 项单元 / 组件测试和 `flutter build ios --simulator --debug`。专用 iPhone 模拟器验证运行中真实系统外观切换，以及深色首页、通用设置和弹层在手机 / 平板尺寸、1.5 倍字号与高对比度下的显示；原生玻璃滤镜动态背景、缓存与回退回归通过。设置测试覆盖手动覆盖系统、持久化恢复、重置及保持当前路由。随后通过完整 `flutter build apk --release --target-platform android-arm64`，发布 APK 已校验签名及仅含 `arm64-v8a` 原生库。本轮未验证 Android 真机安装、启动或外观切换。
+
 ### 原生集成测试
 
 2026-10-19 通知栏与手动小窗改动通过 `flutter analyze`、70 项单元 / 组件测试、iOS 模拟器 debug 构建及 Android ARM64 release 构建。生命周期测试覆盖暂时失焦、真正后台、可见小窗、迟到状态和退出清理；专用 iPhone 模拟器通过原有合成播放器切换、手势、横竖屏及进度回传流程，并检查本轮控件截图。Android 真机使用独立测试包和合成视频，通过通知栏展开时进度持续前进、Home 暂停且不自动进入小窗、竖屏 / 横屏手动进入画中画、系统播放 / 暂停、同一会话返回全屏及关闭小窗后暂停的流程，并检查裁剪后的小窗画面。最终 release 已校验签名及仅含 ARM64 原生库，并在同一手机覆盖更新、冷启动成功。`tool/run_playback_window_test.py` 的 HyperOS 菜单定位按本机校验，其他系统的控件定位可能需要适配；系统菜单会自动收起，脚本按实际播放状态核验操作结果。真实媒体源、其他机型、HDR 和锁屏的实际行为仍需独立验证。
@@ -202,6 +205,10 @@ flutter drive --driver=test_driver/integration_test.dart \
 # 使用原生后端验证 shader；此项不需要合成服务器或已保存账号
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/glass_native_test.dart -d <iOS模拟器UDID>
+
+# 夜间模式：深色手机 / 平板布局、大字号、高对比度和真实系统外观切换
+# 使用内存合成数据，不读取账号；运行器会恢复模拟器原先的外观
+python3 tool/run_night_mode_test.py --device <iOS模拟器UDID>
 
 # 剧集集号显示：手机、平板尺寸、大字号、缺失编号及明确的 0 编号
 # 使用内存合成媒体；此项不需要合成服务器或已保存账号

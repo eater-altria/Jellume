@@ -4,6 +4,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../core/pagination.dart';
 import 'components.dart';
+import 'theme.dart';
 import 'detail.dart';
 import 'page_visibility.dart';
 
@@ -513,8 +514,8 @@ class _BrowsePageState extends State<BrowsePage>
                     padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
                     child: Text(
                       '${page!.total} 项',
-                      style: const TextStyle(
-                        color: Color(0xff65738a),
+                      style: TextStyle(
+                        color: secondaryText(context),
                         fontSize: 12,
                       ),
                     ),
@@ -765,9 +766,9 @@ class _FilterSheetState extends State<FilterSheet> {
                           .toList(),
                     ),
                     if ((snapshot.data![entry.key] as List? ?? []).isEmpty)
-                      const Text(
+                      Text(
                         '服务器未提供选项',
-                        style: TextStyle(color: Color(0xff65738a)),
+                        style: TextStyle(color: secondaryText(context)),
                       ),
                   ],
                 ],

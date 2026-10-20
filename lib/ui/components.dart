@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../core/state.dart';
 import '../core/presentation.dart';
 import 'artwork_image.dart';
+import 'theme.dart';
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child})
@@ -94,34 +95,16 @@ class _GlassState extends State<Glass> {
           filter: filter,
           enabled: !reduced,
           child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: reduced
-                  ? (widget.dark ? const Color(0xff202b3d) : Colors.white)
-                  : null,
-              gradient: reduced
-                  ? null
-                  : LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: widget.dark
-                          ? [
-                              Colors.black.withValues(alpha: .36),
-                              Colors.black.withValues(alpha: .22),
-                            ]
-                          : [
-                              Colors.white.withValues(alpha: .7),
-                              Colors.white.withValues(
-                                alpha: widget.prominent ? .32 : .52,
-                              ),
-                            ],
-                    ),
-              borderRadius: BorderRadius.circular(widget.radius),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: widget.dark ? .22 : .8),
-                width: .8,
-              ),
+            decoration: glassDecoration(
+              context,
+              radius: widget.radius,
+              dark: widget.dark,
+              prominent: widget.prominent,
             ),
-            child: Padding(padding: widget.padding, child: widget.child),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(padding: widget.padding, child: widget.child),
+            ),
           ),
         ),
       ),
@@ -137,13 +120,13 @@ class Ambient extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      const DecoratedBox(
+      DecoratedBox(
         decoration: BoxDecoration(
-          color: Color(0xffedf2f8),
+          color: Theme.of(context).scaffoldBackgroundColor,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xffe9edf9), Color(0xffedf5f8), Color(0xfff5edf9)],
+            colors: ambientColors(context),
           ),
         ),
       ),
@@ -151,7 +134,7 @@ class Ambient extends StatelessWidget {
         Positioned.fill(
           child: RepaintBoundary(
             child: Opacity(
-              opacity: .24,
+              opacity: isDark(context) ? .16 : .24,
               child: ImageFiltered(
                 imageFilter: ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35),
                 child: Artwork(url: image, fit: BoxFit.cover),
@@ -173,10 +156,12 @@ class Artwork extends StatelessWidget {
   Widget build(BuildContext context) {
     final empty =
         fallback ??
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Color(0xffdce5f4), Color(0xffc9d8ed)],
+              colors: isDark(context)
+                  ? const [Color(0xff27364d), Color(0xff1b293e)]
+                  : const [Color(0xffdce5f4), Color(0xffc9d8ed)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -248,10 +233,7 @@ class PageTitle extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   subtitle!,
-                  style: const TextStyle(
-                    color: Color(0xff65738a),
-                    fontSize: 13,
-                  ),
+                  style: TextStyle(color: secondaryText(context), fontSize: 13),
                 ),
               ],
             ],
@@ -304,7 +286,7 @@ class FeedbackPane extends StatelessWidget {
                 Text(
                   message!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Color(0xff65738a), height: 1.6),
+                  style: TextStyle(color: secondaryText(context), height: 1.6),
                 ),
               ],
               if (retry != null) ...[
@@ -506,15 +488,10 @@ class MediaCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
-                  media.isEpisode
-                      ? media.episodeSummary
-                      : '${media.year}',
+                  media.isEpisode ? media.episodeSummary : '${media.year}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xff65738a),
-                  ),
+                  style: TextStyle(fontSize: 11, color: secondaryText(context)),
                 ),
               ),
             if (metadata.isNotEmpty)
@@ -524,9 +501,9 @@ class MediaCard extends StatelessWidget {
                   metadata.join(' · '),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
-                    color: Color(0xff65738a),
+                    color: secondaryText(context),
                     height: 1.4,
                   ),
                 ),

@@ -8,6 +8,7 @@ import '../core/home_controller.dart';
 import 'page_visibility.dart';
 import 'browse.dart';
 import 'components.dart';
+import 'theme.dart';
 import 'servers.dart';
 
 class HomePage extends StatefulWidget {
@@ -73,7 +74,6 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final heroes = controller?.heroes ?? <MediaItem>[];
     final hero = controller?.hero;
     final sections = controller?.sections.toList() ?? [];
-    final highContrast = MediaQuery.highContrastOf(context);
     return Ambient(
       image: hero == null ? null : api.artwork(hero, 'Backdrop', 1920),
       child: RefreshIndicator(
@@ -198,21 +198,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                 // filter over the entire list adds an offscreen pass and a
                 // Column forces every horizontal row to build at once.
                 sliver: DecoratedSliver(
-                  decoration: BoxDecoration(
-                    color: highContrast ? Colors.white : null,
-                    gradient: highContrast
-                        ? null
-                        : LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Colors.white.withValues(alpha: .7),
-                              Colors.white.withValues(alpha: .32),
-                            ],
-                          ),
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(color: Colors.white, width: .8),
-                  ),
+                  decoration: glassDecoration(context, prominent: true),
                   sliver: SliverPadding(
                     padding: const EdgeInsets.symmetric(vertical: 20),
                     sliver: SliverList.builder(
@@ -641,11 +627,13 @@ class LibraryTile extends StatelessWidget {
     final preview = app.flag('showPreviewImage');
     final posters = preview ? items.take(4).toList() : <MediaItem>[];
     final fallback = DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xffe3edfa), Color(0xfff4e9f6)],
+          colors: isDark(context)
+              ? const [Color(0xff24364f), Color(0xff35283d)]
+              : const [Color(0xffe3edfa), Color(0xfff4e9f6)],
         ),
       ),
       child: Stack(
@@ -679,10 +667,15 @@ class LibraryTile extends StatelessWidget {
               library.name,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                shadows: [Shadow(color: Colors.white, blurRadius: 10)],
+                shadows: [
+                  Shadow(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    blurRadius: 10,
+                  ),
+                ],
               ),
             ),
           ),

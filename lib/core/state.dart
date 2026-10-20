@@ -19,6 +19,7 @@ class AppState extends ChangeNotifier {
     : secure = secure ?? const FlutterSecureStorage();
   static const defaults = <String, dynamic>{
     'accentColor': 0xff0a84ff,
+    'themeMode': 'system',
     'defaultModule': 0,
     'showItemCountInTitle': false,
     'showFolderTime': false,

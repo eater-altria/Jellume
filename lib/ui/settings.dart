@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../core/client_identity.dart';
 import '../core/state.dart';
 import 'components.dart';
+import 'theme.dart';
 import 'sync_page.dart';
 
 const settingGroups = <String, (String, IconData)>{
@@ -286,7 +287,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
             Expanded(child: Text(title, style: const TextStyle(fontSize: 14))),
             Text(
               '${(app.value(key) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
-              style: const TextStyle(fontSize: 12, color: Color(0xff65738a)),
+              style: TextStyle(fontSize: 12, color: secondaryText(context)),
             ),
           ],
         ),
@@ -309,7 +310,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
           padding: const EdgeInsets.fromLTRB(12, 0, 0, 10),
           child: Text(
             title,
-            style: const TextStyle(fontSize: 12, color: Color(0xff65738a)),
+            style: TextStyle(fontSize: 12, color: secondaryText(context)),
           ),
         ),
         Glass(
@@ -346,6 +347,13 @@ class _SettingsDetailState extends State<SettingsDetail> {
                   children: switch (widget.group) {
                     'general' => [
                       group('个性化', [
+                        choices(
+                          app,
+                          'themeMode',
+                          '外观',
+                          ['跟随系统', '浅色', '深色'],
+                          values: ['system', 'light', 'dark'],
+                        ),
                         const ListTile(
                           title: Text('主题强调色', style: TextStyle(fontSize: 14)),
                         ),

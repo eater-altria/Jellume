@@ -3,6 +3,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../sync/server_sync.dart';
 import 'components.dart';
+import 'theme.dart';
 
 class SyncPage extends StatefulWidget {
   const SyncPage({super.key});
@@ -85,9 +86,9 @@ class _SyncPageState extends State<SyncPage> {
                   ),
                 )),
                 const SizedBox(height: 10),
-                const Text(
+                Text(
                   '配置包含登录令牌，以加密形式保存。',
-                  style: TextStyle(fontSize: 12, color: Color(0xff65738a)),
+                  style: TextStyle(fontSize: 12, color: secondaryText(context)),
                 ),
               ],
             ),
@@ -180,12 +181,12 @@ class _SyncPageState extends State<SyncPage> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        const Text(
+                        Text(
                           '与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。',
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.7,
-                            color: Color(0xff65738a),
+                            color: secondaryText(context),
                           ),
                         ),
                         const SizedBox(height: 20),

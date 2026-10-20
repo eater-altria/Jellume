@@ -6,6 +6,7 @@ import '../core/pagination.dart';
 import '../player/player_page.dart';
 import 'browse.dart';
 import 'components.dart';
+import 'theme.dart';
 
 class DetailPage extends StatefulWidget {
   final Server server;
@@ -236,24 +237,24 @@ class _DetailPageState extends State<DetailPage> {
                               if (item.rating > 0)
                                 Text(
                                   '★ ${item.rating.toStringAsFixed(1)}',
-                                  style: const TextStyle(
-                                    color: Color(0xffbb8b28),
+                                  style: TextStyle(
+                                    color: isDark(context)
+                                        ? const Color(0xffffcf73)
+                                        : const Color(0xffbb8b28),
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               Text(
                                 item.subtitle,
-                                style: const TextStyle(
-                                  color: Color(0xff65738a),
-                                ),
+                                style: TextStyle(color: secondaryText(context)),
                               ),
                               if (string(
                                 item.data['OfficialRating'],
                               ).isNotEmpty)
                                 Text(
                                   string(item.data['OfficialRating']),
-                                  style: const TextStyle(
-                                    color: Color(0xff65738a),
+                                  style: TextStyle(
+                                    color: secondaryText(context),
                                   ),
                                 ),
                             ],
@@ -391,8 +392,8 @@ class _DetailPageState extends State<DetailPage> {
                               overflow: overviewExpanded
                                   ? null
                                   : TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xff65738a),
+                              style: TextStyle(
+                                color: secondaryText(context),
                                 height: 1.75,
                                 fontSize: 13,
                               ),
@@ -706,9 +707,11 @@ class PersonCard extends StatelessWidget {
                               width: 180,
                             )
                       : null,
-                  fallback: const ColoredBox(
-                    color: Color(0xffdce5f4),
-                    child: Icon(
+                  fallback: ColoredBox(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: const Icon(
                       CupertinoIcons.person,
                       color: Color(0xff8c9db8),
                     ),
@@ -729,7 +732,7 @@ class PersonCard extends StatelessWidget {
               string(person['Role'], string(person['Type'])),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: Color(0xff65738a)),
+              style: TextStyle(fontSize: 10, color: secondaryText(context)),
             ),
           ],
         ),
@@ -792,8 +795,8 @@ class SourceInformation extends StatelessWidget {
                       'Bitrate': '码率',
                       'Protocol': '协议',
                     }[key]!,
-                    style: const TextStyle(
-                      color: Color(0xff65738a),
+                    style: TextStyle(
+                      color: secondaryText(context),
                       fontSize: 12,
                     ),
                   ),
@@ -830,9 +833,9 @@ class SourceInformation extends StatelessWidget {
                         width: 110,
                         child: Text(
                           entry.key,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
-                            color: Color(0xff65738a),
+                            color: secondaryText(context),
                           ),
                         ),
                       ),
