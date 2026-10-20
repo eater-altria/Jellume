@@ -16,6 +16,7 @@ import 'queue.dart';
 import 'brightness.dart';
 import 'gesture_surface.dart';
 import 'transport_controls.dart';
+import 'playback_window.dart';
 
 class PlayerPage extends StatefulWidget {
   final Server server;
@@ -40,6 +41,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   late MediaItem item = widget.item;
   PlaybackQueue? queue;
   final brightness = PlaybackBrightness();
+  late final PlaybackWindow playbackWindow;
   bool switching = false, levelDragging = false;
   Timer? hide;
   bool controls = true,
@@ -60,6 +62,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    playbackWindow = PlaybackWindow(
+      onTogglePlayback: () {
+        final s = session;
+        if (s != null && !s.closed && s.ready && !exiting && !switching) {
+          s.player.playOrPause();
+        }
+      },
+    )..addListener(windowChanged);
+    playbackWindow.start();
   }
 
   @override
@@ -86,15 +97,50 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void update() {
+    syncPlaybackWindow();
     if (mounted) setState(() {});
+  }
+
+  void windowChanged() {
+    if (!mounted) return;
+    syncPlaybackWindow();
+    setState(() {});
+  }
+
+  void syncPlaybackWindow() {
+    final s = session;
+    final active =
+        s != null &&
+        !s.closed &&
+        s.ready &&
+        s.error == null &&
+        !switching &&
+        !exiting;
+    if (s != null && !s.closed && playbackWindow.shouldPause) {
+      if (s.player.state.playing) s.player.pause();
+      releaseRate();
+    }
+    playbackWindow.configure(
+      active: active,
+      playing: active && s.player.state.playing,
+      width: s?.player.state.width,
+      height: s?.player.state.height,
+    );
+  }
+
+  Future<void> enterPictureInPicture() async {
+    if (switching || exiting || session?.ready != true) return;
+    await releaseRate();
+    syncPlaybackWindow();
+    final entered = await playbackWindow.enter();
+    if (!entered && mounted && !exiting) {
+      toast(context, '无法进入小窗，请检查系统是否允许此应用使用画中画');
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && session?.closed == false) {
-      session?.player.pause();
-      releaseRate();
-    }
+    if (state != AppLifecycleState.resumed) releaseRate();
   }
 
   void armHide() {
@@ -120,6 +166,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> exit() async {
     if (exiting) return;
     exiting = true;
+    syncPlaybackWindow();
     hide?.cancel();
     try {
       await session?.stop();
@@ -602,6 +649,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     danmakuScope.cancel();
     danmakuService.close();
     old.removeListener(update);
+    syncPlaybackWindow();
     try {
       await old.stop();
       if (!mounted || exiting) return;
@@ -781,6 +829,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void dispose() {
     hide?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    playbackWindow.removeListener(windowChanged);
+    playbackWindow.dispose();
     danmakuGeneration++;
     danmakuScope.cancel();
     danmakuService.close();
@@ -798,6 +848,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final s = session;
     final state = s?.player.state;
+    final compact = playbackWindow.compact;
     return PopScope(
       onPopInvokedWithResult: (popped, _) {
         if (popped) session?.stop();
@@ -813,9 +864,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     key: ObjectKey(s),
                     controller: s.video,
                     controls: NoVideoControls,
-                    fit: fill ? BoxFit.cover : BoxFit.contain,
+                    // This page owns lifecycle policy, including visible PiP.
+                    pauseUponEnteringBackgroundMode: false,
+                    fit: !compact && fill ? BoxFit.cover : BoxFit.contain,
                   ),
-                  if (s.app.flag('danmakuEnabled') && comments.isNotEmpty)
+                  if (!compact &&
+                      s.app.flag('danmakuEnabled') &&
+                      comments.isNotEmpty)
                     DanmakuLayer(
                       comments: comments,
                       time:
@@ -826,50 +881,52 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       area: s.app.value('danmakuArea'),
                       opacity: s.app.value('danmakuOpacity'),
                     ),
-                  IgnorePointer(
-                    ignoring: switching || exiting,
-                    child: PlaybackGestureSurface(
-                      key: ObjectKey(s),
-                      brightness: brightness,
-                      readVolume: () => s.player.state.volume,
-                      setVolume: s.player.setVolume,
-                      maxVolume: s.app.flag('audioBoost') ? 150 : 100,
-                      onStart: () {
-                        levelDragging = true;
-                        hide?.cancel();
-                        releaseRate();
-                      },
-                      onEnd: () {
-                        levelDragging = false;
-                        armHide();
-                      },
-                      onError: (_) => toast(context, '调节失败，请重试'),
-                      onTap: () {
-                        setState(() => controls = !controls);
-                        if (controls) armHide();
-                      },
-                      onDoubleTap: () => s.player.playOrPause(),
-                      onLongPressStart: (details) {
-                        previousRate = state!.rate;
-                        s.player.setRate(
-                          details.localPosition.dx <
-                                  MediaQuery.sizeOf(context).width / 2
-                              ? s.app.value('longPressLeftRate')
-                              : s.app.value('longPressRightRate'),
-                        );
-                      },
-                      onLongPressEnd: (_) => releaseRate(),
-                      onLongPressCancel: releaseRate,
+                  if (!compact)
+                    IgnorePointer(
+                      ignoring: switching || exiting,
+                      child: PlaybackGestureSurface(
+                        key: ObjectKey(s),
+                        brightness: brightness,
+                        readVolume: () => s.player.state.volume,
+                        setVolume: s.player.setVolume,
+                        maxVolume: s.app.flag('audioBoost') ? 150 : 100,
+                        onStart: () {
+                          levelDragging = true;
+                          hide?.cancel();
+                          releaseRate();
+                        },
+                        onEnd: () {
+                          levelDragging = false;
+                          armHide();
+                        },
+                        onError: (_) => toast(context, '调节失败，请重试'),
+                        onTap: () {
+                          setState(() => controls = !controls);
+                          if (controls) armHide();
+                        },
+                        onDoubleTap: () => s.player.playOrPause(),
+                        onLongPressStart: (details) {
+                          previousRate = state!.rate;
+                          s.player.setRate(
+                            details.localPosition.dx <
+                                    MediaQuery.sizeOf(context).width / 2
+                                ? s.app.value('longPressLeftRate')
+                                : s.app.value('longPressRightRate'),
+                          );
+                        },
+                        onLongPressEnd: (_) => releaseRate(),
+                        onLongPressCancel: releaseRate,
+                      ),
                     ),
-                  ),
-                  if (switching || s.loading || (state?.buffering ?? false))
+                  if (!compact &&
+                      (switching || s.loading || (state?.buffering ?? false)))
                     const Center(
                       child: CircularProgressIndicator(
                         color: Colors.white,
                         strokeWidth: 2,
                       ),
                     ),
-                  if (s.error != null)
+                  if (!compact && s.error != null)
                     SafeArea(
                       child: FeedbackPane(
                         title: '播放失败',
@@ -877,7 +934,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         retry: () => s.open(),
                       ),
                     ),
-                  if (controls || s.error != null || s.loading)
+                  if (!compact && (controls || s.error != null || s.loading))
                     SafeArea(
                       child: Align(
                         alignment: Alignment.topCenter,
@@ -919,7 +976,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  if (controls && !switching)
+                  if (!compact && controls && !switching)
                     SafeArea(
                       child: Align(
                         alignment: Alignment.bottomCenter,
@@ -1064,6 +1121,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             }
                                           : null,
                                       actions: [
+                                        if (playbackWindow.supported)
+                                          IconButton(
+                                            tooltip: '小窗播放',
+                                            onPressed:
+                                                !s.ready ||
+                                                    s.error != null ||
+                                                    exiting
+                                                ? null
+                                                : enterPictureInPicture,
+                                            color: Colors.white,
+                                            icon: const Icon(
+                                              Icons.picture_in_picture_alt,
+                                            ),
+                                          ),
                                         IconButton(
                                           tooltip: '弹幕',
                                           onPressed: () {

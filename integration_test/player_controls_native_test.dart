@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -112,12 +113,22 @@ void main() {
       PlaybackSession session() => page().session as PlaybackSession;
       Finder button(String title) =>
           find.byWidgetPredicate((w) => w is IconButton && w.tooltip == title);
+      var surfaceConverted = false;
       Future<void> capture(String name) async {
+        if (defaultTargetPlatform == TargetPlatform.android &&
+            !surfaceConverted) {
+          await binding.convertFlutterSurfaceToImage();
+          surfaceConverted = true;
+        }
         await tester.pump();
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 350)),
         );
-        await binding.takeScreenshot('single-row-$name');
+        const prefix = String.fromEnvironment(
+          'CAPTURE_PREFIX',
+          defaultValue: 'single-row',
+        );
+        await binding.takeScreenshot('$prefix-$name');
       }
 
       void expectSingleRow() {

@@ -188,7 +188,7 @@ void main() {
     testWidgets(
       'all playback buttons stay in one usable row at $width with large text',
       (tester) async {
-        var next = 0, fullscreen = 0;
+        var next = 0, fullscreen = 0, pip = 0;
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -207,6 +207,11 @@ void main() {
                       onRewind: () {},
                       onForward: () {},
                       actions: [
+                        IconButton(
+                          tooltip: '小窗播放',
+                          onPressed: () => pip++,
+                          icon: const Icon(Icons.picture_in_picture_alt),
+                        ),
                         IconButton(
                           tooltip: '弹幕',
                           onPressed: () {},
@@ -242,6 +247,9 @@ void main() {
         );
         await tester.tap(find.byTooltip('下一个视频'));
         expect(next, 1);
+        await tester.ensureVisible(find.byTooltip('小窗播放'));
+        await tester.tap(find.byTooltip('小窗播放'));
+        expect(pip, 1);
         final buttons = find.descendant(
           of: find.byType(PlaybackTransportControls),
           matching: find.byType(IconButton),

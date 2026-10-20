@@ -1,5 +1,193 @@
 package app.altriayu.jellume
 
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.PictureInPictureUiState
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.util.Rational
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var playbackChannel: MethodChannel? = null
+    private var active = false
+    private var playing = false
+    private var stopped = true
+    private var transitioning = false
+    private var sequence = 0
+    private var aspect = Rational(16, 9)
+    private var receiverRegistered = false
+    private val toggleAction get() = "$packageName.PIP_TOGGLE"
+    private val toggleReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == toggleAction && active && !stopped) {
+                playbackChannel?.invokeMethod("togglePlayback", null)
+            }
+        }
+    }
+
+    private fun supportsPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun state() = mapOf(
+        "sequence" to sequence,
+        "supported" to supportsPip(),
+        "pip" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode),
+        "transitioning" to transitioning,
+        "stopped" to stopped,
+        "active" to active,
+        "playing" to playing,
+    )
+
+    private fun notifyState() {
+        sequence++
+        playbackChannel?.invokeMethod("state", state())
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        playbackChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.altriayu.jellume/playback_window",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "state" -> result.success(state())
+                    "configure" -> {
+                        active = call.argument<Boolean>("active") == true
+                        playing = call.argument<Boolean>("playing") == true
+                        val width = call.argument<Int>("width") ?: 16
+                        val height = call.argument<Int>("height") ?: 9
+                        // Android accepts only ratios in [1 / 2.39, 2.39].
+                        val ratio = if (width > 0 && height > 0) width.toDouble() / height else 16.0 / 9
+                        aspect = when {
+                            ratio < 1.0 / 2.39 -> Rational(100, 239)
+                            ratio > 2.39 -> Rational(239, 100)
+                            width > 0 && height > 0 -> Rational(width, height)
+                            else -> Rational(16, 9)
+                        }
+                        updatePipParams()
+                        result.success(null)
+                    }
+                    "enter" -> result.success(enterPip())
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        val filter = IntentFilter(toggleAction)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(toggleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(toggleReceiver, filter)
+        }
+        receiverRegistered = true
+        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updatePipParams()
+        }
+    }
+
+    private fun pipParams(): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder().setAspectRatio(aspect)
+        val bounds = Rect()
+        window.decorView.getGlobalVisibleRect(bounds)
+        // The video uses BoxFit.contain over the entire playback page.
+        if (!bounds.isEmpty) {
+            val ratio = aspect.toFloat()
+            if (bounds.width().toFloat() / bounds.height() > ratio) {
+                val inset = ((bounds.width() - bounds.height() * ratio) / 2).toInt()
+                bounds.inset(inset, 0)
+            } else {
+                val inset = ((bounds.height() - bounds.width() / ratio) / 2).toInt()
+                bounds.inset(0, inset)
+            }
+            builder.setSourceRectHint(bounds)
+        }
+        if (active) {
+            val intent = PendingIntent.getBroadcast(
+                this, 0, Intent(toggleAction).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val title = if (playing) "暂停" else "播放"
+            builder.setActions(listOf(RemoteAction(
+                Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
+                title, title, intent,
+            )))
+        } else {
+            builder.setActions(emptyList())
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(false)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (!supportsPip()) return
+        try {
+            setPictureInPictureParams(pipParams())
+        } catch (_: IllegalArgumentException) {
+            // A device may reject the current bounds while resizing.
+        } catch (_: IllegalStateException) {
+            // PiP can be disabled by device policy or the current window mode.
+        }
+    }
+
+    private fun enterPip(): Boolean {
+        if (!supportsPip() || !active || stopped) return false
+        if (isInPictureInPictureMode) return true
+        return try {
+            enterPictureInPictureMode(pipParams())
+        } catch (_: IllegalStateException) {
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+        notifyState()
+        updatePipParams()
+    }
+
+    override fun onStop() {
+        stopped = true
+        transitioning = false
+        notifyState()
+        updatePipParams()
+        super.onStop()
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, config)
+        transitioning = false
+        notifyState()
+    }
+
+    override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(pipState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            transitioning = pipState.isTransitioningToPip
+            notifyState()
+        }
+    }
+
+    override fun onDestroy() {
+        if (receiverRegistered) unregisterReceiver(toggleReceiver)
+        playbackChannel?.setMethodCallHandler(null)
+        playbackChannel = null
+        super.onDestroy()
+    }
+}

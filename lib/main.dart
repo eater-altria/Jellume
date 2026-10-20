@@ -78,6 +78,16 @@ class _JellumeAppState extends State<JellumeApp> {
   ThemeData _createTheme(Color color) => ThemeData(
     useMaterial3: true,
     brightness: Brightness.light,
+    // The default Android fade redraws both glass-heavy routes throughout the
+    // transition. This framework transition can animate snapshots instead and
+    // still supports Android's interactive predictive back gesture.
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android:
+            const PredictiveBackFullscreenPageTransitionsBuilder(),
+      },
+    ),
     colorScheme: ColorScheme.fromSeed(
       seedColor: color,
       primary: color,

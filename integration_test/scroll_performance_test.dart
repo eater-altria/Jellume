@@ -13,6 +13,7 @@ import 'package:jellume/ui/home.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   testWidgets('synthetic home and library scrolling frame timings', (
     tester,
   ) async {
@@ -51,7 +52,14 @@ void main() {
     }
 
     await waitFor(find.byType(LibraryTile));
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
+    binding.reportData ??= {};
+    binding.reportData!['environment'] = {
+      'refresh_rate_hz': tester.view.display.refreshRate,
+      'device_pixel_ratio': tester.view.devicePixelRatio,
+      'physical_width': tester.view.physicalSize.width,
+      'physical_height': tester.view.physicalSize.height,
+    };
     final home = find.descendant(
       of: find.byType(HomePage),
       matching: find.byType(CustomScrollView),
@@ -62,8 +70,9 @@ void main() {
           finder,
           Offset(0, distance),
           const Duration(milliseconds: 450),
+          frequency: tester.view.display.refreshRate,
         );
-        await tester.pumpAndSettle();
+        await tester.pumpAndSettle(const Duration(milliseconds: 16));
       }
     }
 
@@ -74,10 +83,28 @@ void main() {
         await scroll(home);
       }
     }, reportKey: 'home_scroll');
+    if (const bool.fromEnvironment('PERF_GLASS_DIAGNOSTICS')) {
+      final program = Glass.program;
+      Glass.program = null;
+      app.updateUserData(server, MediaItem({'Id': 'diagnostic'}), {});
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+      await scroll(home);
+      await binding.watchPerformance(() async {
+        for (var i = 0; i < 3; i++) {
+          await scroll(home);
+        }
+      }, reportKey: 'home_without_refraction');
+      Glass.program = program;
+      app.updateUserData(server, MediaItem({'Id': 'diagnostic'}), {});
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
+    }
+    if (const bool.fromEnvironment('TRACE_SCROLL')) {
+      await binding.traceAction(() => scroll(home), reportKey: 'home_timeline');
+    }
     await tester.tap(find.byType(LibraryTile).first);
     await waitFor(find.byType(BrowsePage));
     await waitFor(find.byType(MediaCard));
-    await tester.pumpAndSettle();
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
     final grid = find.descendant(
       of: find.byType(BrowsePage),
       matching: find.byType(CustomScrollView),
@@ -101,13 +128,13 @@ void main() {
       }
       await binding.takeScreenshot('$prefix-library');
       await tester.tap(find.byType(BackButton).last);
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
       await tester.timedDrag(
         home,
         const Offset(0, -650),
         const Duration(milliseconds: 600),
       );
-      await tester.pumpAndSettle();
+      await tester.pumpAndSettle(const Duration(milliseconds: 16));
       await binding.takeScreenshot('$prefix-home-rows');
     }
     expect(tester.takeException(), isNull);

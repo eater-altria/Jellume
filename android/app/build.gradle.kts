@@ -23,6 +23,12 @@ android {
 
     defaultConfig {
         applicationId = "app.altriayu.jellume"
+        // Opt-in isolated install for native benchmarks on a personal device.
+        // Use tool/run_android_test.py: it verifies the built APK and disables
+        // flutter drive's automatic cleanup of potentially stale package IDs.
+        if (providers.gradleProperty("performanceTest").orNull == "true") {
+            applicationIdSuffix = ".performance"
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

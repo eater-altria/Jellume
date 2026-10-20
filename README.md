@@ -65,13 +65,17 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 
 本地文件、网络链接和 IPTV 仍是占位入口。播放器缓存与会话切换、字幕匹配和记忆、弹幕边界、部分设置映射及视觉细节仍需完善。设置中的版本查询针对桌面参考项目，不是移动版自动更新服务。
 
+播放器下拉通知栏等暂时失去焦点的场景继续播放，真正进入后台时暂停。支持系统画中画的 Android 8.0 及以上设备可点击播放器工具栏的“小窗播放”手动进入系统小窗；返回桌面不会自动进入。小窗隐藏播放器控件与弹幕，保留系统播放 / 暂停、关闭和返回全屏操作，关闭小窗或 Activity 不再可见时暂停，回到应用后由用户手动恢复。系统需允许此应用使用画中画；不支持时不显示入口。当前未实现 iOS 系统画中画。
+
 SenPlayer 对齐依据为桌面参考项目的源码和其 SenPlayer 6.2.2 连接记录，范围是已知连接及 API 鉴权协议；不能据此宣称复刻 SenPlayer 的全部网络行为。参考项目未实现的 `System/Ext/ServerDomains` 备用线路同步本版同样未实现；媒体、封面和字幕继续使用现有移动端链路及实际 mpv 能力协商，外部资源不追加服务器凭据。TLS、真实服务器限制、真机解码及完整 SenPlayer 行为仍需独立验证。
 
 已有合成服务器下的 iOS 原生流程验证及 Android release 安装、启动记录；真实 Jellyfin / Emby 部署兼容、Android 完整功能流程、真机解码、HDR、性能和 WebDAV 原生全流程需要独立验证。`web/` 是保留的平台工程，不代表 Web 播放和功能兼容已验收。
 
-首页媒体分区已改为按可见区域懒加载，保留各行横向滚动位置；内容面板复用已模糊的背景，避免整条长列表再次进行背景模糊与折射。导航、弹层和播放控件仍保留原玻璃效果。封面按显示区域和设备像素比解码，保持原图比例及 cover / contain 行为，减少小卡片使用大图的内存与纹理开销。这些改动消除了明确的额外渲染工作，但尚无 Android 真机优化前后帧耗时对比，不能据此承诺特定帧率。
+首页媒体分区已改为按可见区域懒加载，保留各行横向滚动位置；内容面板复用已模糊的背景，避免整条长列表再次进行背景模糊与折射。导航、弹层和播放控件仍保留原玻璃效果。封面按显示区域和设备像素比解码，保持原图比例及 cover / contain 行为，减少小卡片使用大图的内存与纹理开销。2026-10-19 已补充 SM8750 / Android 17 真机 profile 采样，范围、数据和仍存在的慢帧见 [PERFORMANCE.md](PERFORMANCE.md)，不能外推到所有设备和媒体源。
 
 交互时进一步复用主题、玻璃滤镜与首页轮播媒体快照：普通设置变化不再重建整套主题，搜索输入仅更新输入区域，媒体结果仍按原来的 450 ms 防抖查询。滤镜在圆角物理尺寸或 shader 程序变化时重建，动态背景、模糊强度、折射、阴影及布局保持原有逻辑。带阴影的玻璃卡片仍独立处理背景；原生像素检查确认直接共享这些卡片的背景输入会改变阴影，不能仅凭主机组件测试采用该方案。
+
+密集弹幕现在复用文字排版，并将可见文字及阴影按设备像素比缓存；排版最多 1024 项，纹理最多 24 MiB，超长文本回退到矢量绘制，退出和替换弹幕时释放资源。Android 页面转场使用支持快照及预测返回的 Flutter 转场，减少动画期间重复绘制玻璃页面；仍有首次进入详情等短暂慢帧，不承诺全程 120 fps。
 
 ## 产品标识
 
@@ -168,6 +172,10 @@ flutter build ios --simulator --debug
 
 ### 原生集成测试
 
+2026-10-19 通知栏与手动小窗改动通过 `flutter analyze`、70 项单元 / 组件测试、iOS 模拟器 debug 构建及 Android ARM64 release 构建。生命周期测试覆盖暂时失焦、真正后台、可见小窗、迟到状态和退出清理；专用 iPhone 模拟器通过原有合成播放器切换、手势、横竖屏及进度回传流程，并检查本轮控件截图。Android 真机使用独立测试包和合成视频，通过通知栏展开时进度持续前进、Home 暂停且不自动进入小窗、竖屏 / 横屏手动进入画中画、系统播放 / 暂停、同一会话返回全屏及关闭小窗后暂停的流程，并检查裁剪后的小窗画面。最终 release 已校验签名及仅含 ARM64 原生库，并在同一手机覆盖更新、冷启动成功。`tool/run_playback_window_test.py` 的 HyperOS 菜单定位按本机校验，其他系统的控件定位可能需要适配；系统菜单会自动收起，脚本按实际播放状态核验操作结果。真实媒体源、其他机型、HDR 和锁屏的实际行为仍需独立验证。
+
+2026-10-19 本轮完成 Android 17 / SM8750 真机性能分析及弹幕、转场优化：密集弹幕 UI / raster 平均耗时由 45.19 / 11.48 ms 降至 2.41 / 0.59 ms；详情切换仍有短暂慢帧。静态分析、65 项测试、Android 原生视觉 / 预测返回和播放器回归、iOS 模拟器 debug 构建及完整 Android ARM64 release 构建通过。完整数据、限制和测试安装事件见 [PERFORMANCE.md](PERFORMANCE.md)；个人 Android 设备使用下方核验 APK 的独立运行器。
+
 测试服务器仅监听开发机 `127.0.0.1:5277`，使用合成媒体和虚构账号，不读取桌面项目数据。以下命令面向同一台 Mac 上的 iOS Simulator；真机及 Android 模拟器不能直接沿用此回环地址。
 
 首次准备素材（Python 依赖可装入本地虚拟环境）：
@@ -218,23 +226,44 @@ flutter drive --driver=test_driver/integration_test.dart \
 
 测试会写入平台安全存储和设置，并在结束清理阶段尝试恢复原连接与设置，建议使用专门的测试模拟器。素材生成在 `.tmp/fixture/`，截图生成在 `docs/verification/`，均不纳入 Git。结束后在服务终端按 Ctrl+C 停止服务。
 
-### Android 滚动性能采样
+### Android 真机性能采样
 
 多架构 APK 在运行时使用设备匹配的原生库，拆分 ABI 主要减少下载和安装包大小，不能代替渲染性能优化。性能数据应在同一台 Android 真机、相同刷新率和系统状态下使用 profile 模式比较，debug 或 iOS 模拟器数据不能代表 Android release 表现。
 
-启动上述合成服务器后，使用专用 Android 测试设备执行：
+启动上述合成服务器后执行：
 
 ```sh
 adb -s <Android设备ID> reverse tcp:5277 tcp:5277
-flutter drive --profile --driver=test_driver/integration_test.dart \
-  --target=integration_test/scroll_performance_test.dart \
-  -d <Android设备ID>
+python3 tool/run_android_test.py <Android设备ID> \
+  --output .tmp/performance/before.json
+python3 tool/performance_report.py .tmp/performance/before.json
 adb -s <Android设备ID> reverse --remove tcp:5277
 ```
 
-该采样流程只使用内存中的合成连接，不读取或覆盖已保存账号和设置。预热后分别记录首页和媒体库网格的滚动帧耗时，输出到 `build/integration_response_data.json` 的 `home_scroll` 与 `library_scroll`。比较 UI / raster 的平均值、P90、P99 与设备帧预算（60 Hz 为 16.67 ms，120 Hz 为 8.33 ms）；不要将测试通过等同于性能达标。测试服务仍只监听开发机回环地址，通过 adb reverse 连接；需要其他测试地址时可传入 `--dart-define=TEST_SERVER_URL=<测试服务地址>`。
+运行器先构建并校验 `app.altriayu.jellume.performance` 独立 APK，再用 `--use-application-binary --keep-app-running --no-dds` 启动测试，结束时仅停止测试进程。**个人手机不要直接使用普通 `flutter drive` 命令**：Flutter 可能在构建前缓存旧 APK 的包名，并在结束时卸载该包，删除它的本地数据；仅在 Gradle 中改包名不足以规避这个问题。运行器不会自动卸载测试包，也不清理正式包。
 
-需要截图对照时可追加 `--dart-define=CAPTURE_RENDERING=true --dart-define=CAPTURE_PREFIX=android-after`，保存为 `docs/verification/android-after-library.png` 与 `android-after-home-rows.png`。使用不同前缀保留前后记录；截图在采样结束后进行，避免 Android 截图表面转换影响帧耗时。
+默认完整流程使用内存合成连接，记录首页和网格滚动、标签切换、搜索、详情往返、播放控件显示 / 隐藏及每秒 30 条密集弹幕，同时记录进程 RSS、图片缓存、首个视频帧等待和 mpv 解码掉帧计数。采样使用 `fullyLive` 帧调度，拖动按设备报告刷新率发送；UI / raster 数组可分别按 60 Hz（16.67 ms）和 120 Hz（8.33 ms）分析，不能当作实际屏幕 FPS 或视频解码帧率。系统的自适应刷新率仍可能改变呈现节奏。
+
+优化后用相同命令保存为 `.tmp/performance/after.json`，然后将两个路径一起传给 `tool/performance_report.py`。只有滚动时使用 `--target integration_test/scroll_performance_test.dart`。`--define PERF_GLASS_DIAGNOSTICS=true` 额外采集关闭折射的诊断对照，`--define TRACE_SCROLL=true` 保存滚动时间线；比较时两次参数必须一致。测试地址默认通过 adb reverse 访问开发机回环地址，可用 `--define TEST_SERVER_URL=<合成服务地址>` 改写。
+
+截图应单独运行滚动入口，追加 `--define CAPTURE_RENDERING=true --define CAPTURE_PREFIX=android-after`，产物为 `docs/verification/android-after-library.png` 和 `android-after-home-rows.png`。Android 截图表面转换会影响后续渲染，因此运行器禁止在完整性能流程中开启该截图选项。
+
+原生画面、缓存边界与预测返回回归：
+
+```sh
+python3 tool/run_android_test.py <Android设备ID> --mode debug \
+  --target integration_test/rendering_native_test.dart
+
+# 需合成服务器和 adb reverse；覆盖播放切换、横竖屏与手势
+python3 tool/run_android_test.py <Android设备ID> --mode debug \
+  --target integration_test/player_controls_native_test.dart \
+  --define CAPTURE_PREFIX=android-player
+
+# 需合成服务器及 5277 的 adb reverse；核验独立测试 APK 后操作系统通知栏和小窗
+# 额外临时监听本机 127.0.0.1:5278，退出时移除对应的 reverse 映射
+# 需 Pillow；仅保存合成视频小窗区域，HyperOS 菜单按已验证位置操作
+.tmp/venv/bin/python tool/run_playback_window_test.py <Android设备ID>
+```
 
 ## 项目结构
 

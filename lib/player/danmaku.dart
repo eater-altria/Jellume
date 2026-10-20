@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 import '../core/api.dart';
 import '../core/models.dart';
+import 'danmaku_text_cache.dart';
 
 class DanmakuComment {
   final double time;
@@ -177,7 +178,7 @@ class DanmakuService {
       );
 }
 
-class DanmakuLayer extends StatelessWidget {
+class DanmakuLayer extends StatefulWidget {
   final List<DanmakuComment> comments;
   final double time, duration, fontSize, area, opacity;
   const DanmakuLayer({
@@ -190,26 +191,57 @@ class DanmakuLayer extends StatelessWidget {
     required this.opacity,
   });
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: ClipRect(
-      child: CustomPaint(
-        painter: _DanmakuPainter(
-          comments,
-          time,
-          duration,
-          fontSize,
-          area,
-          opacity,
+  State<DanmakuLayer> createState() => _DanmakuLayerState();
+}
+
+class _DanmakuLayerState extends State<DanmakuLayer> {
+  final textCache = DanmakuTextCache();
+
+  @override
+  void didUpdateWidget(DanmakuLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.comments, widget.comments)) textCache.clear();
+  }
+
+  @override
+  void dispose() {
+    textCache.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    textCache.configure(
+      fontSize: widget.fontSize,
+      opacity: widget.opacity,
+      pixelRatio: MediaQuery.devicePixelRatioOf(context),
+    );
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: ClipRect(
+          child: CustomPaint(
+            painter: _DanmakuPainter(
+              widget.comments,
+              widget.time,
+              widget.duration,
+              widget.fontSize,
+              widget.area,
+              widget.opacity,
+              MediaQuery.devicePixelRatioOf(context),
+              textCache,
+            ),
+            size: Size.infinite,
+          ),
         ),
-        size: Size.infinite,
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _DanmakuPainter extends CustomPainter {
   final List<DanmakuComment> comments;
-  final double time, duration, fontSize, area, opacity;
+  final double time, duration, fontSize, area, opacity, pixelRatio;
+  final DanmakuTextCache textCache;
   _DanmakuPainter(
     this.comments,
     this.time,
@@ -217,6 +249,8 @@ class _DanmakuPainter extends CustomPainter {
     this.fontSize,
     this.area,
     this.opacity,
+    this.pixelRatio,
+    this.textCache,
   );
   @override
   void paint(Canvas canvas, Size size) {
@@ -238,24 +272,7 @@ class _DanmakuPainter extends CustomPainter {
     }
     for (var i = lo; i < comments.length && comments[i].time <= time; i++) {
       final comment = comments[i];
-      final painter = TextPainter(
-        text: TextSpan(
-          text: comment.text,
-          style: TextStyle(
-            fontSize: fontSize,
-            color: Color(0xff000000 | comment.color).withValues(alpha: opacity),
-            shadows: const [
-              Shadow(
-                color: Colors.black87,
-                blurRadius: 2,
-                offset: Offset(1, 1),
-              ),
-            ],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout();
+      final painter = textCache.resolve(comment.text, comment.color);
       final speed = (size.width + painter.width) / duration;
       var lane = -1;
       for (var l = 0; l < lanes; l++) {
@@ -284,14 +301,12 @@ class _DanmakuPainter extends CustomPainter {
         }
       }
       if (lane < 0) {
-        painter.dispose();
         continue;
       }
       occupied[lane] = comment.time + duration;
       previous[lane] = (comment.time, painter.width, comment.mode);
       final elapsed = time - comment.time;
       if (elapsed > duration) {
-        painter.dispose();
         continue;
       }
       final x = comment.mode == 4 || comment.mode == 5
@@ -302,8 +317,13 @@ class _DanmakuPainter extends CustomPainter {
       final y = comment.mode == 4
           ? size.height - (lane + 1) * laneHeight
           : lane * laneHeight + 12;
-      painter.paint(canvas, Offset(x, y));
-      painter.dispose();
+      textCache.paint(
+        canvas,
+        comment.text,
+        comment.color,
+        painter,
+        Offset(x, y),
+      );
     }
   }
 
@@ -314,5 +334,6 @@ class _DanmakuPainter extends CustomPainter {
       old.duration != duration ||
       old.fontSize != fontSize ||
       old.area != area ||
+      old.pixelRatio != pixelRatio ||
       old.opacity != opacity;
 }

@@ -1,0 +1,257 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jellume/player/danmaku.dart';
+import 'package:jellume/player/danmaku_text_cache.dart';
+
+void main() {
+  testWidgets(
+    'visible text textures are bounded and keep the vector appearance',
+    (tester) async {
+      final cache = DanmakuTextCache(maxRasterBytes: 512 * 1024)
+        ..configure(fontSize: 20, opacity: .85, pixelRatio: 2);
+      addTearDown(cache.clear);
+      final capture = GlobalKey();
+      Future<List<int>> snapshot(bool raster) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: RepaintBoundary(
+                key: capture,
+                child: SizedBox(
+                  width: 320,
+                  height: 120,
+                  child: ColoredBox(
+                    color: Colors.indigo,
+                    child: CustomPaint(painter: _PaintText(cache, raster)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        return (await tester.runAsync(() async {
+          final image =
+              await (capture.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary)
+                  .toImage(pixelRatio: 2);
+          final bytes = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          await capturePixels(image, raster ? 'text-raster' : 'text-vector');
+          image.dispose();
+          return bytes!.buffer.asUint8List().toList();
+        }))!;
+      }
+
+      final vector = await snapshot(false);
+      final raster = await snapshot(true);
+      var maxDifference = 0;
+      for (var i = 0; i < vector.length; i++) {
+        final difference = (vector[i] - raster[i]).abs();
+        if (difference > maxDifference) maxDifference = difference;
+      }
+      // Premultiplied-alpha rounding can differ by a few values after flattening.
+      expect(maxDifference, lessThanOrEqualTo(12));
+      expect(cache.rasterBytes, greaterThan(0));
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      for (var i = 0; i < 40; i++) {
+        final text = '不同弹幕 $i';
+        cache.paint(
+          canvas,
+          text,
+          0xffffff,
+          cache.resolve(text, 0xffffff),
+          Offset.zero,
+        );
+        expect(cache.rasterBytes, lessThanOrEqualTo(cache.maxRasterBytes));
+      }
+      recorder.endRecording().dispose();
+      final layouts = cache.layouts;
+      cache.configure(fontSize: 20, opacity: .85, pixelRatio: 3);
+      expect(cache.rasterBytes, 0);
+      expect(cache.layouts, layouts);
+      // Overlong text keeps vector drawing without a huge offscreen allocation.
+      final longRecorder = ui.PictureRecorder();
+      final text = '长文本' * 200;
+      cache.paint(
+        Canvas(longRecorder),
+        text,
+        0xffffff,
+        cache.resolve(text, 0xffffff),
+        Offset.zero,
+      );
+      longRecorder.endRecording().dispose();
+      expect(cache.rasterBytes, 0);
+      cache.clear();
+      expect(cache.length, 0);
+    },
+  );
+
+  testWidgets(
+    'danmaku paragraphs are reused, bounded and invalidated by style',
+    (tester) async {
+      final cache = DanmakuTextCache()..configure(fontSize: 24, opacity: .85);
+      addTearDown(cache.clear);
+      final first = cache.resolve('弹幕 layout', 0xffffff);
+      final width = first.width;
+      expect(cache.resolve('弹幕 layout', 0xffffff), same(first));
+      expect(cache.layouts, 1);
+      expect(cache.resolve('弹幕 layout', 0xff0000), isNot(same(first)));
+      for (var i = 0; i < DanmakuTextCache.capacity; i++) {
+        cache.resolve('comment $i', 0xffffff);
+      }
+      expect(cache.length, DanmakuTextCache.capacity);
+      expect(cache.resolve('弹幕 layout', 0xffffff), isNot(same(first)));
+      cache.configure(fontSize: 36, opacity: .85);
+      expect(cache.length, 0);
+      final larger = cache.resolve('弹幕 layout', 0xffffff);
+      expect(larger.width, greaterThan(width));
+      cache.configure(fontSize: 36, opacity: .4);
+      final dimmer = cache.resolve('弹幕 layout', 0xffffff);
+      expect(dimmer, isNot(same(larger)));
+      expect((dimmer.text as TextSpan).style!.color!.a, closeTo(.4, .005));
+      cache.clear();
+      expect(cache.length, 0);
+    },
+  );
+
+  testWidgets('cached danmaku preserves seeking, styles and resize pixels', (
+    tester,
+  ) async {
+    final capture = GlobalKey();
+    const comments = [
+      DanmakuComment(0, 1, 0xffffff, '滚动弹幕 A'),
+      DanmakuComment(.5, 5, 0xffaa55, '顶部弹幕'),
+      DanmakuComment(1, 4, 0xaaffff, '底部弹幕'),
+      DanmakuComment(1.5, 6, 0xffffff, '反向弹幕 B'),
+      DanmakuComment(2, 1, 0xffffff, '较长的混合 text 弹幕'),
+    ];
+    Future<void> scene(
+      double time, {
+      double width = 360,
+      double fontSize = 20,
+      double opacity = .85,
+      double? pixelRatio,
+      Key? key,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              devicePixelRatio: pixelRatio ?? tester.view.devicePixelRatio,
+            ),
+            child: Center(
+              child: RepaintBoundary(
+                key: capture,
+                child: SizedBox(
+                  width: width,
+                  height: 240,
+                  child: ColoredBox(
+                    color: Colors.indigo,
+                    child: DanmakuLayer(
+                      key: key,
+                      comments: comments,
+                      time: time,
+                      duration: 8,
+                      fontSize: fontSize,
+                      area: .75,
+                      opacity: opacity,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    Future<List<int>> pixels([
+      String? name,
+    ]) async => (await tester.runAsync(() async {
+      final boundary =
+          capture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (name != null) await capturePixels(image, name);
+      image.dispose();
+      return bytes!.buffer.asUint8List().toList();
+    }))!;
+
+    await scene(4);
+    final initial = await pixels('danmaku-initial');
+    final dynamic state = tester.state(find.byType(DanmakuLayer));
+    final cache = state.textCache as DanmakuTextCache;
+    final layouts = cache.layouts;
+    await scene(5);
+    expect(listEquals(await pixels(), initial), isFalse);
+    expect(cache.layouts, layouts);
+    await scene(1);
+    await scene(4);
+    final restored = await pixels('danmaku-restored');
+    expectPixelsNear(restored, initial);
+    await scene(4, pixelRatio: 2);
+    expect(cache.rasterBytes, greaterThan(0));
+    await scene(4, width: 300, fontSize: 28, opacity: .5);
+    final changed = await pixels('danmaku-resized');
+    await scene(
+      4,
+      width: 300,
+      fontSize: 28,
+      opacity: .5,
+      key: const ValueKey('fresh-cache'),
+    );
+    expectPixelsNear(await pixels('danmaku-fresh'), changed);
+    expect(cache.length, 0); // Disposed layers release their native paragraphs.
+    expect(tester.takeException(), isNull);
+  });
+}
+
+void expectPixelsNear(List<int> actual, List<int> expected) {
+  expect(actual.length, expected.length);
+  var maximum = 0;
+  var total = 0;
+  for (var i = 0; i < actual.length; i++) {
+    final difference = (actual[i] - expected[i]).abs();
+    total += difference;
+    if (difference > maximum) maximum = difference;
+  }
+  // Offscreen GPU sampling can round edge channels. Bound both the peak and
+  // mean error so a changed glyph, lane or style cannot pass as readback noise.
+  expect(maximum, lessThanOrEqualTo(12));
+  expect(total / actual.length, lessThan(.02));
+}
+
+Future<void> capturePixels(ui.Image image, String name) async {
+  if (!const bool.fromEnvironment('CAPTURE_PIXELS')) return;
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  final file = File('${Directory.systemTemp.path}/$name.png');
+  await file.writeAsBytes(png!.buffer.asUint8List());
+  debugPrint('PIXEL capture ${file.path}');
+}
+
+class _PaintText extends CustomPainter {
+  final DanmakuTextCache cache;
+  final bool raster;
+  _PaintText(this.cache, this.raster);
+  @override
+  void paint(Canvas canvas, Size size) {
+    const text = '混合 text 弹幕';
+    final painter = cache.resolve(text, 0xffffff);
+    if (raster) {
+      cache.paint(canvas, text, 0xffffff, painter, const Offset(20, 20));
+    } else {
+      painter.paint(canvas, const Offset(20, 20));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PaintText oldDelegate) => oldDelegate.raster != raster;
+}
