@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/pagination.dart';
 import '../core/home_controller.dart';
 import 'page_visibility.dart';
+import 'library_cover_collage.dart';
 import 'browse.dart';
 import 'components.dart';
 import 'theme.dart';
@@ -635,7 +636,18 @@ class LibraryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final preview = app.flag('showPreviewImage');
-    final posters = preview ? items.take(4).toList() : <MediaItem>[];
+    final useServerCover =
+        preview && app.libraryCoverSource == 'server' && cover != null;
+    final seen = <String>{};
+    final posters = preview
+        ? items
+              .map((item) => app.api(server).artwork(item))
+              .nonNulls
+              .where(seen.add)
+              .take(4)
+              .toList()
+        : <String>[];
+    final hasImageBackdrop = useServerCover || posters.isNotEmpty;
     final fallback = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -646,62 +658,23 @@ class LibraryTile extends StatelessWidget {
               : const [Color(0xffe3edfa), Color(0xfff4e9f6)],
         ),
       ),
-      child: Stack(
-        children: [
-          for (final (index, item) in posters.indexed)
-            Positioned(
-              right: 3 + index * 14,
-              top: 12 + index * 2,
-              child: Transform.rotate(
-                angle: (index - 1.5) * .13,
-                child: SizedBox(
-                  width: 54,
-                  height: 82,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(7),
-                    child: Artwork(
-                      url: app.api(server).artwork(item),
-                      fit: app.flag('thumbnailFill')
-                          ? BoxFit.cover
-                          : BoxFit.contain,
-                    ),
-                  ),
+      child: posters.isNotEmpty
+          ? LibraryCoverCollage(
+              posters: posters,
+              fit: app.flag('thumbnailFill') ? BoxFit.cover : BoxFit.contain,
+            )
+          : Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14, top: 16),
+                child: Icon(
+                  library.collectionType == 'tvshows'
+                      ? CupertinoIcons.tv
+                      : CupertinoIcons.film,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
             ),
-          Positioned(
-            left: 14,
-            right: 14,
-            bottom: 12,
-            child: Text(
-              library.localizedName(context.strings),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                shadows: [
-                  Shadow(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    blurRadius: 10,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (posters.isEmpty)
-            Positioned(
-              left: 14,
-              top: 16,
-              child: Icon(
-                library.collectionType == 'tvshows'
-                    ? CupertinoIcons.tv
-                    : CupertinoIcons.film,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-        ],
-      ),
     );
     return Semantics(
       button: true,
@@ -717,41 +690,57 @@ class LibraryTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Artwork(
-                  url: preview ? cover : null,
-                  fit: app.flag('thumbnailFill')
-                      ? BoxFit.cover
-                      : BoxFit.contain,
-                  fallback: fallback,
-                ),
-                if (preview && cover != null) ...[
+                if (useServerCover)
+                  Artwork(
+                    url: cover,
+                    fit: app.flag('thumbnailFill')
+                        ? BoxFit.cover
+                        : BoxFit.contain,
+                    fallback: fallback,
+                  )
+                else
+                  fallback,
+                if (hasImageBackdrop)
                   const Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Color(0xaa101c30)],
+                          stops: [0, .2, .65, 1],
+                          colors: [
+                            Color(0x00101c30),
+                            Color(0x0a101c30),
+                            Color(0xd9101c30),
+                            Color(0xf2101c30),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: 14,
-                    right: 14,
-                    bottom: 12,
-                    child: Text(
-                      library.localizedName(context.strings),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: 12,
+                  child: Text(
+                    library.localizedName(context.strings),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: hasImageBackdrop
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                      shadows: hasImageBackdrop
+                          ? const [
+                              Shadow(color: Color(0x80000000), blurRadius: 4),
+                            ]
+                          : null,
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),

@@ -1,6 +1,40 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  '媒体库封面': ['Library covers', '媒體庫封面', 'ライブラリーのカバー'],
+  '封面来源': ['Cover source', '封面來源', 'カバーの取得元'],
+  '服务器封面': ['Server cover', '伺服器封面', 'サーバーカバー'],
+  '库内封面拼图': ['Poster collage', '庫內封面拼圖', 'ポスターのコラージュ'],
+  '仅影响“我的媒体”中的媒体库入口。拼图使用库内最多 4 张可用影视封面；服务器封面加载失败时仍自动回退到拼图。': [
+    'Applies to library tiles in My Media. Collages use up to 4 available posters from the library. Server covers still fall back to a collage if loading fails.',
+    '僅影響「我的媒體」中的媒體庫入口。拼圖使用庫內最多 4 張可用影視封面；伺服器封面載入失敗時仍自動回退到拼圖。',
+    'マイメディアのライブラリーに適用します。ライブラリー内の利用可能なポスターを最大 4 枚組み合わせます。サーバーカバーを読み込めない場合もコラージュを表示します。',
+  ],
+  '图片缓存': ['Image cache', '圖片快取', '画像キャッシュ'],
+  '本地图片缓存': ['Local image cache', '本機圖片快取', 'ローカル画像キャッシュ'],
+  '已缓存 {0} 张图片 · {1} MB': [
+    '{0} cached images · {1} MB',
+    '已快取 {0} 張圖片 · {1} MB',
+    '{0} 枚の画像 · {1} MB',
+  ],
+  '正在统计…': ['Calculating…', '正在統計…', '集計中…'],
+  '无法读取缓存，仍可在线加载图片': [
+    'Cache unavailable; images can still load online',
+    '無法讀取快取，仍可在線載入圖片',
+    'キャッシュを読み込めません。画像はオンラインで読み込めます',
+  ],
+  '清理失败，请重试': [
+    'Could not clear cache. Try again.',
+    '清理失敗，請重試',
+    '削除できませんでした。もう一度お試しください',
+  ],
+  '清空图片缓存': ['Clear image cache', '清空圖片快取', '画像キャッシュを削除'],
+  '正在清理…': ['Clearing…', '正在清理…', '削除中…'],
+  '海报、背景、演员头像、章节图和 LOGO 按需缓存。上限 512 MB；30 天未使用自动清理，超限优先淘汰较少使用且较久未看的图片。': [
+    'Posters, backdrops, cast photos, chapter images and logos are cached as viewed. Limit: 512 MB. Images unused for 30 days are removed; older, less used images are removed first when full.',
+    '海報、背景、演員頭像、章節圖和 LOGO 按需快取。上限 512 MB；30 天未使用自動清理，超限優先淘汰較少使用且較久未看的圖片。',
+    'ポスター、背景、出演者の写真、チャプター画像、ロゴを表示時に保存します。上限 512 MB、30 日間未使用の画像は自動削除。容量超過時は使用頻度が低く、長く見ていない画像から削除します。',
+  ],
   '新': ['New', '新', '新着'],
   '首页': ['Home', '首頁', 'ホーム'],
   '服务器': ['Servers', '伺服器', 'サーバー'],
@@ -406,6 +440,14 @@ const messageCatalog = <String, List<String>>{
     '前後の動画ボタンを表示',
   ],
   '显示截图入口': ['Show screenshot action', '顯示截圖入口', 'スクリーンショット操作を表示'],
+  '横向拖动灵敏度': ['Horizontal seek sensitivity', '橫向拖動靈敏度', '横スワイプの感度'],
+  ' 秒/屏宽': [' s/screen width', ' 秒/螢幕寬度', ' 秒/画面幅'],
+  '{0}{1} 秒': ['{0}{1} s', '{0}{1} 秒', '{0}{1} 秒'],
+  '横向拖动实时快进 / 快退并预览画面，松手停在目标位置。数值越大越灵敏；按整屏宽度换算跳转秒数。': [
+    'Swipe horizontally to seek with live video feedback. Release at the target position. Higher values seek faster; seconds are measured per full screen width.',
+    '橫向拖動即時快進 / 快退並預覽畫面，放手停在目標位置。數值越大越靈敏；按整個螢幕寬度換算跳轉秒數。',
+    '横にスワイプすると映像を更新しながら早送り・巻き戻しします。指を離すとその位置に確定します。値が大きいほど高感度。画面幅全体の移動に対応する秒数です。',
+  ],
   '触屏操作': ['Touch controls', '觸控操作', 'タッチ操作'],
   '轻点显示 / 隐藏控件': [
     'Tap to show / hide controls',

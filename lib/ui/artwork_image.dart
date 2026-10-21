@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import '../core/artwork_cache.dart';
 
 /// Decode only the pixels needed to paint the artwork, preserving its aspect
 /// ratio. Unlike fitting into a decode bounding box, cover must retain enough
@@ -91,4 +92,83 @@ class ArtworkImageKey {
 
   @override
   int get hashCode => Object.hash(source, width, height, fit);
+}
+
+/// Shares disk bytes across decode sizes, with separate decoded memory entries
+/// for accounts and cache generations. Failures stay retryable.
+class CachedArtworkImage extends ImageProvider<CachedArtworkKey> {
+  final String url, account;
+  final ArtworkCache cache;
+  final int generation;
+  CachedArtworkImage(this.url, {this.account = '', ArtworkCache? cache})
+    : cache = cache ?? ArtworkCache.instance,
+      generation = (cache ?? ArtworkCache.instance).generation;
+
+  @override
+  Future<CachedArtworkKey> obtainKey(ImageConfiguration configuration) async {
+    final digest = await cache.keyFor(url, account);
+    unawaited(cache.touch(digest));
+    return CachedArtworkKey(cache, digest, generation);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CachedArtworkImage &&
+      url == other.url &&
+      account == other.account &&
+      identical(cache, other.cache) &&
+      generation == other.generation;
+
+  @override
+  int get hashCode => Object.hash(url, account, cache, generation);
+
+  @override
+  ImageStreamCompleter loadImage(
+    CachedArtworkKey key,
+    ImageDecoderCallback decode,
+  ) {
+    return MultiFrameImageStreamCompleter(
+      codec: _decode(key, decode),
+      scale: 1,
+    );
+  }
+
+  Future<ui.Codec> _decode(
+    CachedArtworkKey key,
+    ImageDecoderCallback decode,
+  ) async {
+    try {
+      final bytes = await cache.load(
+        url,
+        key.digest,
+        generation: key.generation,
+      );
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      try {
+        return await decode(buffer);
+      } catch (_) {
+        await cache.invalidate(key.digest);
+        rethrow;
+      }
+    } catch (_) {
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
+      rethrow;
+    }
+  }
+}
+
+@immutable
+class CachedArtworkKey {
+  final ArtworkCache cache;
+  final String digest;
+  final int generation;
+  const CachedArtworkKey(this.cache, this.digest, this.generation);
+  @override
+  bool operator ==(Object other) =>
+      other is CachedArtworkKey &&
+      identical(cache, other.cache) &&
+      digest == other.digest &&
+      generation == other.generation;
+  @override
+  int get hashCode => Object.hash(cache, digest, generation);
 }

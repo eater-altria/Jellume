@@ -29,6 +29,7 @@ class AppState extends ChangeNotifier {
     'sortFoldersSeparately': false,
     'thumbnailFill': true,
     'showPreviewImage': true,
+    'libraryCoverSource': 'server',
     'showPlayProgress': true,
     'showMediaDuration': true,
     'showFileSize': true,
@@ -48,6 +49,7 @@ class AppState extends ChangeNotifier {
     'showSwitchMediaButton': true,
     'showScreenshotButton': true,
     'showPlayTitleToast': true,
+    'swipeSeekSecondsPerScreen': 120,
     'longPressLeftRate': 0.5,
     'longPressRightRate': 2.0,
     'preferHwDecode': true,
@@ -68,6 +70,8 @@ class AppState extends ChangeNotifier {
     'danmakuDuration': 8.0,
     'danmakuOffset': 0.0,
   };
+  String get libraryCoverSource =>
+      settings['libraryCoverSource'] == 'collage' ? 'collage' : 'server';
   bool flag(String key) => settings[key] == true;
   double value(String key) => number(settings[key], number(defaults[key]));
   String text(String key) => string(settings[key], string(defaults[key]));

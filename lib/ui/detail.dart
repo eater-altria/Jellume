@@ -188,11 +188,11 @@ class _DetailPageState extends State<DetailPage> {
                             height: 90,
                             child: Align(
                               alignment: Alignment.centerLeft,
-                              child: Image.network(
-                                api.artwork(item, 'Logo', 700)!,
+                              child: Artwork(
+                                url: api.artwork(item, 'Logo', 700),
                                 fit: BoxFit.contain,
-                                errorBuilder: (_, _, _) =>
-                                    const SizedBox.shrink(),
+                                alignment: Alignment.centerLeft,
+                                fallback: const SizedBox.shrink(),
                               ),
                             ),
                           ),

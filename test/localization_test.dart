@@ -280,9 +280,9 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
             find.text(strings.text(settingGroups[group]!.$1)),
             findsWidgets,
           );
-          if (capture != null && group == 'general') {
+          if (capture != null && (group == 'general' || group == 'gesture')) {
             await tester.runAsync(
-              () => capture('$language-general-${width.toInt()}'),
+              () => capture('$language-$group-${width.toInt()}'),
             );
           }
           // Exercise the full scroll extent, including long help text.

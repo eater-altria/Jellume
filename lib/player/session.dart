@@ -324,6 +324,8 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> seek(Duration position) async {
+    if (closed || !ready || player.state.duration <= Duration.zero) return;
+    final generation = _generation;
     final bounded = Duration(
       milliseconds: position.inMilliseconds.clamp(
         0,
@@ -331,6 +333,7 @@ class PlaybackSession extends ChangeNotifier {
       ),
     );
     await player.seek(bounded);
+    if (closed || generation != _generation) return;
     lastPosition = bounded;
     hasValidPosition = true;
   }

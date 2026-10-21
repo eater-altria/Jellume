@@ -1,15 +1,22 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import '../l10n/strings.dart';
+import '../core/models.dart';
 import '../ui/components.dart';
 import 'brightness.dart';
+import 'swipe_seek.dart';
 
 class PlaybackGestureSurface extends StatefulWidget {
   final PlaybackBrightness brightness;
   final double Function() readVolume;
   final Future<void> Function(double) setVolume;
   final double maxVolume;
+  final Duration Function()? readPosition, readDuration;
+  final Future<void> Function(Duration)? seek;
+  final double seekSecondsPerScreen;
+  final bool seekEnabled;
   final VoidCallback onTap, onDoubleTap, onStart, onEnd;
   final GestureLongPressStartCallback onLongPressStart;
   final GestureLongPressEndCallback onLongPressEnd;
@@ -21,6 +28,11 @@ class PlaybackGestureSurface extends StatefulWidget {
     required this.readVolume,
     required this.setVolume,
     required this.maxVolume,
+    this.readPosition,
+    this.readDuration,
+    this.seek,
+    this.seekSecondsPerScreen = 120,
+    this.seekEnabled = true,
     required this.onTap,
     required this.onDoubleTap,
     required this.onStart,
@@ -43,14 +55,132 @@ class _LevelDrag {
   _LevelDrag(this.brightness, this.height, this.maximum);
 }
 
-class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface> {
+class _SeekGesture {
+  final SwipeSeekDrag preview;
+  final Size size;
+  late final LiveSeekDispatcher work;
+  bool ended = false, notifiedEnd = false;
+  _SeekGesture(this.preview, this.size);
+}
+
+class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
+    with WidgetsBindingObserver {
   _LevelDrag? gesture;
+  _SeekGesture? scrubbing;
+  final pointers = <int>{};
+  bool multiplePointers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didUpdateWidget(PlaybackGestureSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.seekEnabled) cancelSeek();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) cancelSeek();
+  }
+
+  bool get canSeek =>
+      widget.seekEnabled &&
+      widget.seek != null &&
+      widget.readPosition != null &&
+      widget.readDuration != null;
+
+  void startSeek(Size size) {
+    if (!canSeek ||
+        multiplePointers ||
+        !size.isFinite ||
+        size.isEmpty ||
+        (scrubbing != null && !scrubbing!.work.closed)) {
+      return;
+    }
+    final duration = widget.readDuration!();
+    if (duration <= Duration.zero) return;
+    final current = _SeekGesture(
+      SwipeSeekDrag(
+        position: widget.readPosition!(),
+        duration: duration,
+        width: size.width,
+        sensitivity: widget.seekSecondsPerScreen,
+      ),
+      size,
+    );
+    current.work = LiveSeekDispatcher(
+      seek: widget.seek!,
+      onError: (error) {
+        if (!mounted || !identical(scrubbing, current)) return;
+        cancelSeek();
+        widget.onError(error);
+      },
+    );
+    hide?.cancel();
+    setState(() {
+      gesture = null;
+      scrubbing = current;
+    });
+    widget.onStart();
+  }
+
+  void moveSeek(DragUpdateDetails details, Size size) {
+    final current = scrubbing;
+    if (current == null || current.ended) return;
+    if (!canSeek || size != current.size) {
+      cancelSeek();
+      return;
+    }
+    setState(() => current.preview.move(details.primaryDelta ?? 0));
+    current.work.update(current.preview.target);
+  }
+
+  void notifySeekEnd(_SeekGesture current) {
+    if (current.notifiedEnd) return;
+    current.notifiedEnd = true;
+    widget.onEnd();
+  }
+
+  Future<void> endSeek(Size size) async {
+    final current = scrubbing;
+    if (current == null || current.ended) return;
+    if (!canSeek || size != current.size) {
+      cancelSeek();
+      return;
+    }
+    current.ended = true;
+    await current.work.finish(current.preview.target);
+    if (!mounted || !identical(scrubbing, current)) return;
+    notifySeekEnd(current);
+    hide?.cancel();
+    hide = Timer(const Duration(milliseconds: 900), () {
+      if (mounted && identical(scrubbing, current)) {
+        setState(() => scrubbing = null);
+      }
+    });
+  }
+
+  void cancelSeek() {
+    final current = scrubbing;
+    if (current == null) return;
+    current.work.cancel();
+    hide?.cancel();
+    setState(() => scrubbing = null);
+    notifySeekEnd(current);
+  }
+
   Timer? hide;
   double? pendingVolume;
   bool writingVolume = false;
 
   Future<void> start(DragStartDetails details, Size size) async {
+    if (scrubbing != null && !scrubbing!.work.closed) return;
     hide?.cancel();
+    scrubbing = null;
     final left = details.localPosition.dx < size.width / 2;
     final current = _LevelDrag(left, size.height, left ? 1 : widget.maxVolume);
     setState(() => gesture = current);
@@ -113,73 +243,171 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface> {
   }
 
   void end() {
-    gesture?.ended = true;
+    if (gesture == null || gesture!.ended) return;
+    gesture!.ended = true;
     widget.onEnd();
     dismissLater();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    scrubbing?.work.cancel();
     hide?.cancel();
     pendingVolume = null;
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Stack(
-      fit: StackFit.expand,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTap: widget.onTap,
-          onDoubleTap: widget.onDoubleTap,
-          onLongPressStart: widget.onLongPressStart,
-          onLongPressEnd: widget.onLongPressEnd,
-          onLongPressCancel: widget.onLongPressCancel,
-          onVerticalDragStart: (details) => start(details, constraints.biggest),
-          onVerticalDragUpdate: (details) {
-            final current = gesture;
-            if (current == null) return;
-            current.delta += details.primaryDelta ?? 0;
-            apply(current);
-          },
-          onVerticalDragEnd: (_) => end(),
-          onVerticalDragCancel: () {
-            setState(() => gesture = null);
-            end();
-          },
-        ),
-        if (gesture?.value case final double value)
-          IgnorePointer(
-            child: Center(
-              child: Glass(
-                dark: true,
-                radius: 20,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 16,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      gesture!.brightness
-                          ? CupertinoIcons.sun_max_fill
-                          : CupertinoIcons.speaker_2_fill,
+  Widget _seekHint(BuildContext context, SwipeSeekDrag preview) {
+    final seconds =
+        preview.delta.inMicroseconds / Duration.microsecondsPerSecond;
+    final magnitude = seconds.abs();
+    final amount = magnitude == magnitude.roundToDouble()
+        ? magnitude.toInt().toString()
+        : magnitude.toStringAsFixed(1);
+    final label = context.tr('{0}{1} 秒', [seconds < 0 ? '-' : '+', amount]);
+    return IgnorePointer(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width - 32,
+          ),
+          child: Glass(
+            dark: true,
+            radius: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+            child: Semantics(
+              liveRegion: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    key: const ValueKey('swipe-seek-delta'),
+                    style: const TextStyle(
                       color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '${gesture!.brightness ? context.tr('亮度') : context.tr('音量')} ${(gesture!.brightness ? value * 100 : value).round()}%',
-                      style: const TextStyle(color: Colors.white, fontSize: 16),
-                    ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${clockTime(preview.target)} / ${clockTime(preview.duration)}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ],
               ),
             ),
           ),
-      ],
-    ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final current = scrubbing;
+      if (current != null &&
+          current.size != constraints.biggest &&
+          !current.work.closed) {
+        // Stop queued native work during layout; clear the hint after this frame.
+        current.work.cancel();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(scrubbing, current)) cancelSeek();
+        });
+      }
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (event) {
+              pointers.add(event.pointer);
+              if (pointers.length > 1) {
+                multiplePointers = true;
+                cancelSeek();
+              }
+            },
+            onPointerUp: (event) {
+              pointers.remove(event.pointer);
+              if (pointers.isEmpty) multiplePointers = false;
+            },
+            onPointerCancel: (event) {
+              pointers.remove(event.pointer);
+              cancelSeek();
+              if (pointers.isEmpty) multiplePointers = false;
+            },
+            child: GestureDetector(
+              dragStartBehavior: DragStartBehavior.down,
+              onHorizontalDragStart: canSeek
+                  ? (_) => startSeek(constraints.biggest)
+                  : null,
+              onHorizontalDragUpdate: canSeek
+                  ? (details) => moveSeek(details, constraints.biggest)
+                  : null,
+              onHorizontalDragEnd: canSeek
+                  ? (_) => endSeek(constraints.biggest)
+                  : null,
+              onHorizontalDragCancel: canSeek ? cancelSeek : null,
+              behavior: HitTestBehavior.translucent,
+              onTap: widget.onTap,
+              onDoubleTap: widget.onDoubleTap,
+              onLongPressStart: widget.onLongPressStart,
+              onLongPressEnd: widget.onLongPressEnd,
+              onLongPressCancel: widget.onLongPressCancel,
+              onVerticalDragStart: (details) =>
+                  start(details, constraints.biggest),
+              onVerticalDragUpdate: (details) {
+                final current = gesture;
+                if (current == null) return;
+                current.delta += details.primaryDelta ?? 0;
+                apply(current);
+              },
+              onVerticalDragEnd: (_) => end(),
+              onVerticalDragCancel: () {
+                if (gesture == null || gesture!.ended) return;
+                setState(() => gesture = null);
+                widget.onEnd();
+              },
+            ),
+          ),
+          if (scrubbing case final current?)
+            _seekHint(context, current.preview),
+          if (gesture?.value case final double value)
+            IgnorePointer(
+              child: Center(
+                child: Glass(
+                  dark: true,
+                  radius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 16,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        gesture!.brightness
+                            ? CupertinoIcons.sun_max_fill
+                            : CupertinoIcons.speaker_2_fill,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${gesture!.brightness ? context.tr('亮度') : context.tr('音量')} ${(gesture!.brightness ? value * 100 : value).round()}%',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
   );
 }

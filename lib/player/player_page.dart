@@ -43,7 +43,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   PlaybackQueue? queue;
   final brightness = PlaybackBrightness();
   late final PlaybackWindow playbackWindow;
-  bool switching = false, levelDragging = false;
+  bool switching = false, gestureDragging = false;
   Timer? hide;
   bool controls = true,
       menuOpen = false,
@@ -104,6 +104,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void windowChanged() {
     if (!mounted) return;
+    if (playbackWindow.compact) gestureDragging = false;
     syncPlaybackWindow();
     setState(() {});
   }
@@ -152,7 +153,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (mounted &&
           !menuOpen &&
           drag == null &&
-          !levelDragging &&
+          !gestureDragging &&
           !switching) {
         setState(() => controls = false);
       }
@@ -691,7 +692,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         item = targetItem;
         drag = null;
         previousRate = null;
-        levelDragging = false;
+        gestureDragging = false;
         comments = [];
         choices = [];
         selectedChoice = null;
@@ -902,17 +903,43 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       ignoring: switching || exiting,
                       child: PlaybackGestureSurface(
                         key: ObjectKey(s),
+                        readPosition: () => s.player.state.position,
+                        readDuration: () => s.player.state.duration,
+                        seekSecondsPerScreen: s.app.value(
+                          'swipeSeekSecondsPerScreen',
+                        ),
+                        seekEnabled:
+                            s.ready &&
+                            !s.closed &&
+                            s.error == null &&
+                            !switching &&
+                            !exiting &&
+                            !menuOpen &&
+                            !playbackWindow.shouldPause,
+                        seek: (target) async {
+                          if (!mounted ||
+                              exiting ||
+                              switching ||
+                              menuOpen ||
+                              playbackWindow.shouldPause ||
+                              !identical(session, s) ||
+                              s.closed ||
+                              !s.ready) {
+                            return;
+                          }
+                          await s.seek(target);
+                        },
                         brightness: brightness,
                         readVolume: () => s.player.state.volume,
                         setVolume: s.player.setVolume,
                         maxVolume: s.app.flag('audioBoost') ? 150 : 100,
                         onStart: () {
-                          levelDragging = true;
+                          gestureDragging = true;
                           hide?.cancel();
                           releaseRate();
                         },
                         onEnd: () {
-                          levelDragging = false;
+                          gestureDragging = false;
                           armHide();
                         },
                         onError: (_) => toast(context, context.tr('调节失败，请重试')),

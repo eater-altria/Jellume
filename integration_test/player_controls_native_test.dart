@@ -162,6 +162,59 @@ void main() {
       expectSingleRow();
       final first = session();
       await first.seek(const Duration(seconds: 12));
+      await first.player.pause();
+      await first.seek(const Duration(seconds: 20));
+      await wait(
+        () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
+      );
+      final frameBefore = await first.player.screenshot(format: null);
+      expect(frameBefore, isNotNull);
+      expect(frameBefore, isNotEmpty);
+      final seekArea = tester.getRect(find.byType(PlaybackGestureSurface));
+      final seekPointer = await tester.startGesture(
+        Offset(seekArea.left + seekArea.width * .35, seekArea.center.dy),
+      );
+      await seekPointer.moveBy(Offset(seekArea.width * .1, 0));
+      await wait(() => first.player.state.position.inSeconds >= 31);
+      expect(find.text('+12 秒'), findsOneWidget);
+      final frameForward = await first.player.screenshot(format: null);
+      expect(frameForward, isNotNull);
+      expect(listEquals(frameBefore, frameForward), false);
+      expect(first.player.state.playing, false);
+      await capture('swipe-seek-live-forward');
+      await seekPointer.moveBy(Offset(-seekArea.width * .2, 0));
+      await wait(() => first.player.state.position.inSeconds < 10);
+      expect(find.text('-12 秒'), findsOneWidget);
+      final frameBackward = await first.player.screenshot(format: null);
+      expect(frameBackward, isNotNull);
+      expect(listEquals(frameForward, frameBackward), false);
+      await capture('swipe-seek-live-backward');
+      await seekPointer.up();
+      await wait(() => page().gestureDragging == false);
+      expect(first.player.state.playing, false);
+
+      app.settings['swipeSeekSecondsPerScreen'] = 60;
+      page().update();
+      await tester.pump();
+      await first.seek(const Duration(seconds: 20));
+      await wait(
+        () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
+      );
+      final sensitivePointer = await tester.startGesture(
+        Offset(seekArea.left + seekArea.width * .35, seekArea.center.dy),
+      );
+      await sensitivePointer.moveBy(Offset(seekArea.width * .1, 0));
+      await wait(
+        () => (first.player.state.position.inMilliseconds - 26000).abs() < 600,
+      );
+      expect(find.text('+6 秒'), findsOneWidget);
+      await capture('swipe-seek-sensitivity');
+      await sensitivePointer.up();
+      await wait(() => page().gestureDragging == false);
+      app.settings['swipeSeekSecondsPerScreen'] = 120;
+      page().update();
+      await first.seek(const Duration(seconds: 12));
+      await first.player.play();
       final area = tester.getRect(find.byType(PlaybackGestureSurface));
       await tester.dragFrom(
         Offset(area.left + area.width * .25, area.center.dy),
@@ -189,15 +242,34 @@ void main() {
       );
       await capture('player-switch-landscape');
       expectSingleRow();
+      await first.player.pause();
+      await first.seek(const Duration(seconds: 20));
+      await wait(
+        () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
+      );
+      final landscapeArea = tester.getRect(find.byType(PlaybackGestureSurface));
+      final landscapePointer = await tester.startGesture(
+        Offset(
+          landscapeArea.left + landscapeArea.width * .35,
+          landscapeArea.center.dy,
+        ),
+      );
+      await landscapePointer.moveBy(Offset(landscapeArea.width * .1, 0));
+      await wait(() => first.player.state.position.inSeconds >= 31);
+      expect(find.text('+12 秒'), findsOneWidget);
+      await capture('swipe-seek-landscape');
+      // Replacing the media while a drag is active must cancel its queued seeks.
       final next = tester.widget<IconButton>(button('下一个视频')).onPressed!;
       next();
       next(); // Two calls in one turn must share the switch lock.
+      await landscapePointer.up();
       await wait(
         () =>
             session() != first && session().ready && session().hasValidPosition,
       );
       expect(first.closed, true);
       expect(session().item.id, 'episode-1');
+      expect(session().player.state.position.inSeconds, lessThan(10));
       expect(session().player.state.volume, closeTo(adjustedVolume, .1));
       expect(page().landscape, true);
       expect(page().brightness, isNotNull);

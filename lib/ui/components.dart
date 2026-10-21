@@ -151,8 +151,15 @@ class Ambient extends StatelessWidget {
 class Artwork extends StatelessWidget {
   final String? url;
   final BoxFit fit;
+  final AlignmentGeometry alignment;
   final Widget? fallback;
-  const Artwork({super.key, this.url, this.fit = BoxFit.cover, this.fallback});
+  const Artwork({
+    super.key,
+    this.url,
+    this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
+    this.fallback,
+  });
   @override
   Widget build(BuildContext context) {
     final empty =
@@ -177,10 +184,17 @@ class Artwork extends StatelessWidget {
         );
     if (url == null) return empty;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final server = context
+        .dependOnInheritedWidgetOfExactType<AppScope>()
+        ?.notifier
+        ?.active;
+    final account = server == null
+        ? ''
+        : '${server.id}/${server.userId}/${server.token}';
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
-        final provider = NetworkImage(url!);
+        final provider = CachedArtworkImage(url!, account: account);
         return Image(
           image: size.isFinite && !size.isEmpty
               ? ArtworkImage(
@@ -191,7 +205,8 @@ class Artwork extends StatelessWidget {
                 )
               : provider,
           fit: fit,
-          gaplessPlayback: true,
+          alignment: alignment,
+          gaplessPlayback: false,
           excludeFromSemantics: true,
           errorBuilder: (_, _, _) => empty,
           // Loading progress does not change this placeholder. Avoid rebuilding

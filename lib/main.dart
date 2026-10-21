@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'core/artwork_cache.dart';
 import 'core/state.dart';
 import 'l10n/strings.dart';
 import 'ui/components.dart';
@@ -35,7 +37,7 @@ class JellumeApp extends StatefulWidget {
   State<JellumeApp> createState() => _JellumeAppState();
 }
 
-class _JellumeAppState extends State<JellumeApp> {
+class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   final observer = BrowseRouteObserver();
   late int _accentColor;
   late ThemeData _theme, _darkTheme;
@@ -46,6 +48,7 @@ class _JellumeAppState extends State<JellumeApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _accentColor = app.value('accentColor').toInt();
     _theme = createAppTheme(Color(_accentColor), Brightness.light);
     _darkTheme = createAppTheme(Color(_accentColor), Brightness.dark);
@@ -87,8 +90,17 @@ class _JellumeAppState extends State<JellumeApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      unawaited(ArtworkCache.instance.flush().catchError((Object _) {}));
+    }
+  }
+
+  @override
   void dispose() {
     app.removeListener(_updateTheme);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 

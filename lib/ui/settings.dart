@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/client_identity.dart';
 import '../core/state.dart';
 import 'components.dart';
+import 'artwork_cache_settings.dart';
 import 'theme.dart';
 import 'sync_page.dart';
 
@@ -255,6 +256,8 @@ class _SettingsDetailState extends State<SettingsDetail> {
       child: DropdownButton<Object>(
         value: key == 'language' && !appLanguageValues.contains(app.text(key))
             ? 'system'
+            : key == 'libraryCoverSource'
+            ? app.libraryCoverSource
             : app.settings[key],
         isExpanded: true,
         underline: const SizedBox.shrink(),
@@ -287,14 +290,24 @@ class _SettingsDetailState extends State<SettingsDetail> {
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
     child: Column(
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(title, style: const TextStyle(fontSize: 14))),
-            Text(
-              '${(app.value(key) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
-              style: TextStyle(fontSize: 12, color: secondaryText(context)),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              Expanded(
+                child: Text(title, style: const TextStyle(fontSize: 14)),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * .5,
+                ),
+                child: Text(
+                  '${(app.value(key) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 12, color: secondaryText(context)),
+                ),
+              ),
+            ],
+          ),
         ),
         Slider(
           value: app.value(key).clamp(min, max),
@@ -513,6 +526,24 @@ class _SettingsDetailState extends State<SettingsDetail> {
                       ]),
                     ],
                     'list' => [
+                      group(context.tr('媒体库封面'), [
+                        choices(
+                          app,
+                          'libraryCoverSource',
+                          context.tr('封面来源'),
+                          [context.tr('服务器封面'), context.tr('库内封面拼图')],
+                          values: ['server', 'collage'],
+                        ),
+                        ListTile(
+                          subtitle: Text(
+                            context.tr(
+                              '仅影响“我的媒体”中的媒体库入口。拼图使用库内最多 4 张可用影视封面；服务器封面加载失败时仍自动回退到拼图。',
+                            ),
+                            style: TextStyle(fontSize: 11, height: 1.6),
+                          ),
+                        ),
+                      ]),
+                      group(context.tr('图片缓存'), [const ArtworkCacheSettings()]),
                       group(context.tr('媒体展示'), [
                         toggle(app, 'thumbnailFill', context.tr('缩略图铺满')),
                         toggle(
@@ -636,6 +667,22 @@ class _SettingsDetailState extends State<SettingsDetail> {
                               '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调播放器音量',
                             ),
                             style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                        slider(
+                          app,
+                          'swipeSeekSecondsPerScreen',
+                          context.tr('横向拖动灵敏度'),
+                          30,
+                          300,
+                          unit: context.tr(' 秒/屏宽'),
+                        ),
+                        ListTile(
+                          subtitle: Text(
+                            context.tr(
+                              '横向拖动实时快进 / 快退并预览画面，松手停在目标位置。数值越大越灵敏；按整屏宽度换算跳转秒数。',
+                            ),
+                            style: TextStyle(fontSize: 11, height: 1.6),
                           ),
                         ),
                         choices(
