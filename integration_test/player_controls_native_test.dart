@@ -113,6 +113,26 @@ void main() {
       PlaybackSession session() => page().session as PlaybackSession;
       Finder button(String title) =>
           find.byWidgetPredicate((w) => w is IconButton && w.tooltip == title);
+      void expectBufferedTrack() {
+        final state = session().player.state;
+        final slider = tester.widget<Slider>(find.byType(Slider));
+        final duration = state.duration.inMilliseconds.toDouble();
+        expect(
+          slider.secondaryTrackValue,
+          duration <= 0
+              ? 0
+              : state.buffer.inMilliseconds.toDouble().clamp(0, duration),
+        );
+        expect(slider.secondaryActiveColor!.r, 1);
+        expect(slider.secondaryActiveColor!.g, 1);
+        expect(slider.secondaryActiveColor!.b, 1);
+        expect(slider.secondaryActiveColor!.a, lessThan(slider.activeColor!.a));
+        expect(
+          slider.secondaryActiveColor!.a,
+          greaterThan(slider.inactiveColor!.a),
+        );
+      }
+
       var surfaceConverted = false;
       Future<void> capture(String name) async {
         if (defaultTargetPlatform == TargetPlatform.android &&
@@ -167,6 +187,9 @@ void main() {
       await wait(
         () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
       );
+      await wait(() => first.player.state.buffer > first.player.state.position);
+      expectBufferedTrack();
+      await capture('player-buffered-progress-portrait');
       final frameBefore = await first.player.screenshot(format: null);
       expect(frameBefore, isNotNull);
       expect(frameBefore, isNotEmpty);
@@ -242,6 +265,7 @@ void main() {
       );
       await capture('player-switch-landscape');
       expectSingleRow();
+      expectBufferedTrack();
       await first.player.pause();
       await first.seek(const Duration(seconds: 20));
       await wait(
@@ -269,6 +293,7 @@ void main() {
       );
       expect(first.closed, true);
       expect(session().item.id, 'episode-1');
+      expectBufferedTrack();
       expect(session().player.state.position.inSeconds, lessThan(10));
       expect(session().player.state.volume, closeTo(adjustedVolume, .1));
       expect(page().landscape, true);

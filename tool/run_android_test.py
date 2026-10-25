@@ -43,10 +43,10 @@ def main():
     environment = {**os.environ, "ORG_GRADLE_PROJECT_performanceTest": "true"}
     defines = [f"--dart-define={value}" for value in args.define]
     subprocess.run([
-        flutter, "build", "apk", f"--{args.mode}", "--target-platform", "android-arm64",
+        flutter, "build", "apk", "--flavor", "direct", f"--{args.mode}", "--target-platform", "android-arm64",
         "--target", args.target, *defines,
     ], env=environment, check=True)
-    apk = root / f"build/app/outputs/flutter-apk/app-{args.mode}.apk"
+    apk = root / f"build/app/outputs/flutter-apk/app-direct-{args.mode}.apk"
     metadata = subprocess.check_output([str(candidates[-1]), "dump", "badging", str(apk)], text=True)
     match = re.search(r"^package: name='([^']+)'", metadata, re.MULTILINE)
     package = "app.altriayu.jellume.performance"
@@ -58,7 +58,7 @@ def main():
     previous_report_time = report.stat().st_mtime_ns if report.exists() else None
     try:
         subprocess.run([
-            flutter, "drive", f"--{args.mode}", "--no-dds", "--keep-app-running",
+            flutter, "drive", "--flavor", "direct", f"--{args.mode}", "--no-dds", "--keep-app-running",
             "--use-application-binary", str(apk),
             "--driver=test_driver/integration_test.dart", "--target", args.target,
             "-d", args.device,

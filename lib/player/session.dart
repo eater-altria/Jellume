@@ -77,6 +77,11 @@ class PlaybackSession extends ChangeNotifier {
       }),
     );
     subscriptions.add(
+      player.stream.buffer.listen((_) {
+        if (!closed) notifyListeners();
+      }),
+    );
+    subscriptions.add(
       player.stream.tracks.listen((_) {
         if (!closed) notifyListeners();
       }),

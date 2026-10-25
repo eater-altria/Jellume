@@ -10,6 +10,8 @@ import '../core/client_identity.dart';
 import '../core/state.dart';
 import 'components.dart';
 import 'artwork_cache_settings.dart';
+import 'subscription_scope.dart';
+import 'subscription_page.dart';
 import 'theme.dart';
 import 'sync_page.dart';
 
@@ -112,6 +114,19 @@ class SettingsPage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
             children: [
+              if (SubscriptionScope.maybeOf(context) case final subscription?)
+                ListTile(
+                  leading: const Icon(CupertinoIcons.creditcard),
+                  title: Text(context.tr('购买')),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          SubscriptionPage(controller: subscription),
+                    ),
+                  ),
+                ),
               for (final entry in settingGroups.entries)
                 ListTile(
                   leading: Icon(

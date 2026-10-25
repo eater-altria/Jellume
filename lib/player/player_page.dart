@@ -13,6 +13,8 @@ import '../ui/components.dart';
 import '../ui/detail.dart';
 import 'danmaku.dart';
 import 'session.dart';
+import '../core/subscription/controller.dart';
+import '../ui/subscription_scope.dart';
 import 'queue.dart';
 import 'brightness.dart';
 import 'gesture_surface.dart';
@@ -39,6 +41,7 @@ class PlayerPage extends StatefulWidget {
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   PlaybackSession? session;
+  SubscriptionController? subscription;
   late MediaItem item = widget.item;
   PlaybackQueue? queue;
   final brightness = PlaybackBrightness();
@@ -77,6 +80,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final next = SubscriptionScope.maybeOf(context);
+    if (next != subscription) {
+      subscription?.removeListener(subscriptionChanged);
+      subscription = next;
+      subscription?.addListener(subscriptionChanged);
+    }
+    if (subscription?.hasAccess == false) {
+      subscriptionChanged();
+      return;
+    }
     if (session != null) return;
     final app = AppScope.of(context);
     queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
@@ -95,6 +108,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (app.flag('autoFullscreenOnPlay')) fullscreen();
     if (app.flag('danmakuEnabled')) loadDanmaku();
     armHide();
+  }
+
+  void subscriptionChanged() {
+    if (subscription?.hasAccess != false || exiting) return;
+    exiting = true;
+    hide?.cancel();
+    final stopping = session?.stop();
+    if (stopping != null) unawaited(stopping.catchError((Object _) {}));
+    syncPlaybackWindow();
   }
 
   void update() {
@@ -844,6 +866,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   ]);
   @override
   void dispose() {
+    subscription?.removeListener(subscriptionChanged);
     hide?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     playbackWindow.removeListener(windowChanged);
@@ -1071,7 +1094,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                   ? 0
                                                   : progress.clamp(0, duration),
                                               max: duration <= 0 ? 1 : duration,
+                                              secondaryTrackValue: duration <= 0
+                                                  ? 0
+                                                  : state.buffer.inMilliseconds
+                                                        .toDouble()
+                                                        .clamp(0, duration),
                                               activeColor: Colors.white,
+                                              secondaryActiveColor: Colors.white
+                                                  .withValues(alpha: .38),
                                               inactiveColor: Colors.white
                                                   .withValues(alpha: .18),
                                               onChangeStart: (_) {

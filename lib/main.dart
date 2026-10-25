@@ -7,9 +7,15 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/artwork_cache.dart';
+import 'core/distribution.dart';
+import 'core/subscription/config.dart';
+import 'core/subscription/controller.dart';
+import 'core/subscription/revenuecat_gateway.dart';
 import 'core/state.dart';
 import 'l10n/strings.dart';
 import 'ui/components.dart';
+import 'ui/distribution_gate.dart';
+import 'ui/subscription_scope.dart';
 import 'ui/home.dart';
 import 'ui/search_history.dart';
 import 'ui/servers.dart';
@@ -32,7 +38,14 @@ Future<void> main() async {
 
 class JellumeApp extends StatefulWidget {
   final AppState app;
-  const JellumeApp({super.key, required this.app});
+  final DistributionPolicy? distribution;
+  final SubscriptionController? subscription;
+  const JellumeApp({
+    super.key,
+    required this.app,
+    this.distribution,
+    this.subscription,
+  });
   @override
   State<JellumeApp> createState() => _JellumeAppState();
 }
@@ -43,12 +56,37 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   late ThemeData _theme, _darkTheme;
   late ThemeMode _themeMode;
   late String _language;
+  SubscriptionController? _subscription;
+  bool _ownsSubscription = false;
+  DistributionPolicy get policy =>
+      widget.distribution ?? DistributionPolicy.current;
   AppState get app => widget.app;
+
+  void _configureSubscription() {
+    if (_ownsSubscription) _subscription?.dispose();
+    _subscription = null;
+    _ownsSubscription = false;
+    if (!policy.requiresSubscription) return;
+    final supplied = widget.subscription;
+    if (supplied != null && supplied.policy.channel == policy.channel) {
+      _subscription = supplied;
+    } else {
+      const config = SubscriptionConfig();
+      _subscription = SubscriptionController(
+        policy: policy,
+        config: config,
+        gateway: RevenueCatGateway(policy, config),
+      );
+      _ownsSubscription = true;
+    }
+    unawaited(_subscription!.start());
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _configureSubscription();
     _accentColor = app.value('accentColor').toInt();
     _theme = createAppTheme(Color(_accentColor), Brightness.light);
     _darkTheme = createAppTheme(Color(_accentColor), Brightness.dark);
@@ -60,6 +98,10 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(JellumeApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.distribution != widget.distribution ||
+        oldWidget.subscription != widget.subscription) {
+      _configureSubscription();
+    }
     if (identical(oldWidget.app, app)) return;
     oldWidget.app.removeListener(_updateTheme);
     app.addListener(_updateTheme);
@@ -91,6 +133,11 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _subscription?.setForeground(state == AppLifecycleState.resumed);
+    if (state == AppLifecycleState.resumed) {
+      final subscription = _subscription;
+      if (subscription != null) unawaited(subscription.refresh());
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       unawaited(ArtworkCache.instance.flush().catchError((Object _) {}));
@@ -99,15 +146,15 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (_ownsSubscription) _subscription?.dispose();
     app.removeListener(_updateTheme);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AppScope(
-    state: app,
-    child: MaterialApp(
+  Widget build(BuildContext context) {
+    final material = MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorObservers: [observer],
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -118,7 +165,11 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
             : SystemUiOverlayStyle.dark.copyWith(
                 systemNavigationBarColor: Colors.transparent,
               ),
-        child: NavigationActivity(observer: observer, child: child!),
+        child: DistributionGate(
+          policy: policy,
+          controller: _subscription,
+          child: (_) => NavigationActivity(observer: observer, child: child!),
+        ),
       ),
       title: 'Jellume',
       locale: appLocale(_language),
@@ -132,8 +183,15 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
       darkTheme: _darkTheme,
       themeMode: _themeMode,
       home: const MobileShell(),
-    ),
-  );
+    );
+    final subscription = _subscription;
+    return AppScope(
+      state: app,
+      child: subscription == null
+          ? material
+          : SubscriptionScope(controller: subscription, child: material),
+    );
+  }
 }
 
 class MobileShell extends StatefulWidget {

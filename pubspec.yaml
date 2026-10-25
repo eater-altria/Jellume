@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.12.2
@@ -49,6 +49,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   screen_brightness: ^2.1.11
+  purchases_flutter: ^10.17.0
 
 dev_dependencies:
   integration_test:
@@ -68,6 +69,10 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # file_picker's SwiftPM target always includes its media picker. Use its
+  # CocoaPods feature flags so iOS ships only the document import/export APIs.
+  config:
+    enable-swift-package-manager: false
   shaders:
     - shaders/liquid_glass.frag
 

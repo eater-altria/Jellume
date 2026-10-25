@@ -16,6 +16,10 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    buildFeatures {
+        resValues = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -35,6 +39,20 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            // Keep the installed self-distributed app and its data updatable.
+            resValue("string", "app_name", "Jellume")
+        }
+        create("play") {
+            dimension = "distribution"
+            applicationId = "app.altriayu.jellume.play"
+            resValue("string", "app_name", "Jellume Play")
+        }
     }
 
     signingConfigs {
