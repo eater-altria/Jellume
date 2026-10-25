@@ -4,6 +4,7 @@ import '../distribution.dart';
 class SubscriptionConfig {
   final String appleKey, googleKey, entitlement, offering;
   final String privacyUrl, termsUrl;
+  final String trialEntitlement, trialProduct;
   final bool release;
   const SubscriptionConfig({
     this.appleKey = const String.fromEnvironment('RC_APPLE_SDK_KEY'),
@@ -15,8 +16,19 @@ class SubscriptionConfig {
     this.offering = const String.fromEnvironment('RC_OFFERING_ID'),
     this.privacyUrl = const String.fromEnvironment('SUBSCRIPTION_PRIVACY_URL'),
     this.termsUrl = const String.fromEnvironment('SUBSCRIPTION_TERMS_URL'),
+    this.trialEntitlement = const String.fromEnvironment(
+      'RC_TRIAL_ENTITLEMENT_ID',
+    ),
+    this.trialProduct = const String.fromEnvironment(
+      'RC_APPLE_TRIAL_PRODUCT_ID',
+    ),
     this.release = kReleaseMode,
   });
+
+  bool get hasAppTrial =>
+      trialProduct.trim().isNotEmpty &&
+      trialEntitlement.trim().isNotEmpty &&
+      trialEntitlement != entitlement;
 
   String keyFor(DistributionPolicy policy) =>
       policy.channel == DistributionChannel.googlePlay ? googleKey : appleKey;

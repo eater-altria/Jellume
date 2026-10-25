@@ -1,6 +1,6 @@
 # Jellume iOS 上架与 RevenueCat 配置指南
 
-本指南适用于当前仓库的 iOS 版本：应用免费下载，通过 Apple 应用内购买一次性解锁永久版。按顺序完成 App Store Connect、RevenueCat、本机构建、TestFlight 验证和正式审核。
+本指南适用于当前仓库的 iOS 版本：应用免费下载，主动领取后可免费体验 7 天，通过 Apple 应用内购买一次性解锁永久版；体验不自动收费。按顺序完成 App Store Connect、RevenueCat、本机构建、TestFlight 验证和正式审核。
 
 菜单可能随后台语言与版本调整，按文中的英文功能名定位。以下商品 ID 和 Offering ID 是建议值；已建立正式商品时沿用自己的 ID，保持各处完全一致。
 
@@ -17,7 +17,7 @@
 | Package 类型 | 标准 Lifetime，标识为 `$rc_lifetime` | Offering 内添加 Package |
 | iOS 公开 SDK Key | 后台生成的 `appl_…` | 本机 `RC_APPLE_SDK_KEY` |
 
-Apple 商品决定用户买什么和支付多少；Entitlement 决定买完能获得什么权限；Offering 与 Package 决定客户端展示哪些商品。当前客户端只展示标准 Lifetime Package 中的一次性商品，普通 Custom Package 不会显示。
+Apple 商品决定用户买什么和支付多少；Entitlement 决定买完能获得什么权限；Offering 与 Package 决定客户端展示哪些商品。付费商品使用标准 Lifetime Package；免费体验使用单独配置的 Custom Package 和独立权益，其他 Custom 商品不会显示。
 
 ## 一 准备 Apple 开发者账号与签名
 
@@ -62,7 +62,7 @@ Bundle ID 必须与 Xcode 完全一致。本方案在 Pricing and Availability �
 
 设置价格、销售国家或地区，添加本地化资料、审核截图与必要审核说明，补齐后台提示的缺失字段，并确认适用的税务类别。描述应与实际功能一致；当前永久版仍要求定期联网验证，不应承诺永久离线可用。
 
-本项目不销售月付、年付或新订阅试用，因此此处使用 In-App Purchases，不需要为永久版创建自动续费订阅组。Apple 商品元数据更新同步到沙盒可能需要最多一小时。[Apple 创建内购说明](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/create-consumable-or-non-consumable-in-app-purchases/)
+本项目不销售月付、年付或新自动续费订阅试用，因此此处使用 In-App Purchases，不需要为永久版创建自动续费订阅组。Apple 商品元数据更新同步到沙盒可能需要最多一小时。[Apple 创建内购说明](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/create-consumable-or-non-consumable-in-app-purchases/)
 
 ## 三 创建 RevenueCat 项目并连接 Apple
 
@@ -109,11 +109,19 @@ Bundle ID 必须与 Xcode 完全一致。本方案在 Pricing and Availability �
 
 进入 RevenueCat → Product catalog → Products，为刚创建的 App Store 应用导入商品 `app.altriayu.jellume.pro.lifetime`。若手动新增，商品标识必须逐字一致，确认类型为 Non-Consumable。[RevenueCat 一次性商品说明](https://www.revenuecat.com/docs/platform-resources/non-subscriptions)
 
-### 绑定 pro 权益
+### 绑定付费 pro 权益
 
 进入 Product catalog → Entitlements → New entitlement：Identifier 填 `pro`，显示说明可填 Jellume Pro。打开该权益，使用 Attach 关联刚导入的 Apple 永久商品。
 
 **商品必须关联到 `pro`。** 仅在 Offering 中添加商品不能保证购买后获得本项目检查的权限。[RevenueCat 权益说明](https://www.revenuecat.com/docs/getting-started/entitlements)
+
+### 建立独立的 7 天免费体验
+
+按照 [Apple 审核指南 3.1.1](https://developer.apple.com/app-store/review/guidelines/) 的非订阅试用规则，在 Apple 另建 Non-Consumable：商品 ID 为 app.altriayu.jellume.trial7days，显示名称为 7-day Trial，价格为免费（$0），补齐地区、描述和审核截图。客户端会在领取前披露 7 天时长、可用功能、到期失去访问权限及永久版的商店价格。
+
+在 RevenueCat 的 Jellume iOS 中导入同一 SKU，类型为 Non-consumable；新建独立权益 jellume_trial 并只关联此免费 SKU。**不得将它关联付费权益 jellume_pro / pro。** 在实际 Offering（例如 default_2）另加 Custom Package trial_7days，选择免费商品；保留原有 Lifetime Package 和付费商品。
+
+本机设置 RC_TRIAL_ENTITLEMENT_ID=jellume_trial、RC_APPLE_TRIAL_PRODUCT_ID=app.altriayu.jellume.trial7days，重新构建。用户点击开始后由 Apple 确认领取，客户端按原始交易时间计算连续 7×24 小时；到期后仍须手动买断，不发起自动扣费。恢复不会重新计时，退款或撤销后不开放访问。此方案目前仅适用于 iOS。后台建档不等于 Apple 商品已可用，还须完成协议并进行真实 Sandbox / TestFlight 验证。
 
 ### 建立 Lifetime Package
 
@@ -126,7 +134,7 @@ Bundle ID 必须与 Xcode 完全一致。本方案在 Pricing and Availability �
 
 本机 `RC_OFFERING_ID` 留空时，客户端使用 RevenueCat 返回的 current Offering；默认 Offering 在无其他定向规则时成为 current。首次配置可暂不设置实验或定向规则。也可以将 `RC_OFFERING_ID` 明确设为 `default`，但若写错，客户端不会回退到其他 Offering。[RevenueCat Offering 说明](https://www.revenuecat.com/docs/offerings/overview)
 
-配置完成后应能核对以下两条关系：
+配置完成后应能核对以下两条付费关系；免费体验另用前述独立权益与 Custom Package：
 
 ```text
 Apple 永久商品 app.altriayu.jellume.pro.lifetime
@@ -159,6 +167,8 @@ fi
   "RC_GOOGLE_SDK_KEY": "",
   "RC_ENTITLEMENT_ID": "pro",
   "RC_OFFERING_ID": "",
+  "RC_TRIAL_ENTITLEMENT_ID": "jellume_trial",
+  "RC_APPLE_TRIAL_PRODUCT_ID": "app.altriayu.jellume.trial7days",
   "SUBSCRIPTION_PRIVACY_URL": "https://example.com/privacy",
   "SUBSCRIPTION_TERMS_URL": "https://example.com/terms"
 }
@@ -173,7 +183,7 @@ fi
 | `SUBSCRIPTION_PRIVACY_URL` | 可公开访问的有效 HTTPS 隐私政策 |
 | `SUBSCRIPTION_TERMS_URL` | 可公开访问的有效 HTTPS 使用条款 |
 
-代码沿用 `SUBSCRIPTION_` 参数名，实际新购只提供永久版。缺少有效法律链接时购买按钮禁用；缺少有效 SDK Key 时正式版会显示服务未开放。配置通过编译注入，修改 JSON 后需要重新构建，Hot Reload 不会更新这些值。该本机文件已被忽略，不提交。
+代码沿用 `SUBSCRIPTION_` 参数名，付费新购只提供永久版，iOS 另提供独立的免费体验领取。缺少有效法律链接时购买按钮禁用；缺少有效 SDK Key 时正式版会显示服务未开放。配置通过编译注入，修改 JSON 后需要重新构建，Hot Reload 不会更新这些值。该本机文件已被忽略，不提交。
 
 当前应用不以媒体服务器账号作为 RevenueCat 身份，而是使用匿名计费身份。用户重装后应使用同一 Apple 商店账号执行恢复购买；不要把 Jellyfin 或 Emby 登录资料填入 RevenueCat 用户字段。若调整 RevenueCat 的 Restore Behavior，应复验重装与恢复。匿名身份不保证 iOS 与 Android 购买共享。[RevenueCat 恢复行为说明](https://www.revenuecat.com/docs/projects/restore-behavior)
 
@@ -254,6 +264,7 @@ flutter build ipa --release \
 | 显示服务未开放 | 是否传入 JSON；是否使用该 iOS 应用的 `appl_` Key；JSON 修改后是否重新构建 |
 | 购买按钮禁用 | 两个法律链接是否为有效 HTTPS 地址且内容可访问 |
 | 商品列表为空 | Apple 商品和地区、协议状态；RevenueCat 商品 ID；current Offering；标准 `$rc_lifetime` Package；指定 Offering ID 是否写错 |
+| 永久商品有价格，但免费体验按钮不可用 | 单独核对免费 SKU 是否由 Apple 返回、价格是否为零、独立体验权益及 Custom Package 是否一致；显式刷新需等 SDK 同步套餐，普通 getOfferings 可能立即返回旧缓存。1.0.0 (4) 已接入同步读取；完全退出重开可重建当前进程的缓存。不能只凭本地 StoreKit 文件测试通过判断真实商店可用 |
 | 密钥验证失败 | 是否混淆两种 `.p8`；Issuer ID、Key ID、Bundle ID 是否匹配；密钥是否有效 |
 | Apple 购买成功但未解锁 | In-App Purchase Key 是否有效；商品是否绑定 `pro`；本机权益 ID 是否一致；RevenueCat 是否有对应沙盒交易 |
 | 看不到测试交易 | RevenueCat 是否开启 Sandbox Data；是否误看其他 Project、App 或用户 |

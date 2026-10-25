@@ -53,7 +53,7 @@ class RevenueCatGateway implements BillingGateway {
     _listener = (info) {
       if (_disposed) return;
       try {
-        listener(snapshotFrom(info, config.entitlement));
+        listener(_snapshot(info));
       } catch (_) {
         // An invalid response must not grant an entitlement.
       }
@@ -63,8 +63,10 @@ class RevenueCatGateway implements BillingGateway {
 
   static SubscriptionSnapshot snapshotFrom(
     CustomerInfo info,
-    String entitlement,
-  ) {
+    String entitlement, {
+    String trialEntitlement = '',
+    String trialProduct = '',
+  }) {
     final access = info.entitlements.all[entitlement];
     final failed =
         info.entitlements.verification == VerificationResult.failed ||
@@ -88,27 +90,76 @@ class RevenueCatGateway implements BillingGateway {
     if (grace != null && expiresAt != null && grace.isAfter(expiresAt)) {
       expiresAt = grace;
     }
+    final paidActive =
+        !failed &&
+        access?.isActive == true &&
+        (expiration == null || expiresAt != null) &&
+        (trialProduct.isEmpty || access?.productIdentifier != trialProduct);
+    DateTime? trialStart;
+    var trialActive = false;
+    if (trialProduct.isNotEmpty &&
+        trialEntitlement.isNotEmpty &&
+        trialEntitlement != entitlement) {
+      final dates =
+          info.nonSubscriptionTransactions
+              .where((t) => t.productIdentifier == trialProduct)
+              .map((t) => DateTime.tryParse(t.purchaseDate))
+              .whereType<DateTime>()
+              .where((d) => !d.isAfter(checkedAt))
+              .toList()
+            ..sort();
+      if (dates.isNotEmpty) trialStart = dates.first;
+      final evaluation = info.entitlements.all[trialEntitlement];
+      final original = DateTime.tryParse(
+        evaluation?.originalPurchaseDate ?? '',
+      );
+      if (trialStart != null &&
+          original != null &&
+          !original.isAfter(checkedAt)) {
+        if (original.isBefore(trialStart)) trialStart = original;
+        trialActive =
+            !failed &&
+            evaluation?.isActive == true &&
+            evaluation?.verification != VerificationResult.failed &&
+            evaluation?.productIdentifier == trialProduct &&
+            checkedAt.isBefore(
+              trialStart.add(SubscriptionSnapshot.appTrialDuration),
+            );
+      }
+    }
+    final evaluating = !paidActive && trialActive;
     return SubscriptionSnapshot(
-      active:
-          !failed &&
-          access?.isActive == true &&
-          (expiration == null || expiresAt != null),
+      active: paidActive || evaluating,
       checkedAt: checkedAt,
-      expiresAt: expiresAt,
-      trial: access?.periodType == PeriodType.trial,
-      willRenew: access?.willRenew == true,
+      expiresAt: evaluating
+          ? trialStart!.add(SubscriptionSnapshot.appTrialDuration)
+          : expiresAt,
+      appTrial: evaluating,
+      appTrialStartedAt: trialStart,
+      trial: !evaluating && access?.periodType == PeriodType.trial,
+      willRenew: paidActive && access?.willRenew == true,
       verified: !failed,
       // A missing expiration alone can also be a promotional entitlement or
       // incomplete subscription data. Require its matching one-time transaction.
       lifetime:
-          !failed &&
-          access?.isActive == true &&
+          paidActive &&
           expiration == null &&
           info.nonSubscriptionTransactions.any(
             (t) => t.productIdentifier == access?.productIdentifier,
           ),
     );
   }
+
+  SubscriptionSnapshot _snapshot(CustomerInfo info) => snapshotFrom(
+    info,
+    config.entitlement,
+    trialEntitlement: policy.channel == DistributionChannel.appStore
+        ? config.trialEntitlement
+        : '',
+    trialProduct: policy.channel == DistributionChannel.appStore
+        ? config.trialProduct
+        : '',
+  );
 
   Future<T> _call<T>(Future<T> Function() action) async {
     if (_disposed) throw const BillingFailure(BillingProblem.unavailable);
@@ -129,15 +180,17 @@ class RevenueCatGateway implements BillingGateway {
   Future<SubscriptionSnapshot> customerInfo({bool force = false}) =>
       _call(() async {
         if (force) await Purchases.invalidateCustomerInfoCache();
-        return snapshotFrom(
-          await Purchases.getCustomerInfo(),
-          config.entitlement,
-        );
+        return _snapshot(await Purchases.getCustomerInfo());
       });
 
   @override
-  Future<List<SubscriptionPlan>> plans() => _call(() async {
-    final offerings = await Purchases.getOfferings();
+  Future<List<SubscriptionPlan>> plans({bool force = false}) => _call(() async {
+    // getOfferings can return a stale catalog immediately while updating it in
+    // the background. A manual refresh must wait for the SDK's explicit sync
+    // path, without setting any customer attributes or changing billing identity.
+    final offerings = force
+        ? await Purchases.syncAttributesAndOfferingsIfNeeded()
+        : await Purchases.getOfferings();
     final offering = config.offering.isEmpty
         ? offerings.current
         : offerings.all[config.offering];
@@ -145,12 +198,33 @@ class RevenueCatGateway implements BillingGateway {
     final nextPackages = <String, Package>{};
     for (final package in offering?.availablePackages ?? const <Package>[]) {
       final product = package.storeProduct;
+      if (policy.channel == DistributionChannel.appStore &&
+          config.hasAppTrial &&
+          product.identifier == config.trialProduct &&
+          package.packageType == PackageType.custom &&
+          product.productCategory == ProductCategory.nonSubscription &&
+          product.subscriptionPeriod == null &&
+          product.installmentsInfo == null &&
+          product.price == 0 &&
+          product.priceString.isNotEmpty) {
+        result.add(
+          SubscriptionPlan.appTrial(
+            id: package.identifier,
+            title: product.title,
+            price: product.priceString,
+          ),
+        );
+        nextPackages[package.identifier] = package;
+        continue;
+      }
       // Sell only explicitly configured Lifetime non-consumables. Historical
       // subscriptions remain valid through customerInfo/restore, never this list.
       if (product.productCategory != ProductCategory.nonSubscription ||
           package.packageType != PackageType.lifetime ||
           product.subscriptionPeriod != null ||
           product.installmentsInfo != null ||
+          product.identifier == config.trialProduct ||
+          product.price <= 0 ||
           product.priceString.isEmpty) {
         continue;
       }
@@ -176,14 +250,12 @@ class RevenueCatGateway implements BillingGateway {
     final package = _packages[planId];
     if (package == null) throw const BillingFailure(BillingProblem.unavailable);
     final result = await Purchases.purchase(PurchaseParams.package(package));
-    return snapshotFrom(result.customerInfo, config.entitlement);
+    return _snapshot(result.customerInfo);
   });
 
   @override
-  Future<SubscriptionSnapshot> restore() => _call(
-    () async =>
-        snapshotFrom(await Purchases.restorePurchases(), config.entitlement),
-  );
+  Future<SubscriptionSnapshot> restore() =>
+      _call(() async => _snapshot(await Purchases.restorePurchases()));
 
   @override
   void dispose() {

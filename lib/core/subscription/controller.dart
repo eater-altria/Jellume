@@ -33,6 +33,22 @@ class SubscriptionController extends ChangeNotifier {
   }) : now = now ?? DateTime.now;
 
   bool get configured => config.validFor(policy) && gateway != null;
+  bool get supportsAppTrial =>
+      policy.channel == DistributionChannel.appStore && config.hasAppTrial;
+  bool get hasClaimedAppTrial => snapshot?.appTrialStartedAt != null;
+  bool get isAppTrial => hasAccess && snapshot?.appTrial == true;
+  bool get appTrialExpired =>
+      snapshot?.appTrialStartedAt != null &&
+      !snapshot!.checkedAt.isBefore(
+        snapshot!.appTrialStartedAt!.add(SubscriptionSnapshot.appTrialDuration),
+      );
+  bool get canStartAppTrial =>
+      supportsAppTrial &&
+      canPurchase &&
+      snapshot?.active == false &&
+      !hasClaimedAppTrial &&
+      plans.any((p) => p.appTrial) &&
+      plans.any((p) => p.lifetime);
   bool get hasLifetime =>
       snapshot?.active == true &&
       snapshot?.verified == true &&
@@ -55,6 +71,7 @@ class SubscriptionController extends ChangeNotifier {
 
   bool canPurchasePlan(String planId) {
     final plan = plans.where((p) => p.id == planId).firstOrNull;
+    if (plan?.appTrial == true) return canStartAppTrial;
     return canPurchase &&
         plan != null &&
         plan.availableForPurchase &&
@@ -89,9 +106,15 @@ class SubscriptionController extends ChangeNotifier {
       if (_disposed) return;
       if (version == _events) _accept(info);
       try {
-        final result = await gateway!.plans().timeout(operationTimeout);
+        final result = await gateway!
+            .plans(force: force)
+            .timeout(operationTimeout);
         if (_disposed) return;
-        plans = List.unmodifiable(result.where((p) => p.availableForPurchase));
+        plans = List.unmodifiable(
+          result.where(
+            (p) => p.availableForPurchase && (!p.appTrial || supportsAppTrial),
+          ),
+        );
       } catch (_) {
         if (!_disposed) problem = BillingProblem.unavailable;
       }
@@ -112,7 +135,13 @@ class SubscriptionController extends ChangeNotifier {
     await _transaction(
       () => gateway!.purchase(planId),
       lifetimePurchase: plan.lifetime,
+      appTrialPurchase: plan.appTrial,
     );
+  }
+
+  Future<void> startAppTrial() async {
+    final plan = plans.where((p) => p.appTrial).firstOrNull;
+    if (plan != null && canStartAppTrial) await purchase(plan.id);
   }
 
   Future<void> restore() async {
@@ -126,6 +155,7 @@ class SubscriptionController extends ChangeNotifier {
     Future<SubscriptionSnapshot> Function() action, {
     bool restoring = false,
     bool lifetimePurchase = false,
+    bool appTrialPurchase = false,
   }) async {
     busy = true;
     problem = null;
@@ -137,7 +167,14 @@ class SubscriptionController extends ChangeNotifier {
       final info = await action();
       if (_disposed) return;
       if (version == _events) _accept(info);
-      if (!hasAccess || (lifetimePurchase && !hasLifetime)) {
+      if ((appTrialPurchase || restoring) &&
+          appTrialExpired &&
+          snapshot?.verified == true &&
+          !hasAccess) {
+        problem = BillingProblem.trialExpired;
+      } else if (!hasAccess ||
+          (lifetimePurchase && !hasLifetime) ||
+          (appTrialPurchase && !hasLifetime && snapshot?.appTrial != true)) {
         problem = snapshot?.verified == false
             ? BillingProblem.unavailable
             : restoring
@@ -147,7 +184,13 @@ class SubscriptionController extends ChangeNotifier {
     } catch (e) {
       if (!_disposed) {
         final reason = _problem(e);
-        problem = reason == BillingProblem.cancelled ? null : reason;
+        problem =
+            reason == BillingProblem.cancelled ||
+                (reason == BillingProblem.pending &&
+                    appTrialPurchase &&
+                    isAppTrial)
+            ? null
+            : reason;
       }
     } finally {
       if (!_disposed) {
@@ -218,7 +261,7 @@ class SubscriptionController extends ChangeNotifier {
     snapshot = info;
     if (info.verified &&
         info.active &&
-        info.lifetime &&
+        (info.lifetime || (info.appTrial && previous?.appTrial != true)) &&
         problem == BillingProblem.pending) {
       problem = null;
     }

@@ -238,15 +238,19 @@ flutter build ios --simulator --debug --dart-define=RC_ENABLE_IN_DEBUG=true \
 open ios/Runner.xcworkspace
 ```
 
-本地文件只配置 `app.altriayu.jellume.pro.lifetime` 非消耗型商品，使用美国测试商店、测试价 `$1.99`，不会修改 Apple 后台价格或扣费。RevenueCat 仍使用真实 `appl_...` 公开 Key、实际权益 ID 与 Offering ID；例如后台权益是 `jellume_pro`、Offering 是 `default_2` 时，本机必须填写相同值，不能照抄 `pro` / `default` 示例。购买成功后由 SDK 向 RevenueCat 验证本地交易，可在后台 Sandbox Data 查看。`Jellume-StoreKit` 仅用于本地 Run；正式归档使用原有 **Runner** Scheme 或上方 `flutter build ipa` 命令，原有 Runner 未关联 StoreKit 测试文件。本地购买和撤销不能代替 Apple Sandbox / TestFlight 交易、Apple 服务器退款通知、真机解码或性能验收。
+本地文件除免费体验商品外，还配置 `app.altriayu.jellume.pro.lifetime` 非消耗型商品，使用美国测试商店、测试价 `$1.99`，不会修改 Apple 后台价格或扣费。RevenueCat 仍使用真实 `appl_...` 公开 Key、实际权益 ID 与 Offering ID；例如后台权益是 `jellume_pro`、Offering 是 `default_2` 时，本机必须填写相同值，不能照抄 `pro` / `default` 示例。购买成功后由 SDK 向 RevenueCat 验证本地交易，可在后台 Sandbox Data 查看。`Jellume-StoreKit` 仅用于本地 Run；正式归档使用原有 **Runner** Scheme 或上方 `flutter build ipa` 命令，原有 Runner 未关联 StoreKit 测试文件。本地购买和撤销不能代替 Apple Sandbox / TestFlight 交易、Apple 服务器退款通知、真机解码或性能验收。
 
-“购买”页使用商店本地化标题和一次性价格，只提供永久解锁，不显示计费周期、免费试用或自动续费购买承诺。不再查询新购试用资格或发起 subscription option 购买。所有自动续费、预付、分期订阅均不进入新购列表；历史订阅的有效权益不受销售列表影响。
+iOS “购买”页提供“开始 7 天免费体验”和永久解锁。免费体验需要用户主动点击并由 Apple 确认领取，开始时间取商店原始交易日期；连续 7×24 小时后到期，不自动扣费，不会因为恢复购买、重新打开或重复领取重置。体验期间可手动购买永久版。体验权益及一次性交易必须同时有效且通过验证；退款或撤销后不放行。未取得免费商品和永久商品的有效商店价格时，不开放体验领取。所有自动续费、预付、分期订阅均不进入新购列表；历史订阅的有效权益不受销售列表影响。
 
 有效订阅用户可在设置中的“购买”购买永久版，页面明确提示这不会自动取消原订阅，仍需在商店关闭原订阅的自动续费；不提供新增年付 / 月付购买或应用内订阅换购。已有有效永久购买不再提供重复购买或新订阅按钮；永久权益由当前有效的 `pro`、无到期日及匹配的一次性交易共同识别，不以历史交易单独授权。永久购买可通过同一商店账号恢复；退款后依据 RevenueCat 当前权益撤销，若原订阅仍有效则继续使用订阅权益。
 
-当前客户端仅售卖永久解锁。年付 / 月付 / custom 订阅 Package 及其 Google option 均不可显示或购买；已有年付、月付的 `pro` 权益仍按商店状态验证、恢复和到期，不会因移除销售选项而被撤销。后台请从各 Offering 移除全部订阅 Package，保留历史商品、交易及其 `pro` 关联，以免影响老用户；这不同于在商店下架商品或停止续费。参见 [RevenueCat 移除 Package 说明](https://www.revenuecat.com/docs/offerings/overview#removing-packages)。本仓库变更不会直接修改 RevenueCat 或商店后台。
+当前付费商品仅售卖永久解锁，iOS 另提供独立的免费体验商品。年付 / 月付 / custom 订阅 Package 及其 Google option 均不可显示或购买；已有年付、月付的 `pro` 权益仍按商店状态验证、恢复和到期，不会因移除销售选项而被撤销。后台请从各 Offering 移除全部订阅 Package，保留历史商品、交易及其 `pro` 关联，以免影响老用户；这不同于在商店下架商品或停止续费。参见 [RevenueCat 移除 Package 说明](https://www.revenuecat.com/docs/offerings/overview#removing-packages)。本仓库变更不会直接修改 RevenueCat 或商店后台。
 
 永久版后台配置示例：Apple 在 In-App Purchases 中创建 `app.altriayu.jellume.pro.lifetime`（Non-Consumable）；Google Play 创建一次性商品 `jellume_pro_lifetime`，在 RevenueCat 设为 non-consumable；两者关联同一 `pro` 和 Offering 的 `$rc_lifetime`。这些 ID 是示例，客户端不硬编码实际商品 ID，价格由商店返回。一次性商品退款尤其依赖 Apple Server Notifications / Google RTDN，必须配置并检查 RevenueCat 的通知接收记录，不能只完成 Offering 配置。
+
+iOS 免费体验后台必须另建免费 Non-Consumable，显示名称为 7-day Trial，商品 ID 与 RC_APPLE_TRIAL_PRODUCT_ID 一致；RevenueCat 关联独立权益 RC_TRIAL_ENTITLEMENT_ID，并加入当前 Offering 的 custom Package。免费商品不得关联付费权益，也不得替换 Lifetime Package。未配置这两个编译参数时不显示免费体验入口。Android Play 尚未接入此免费体验方案；Android direct 保持免费。详情见 [iOS 配置指南](IOS_RELEASE.md)。
+
+2026-10-25 排查 TestFlight 无可用商品时，Apple Business 的付费 App 协议显示“新”，且要求先更新法律实体。随后用户完成双重认证、协议签署及资料提交；刷新核对付费 App 协议已显示“有效”、银行账户显示“可用”，两份美国税务表格显示“使用中”，国务院令第 810 号资料显示“有效”，欧盟 DSA 申报显示“正在审核”。账户的付费协议阻塞已解除，真实商店交易仍需独立验证。独立免费体验商品的零元定价、174 个地区（排除法国）、四语元数据和审核截图已在 Apple 保存，RevenueCat 已关联独立体验权益及 Custom Package；1.0.0 (3) 签名归档和 App Store IPA 已导出，核对实际 SDK / 体验参数已编入且未打包本地 StoreKit 测试文件，该版本已完成初次 TestFlight 外部 Beta 提交，后续已由 1.0.0 (4) 缓存修复版替换；正式 App Store 应用与内购审核尚未重新提交。Xcode 本地 StoreKit 会绕过实际商店的协议与商品可用性检查，因此本地交易通过不能证明 Apple Sandbox / TestFlight 可购买；必须完成真实账户的协议、税务及银行要求，并在 TestFlight 复验。
 
 永久买断同样保留以下最多 24 小时的验证缓存上限；无到期日代表购买权益不按月 / 年失效，不代表永久离线授权。缓存过旧时保留已知永久购买提示并要求联网刷新，不引导用户重新付款。
 
@@ -256,13 +260,21 @@ open ios/Runner.xcworkspace
 
 渠道测试见 `test/distribution_test.dart`。原生四语提示页与免费入口回归不需要合成服务器，在专用 iOS 模拟器运行 `flutter drive --driver=test_driver/integration_test.dart --target=integration_test/distribution_native_test.dart -d <专用模拟器ID> --no-dds`；Android 使用 `python3 tool/run_android_test.py <设备ID> --target integration_test/distribution_native_test.dart --mode debug`，保留独立测试包保护。该原生测试在内存中注入渠道策略以检查界面，不代表真实商店购买验证。
 
-RevenueCat 测试见 `test/subscription_test.dart`、`test/revenuecat_gateway_test.dart`。`integration_test/revenuecat_native_test.dart` 需要下方回环合成服务器，检查实际 SDK 插件注册、四语购买页、合成购买 / 恢复 / 撤销及真实播放器停止和进度回传：`flutter drive --driver=test_driver/integration_test.dart --target=integration_test/revenuecat_native_test.dart -d <专用模拟器ID> --no-dds`。该测试不联系 RevenueCat 或发起真实商店交易，不读写私人连接或设置。
+RevenueCat 免费体验测试见 test/app_trial_test.dart；其他测试见 `test/subscription_test.dart`、`test/revenuecat_gateway_test.dart`。`integration_test/revenuecat_native_test.dart` 需要下方回环合成服务器，检查实际 SDK 插件注册、四语购买页、合成购买 / 恢复 / 撤销及真实播放器停止和进度回传：`flutter drive --driver=test_driver/integration_test.dart --target=integration_test/revenuecat_native_test.dart -d <专用模拟器ID> --no-dds`。该测试不联系 RevenueCat 或发起真实商店交易，不读写私人连接或设置。
 
 发布变体还会排除插件携带的其他 ABI 原生库；仅传入 `--target-platform` 不足以约束这些依赖。2026-10-19 的 release 构建已检查 APK 内只有 `lib/arm64-v8a/`，包含 Flutter AOT、引擎及 mpv 库；本次没有连接 Android 设备，未复验安装、启动或真机帧率。
 
 各平台构建和原生集成测试应串行执行，避免共享生成文件互相覆盖。iOS 集成测试之后构建 Android release 时，使用完整发布命令重新生成插件注册文件，不复用 `--no-pub` 留下的测试插件配置。修改原生依赖或混淆规则后需重新验证 release 包，debug 构建不能代替此项检查。
 
 ## 验证
+
+2026-10-25 收到 TestFlight 免费体验按钮不可用、永久版可购买的反馈后，核对 RevenueCat 实际接口仍返回两项 SKU。在全新专用 iOS 26.5 模拟器中、不使用本地 StoreKit 商品文件，直接查到 Apple 返回的零元体验商品和 US$1.99 永久商品；使用生产计费 Controller / Gateway 的原生查询确认两项计划均加载且可开始体验，未发起领取或付款。发现既有“刷新购买状态”只强制刷新 CustomerInfo，套餐查询仍可能立即返回 SDK 的旧 Offering；现将启动和显式刷新传递给套餐层，调用 SDK 的 syncAttributesAndOfferingsIfNeeded 等待同步读取，保留 SDK 自身的频率限制，不写入客户属性或变更计费身份。免费商品未加载时改为独立提示，永久商品有效时保留其购买入口。通过静态分析、169 项单元 / 组件测试和带本机参数的 iOS 模拟器 debug 构建；版本升至 1.0.0 (4)，App Store IPA 编译、导出、签名及编译参数检查通过，未包含诊断程序或本地 StoreKit 商品文件。已上传并完成标准加密 / 不在法国分发的出口合规；内部组构建 4 为“正在测试”，外部组已替换构建 3 并提交构建 4，状态为“正在等待审核”，审核通过后自动通知现有测试员。构建 3 仅撤回 Beta 审核并从外部组移除，上传记录及内部测试保留。上传仍有既有第三方 dSYM 和 ITMS-90068 非阻塞警告。设备端旧缓存是否为原反馈的唯一原因尚未确认，真实 TestFlight 领取仍需更新后验收。
+
+2026-10-25 已上传构建 1.0.0 (3)，Apple 完成处理后按实际标准 AES 加密和不在法国分发填写出口合规；撤回旧构建 2 的 Beta 审核（未删除或使其过期），将构建 3 加入现有外部测试组并提交 Beta 审核，当时状态为“正在等待审核”（后续已撤回并替换为构建 4），保留现有 1 名测试员和审核通过后自动通知。Xcode 上传有第三方媒体框架 dSYM 缺失及 ITMS-90068（2027 年 4 月起最低 iOS 版本要求）的非阻塞警告，Apple 处理邮件未要求重新上传。
+
+2026-10-25 TestFlight 构建 1.0.0 (3) 发布前复核：修复免费体验待确认后收到 SDK 批准事件仍残留等待提示的边界，同时保留体验期间永久购买待确认的提示。静态分析通过；首次全量运行中既有封面缓存计时测试失败，该文件单独 12 项复跑通过，随后完整 167 项重跑全部通过；带本机参数的 iOS 模拟器 debug 构建和 App Store IPA 导出通过。核对公开 SDK Key、付费 / 体验权益、Offering、法律链接已编入，无本地 StoreKit 测试文件，归档签名校验通过；免费商品零元，美国永久价 $1.99、中国 ¥15，两项商品均排除法国。TestFlight 联系人、隐私链接、专用审核账号及测试说明已补齐；专用服务器账号通过 HTTPS 鉴权且非管理员，未读取私人媒体。中英文条款已同步七天方案并发布。真实 Apple Sandbox / TestFlight 交易仍待该构建安装后验证。
+
+2026-10-25 恢复 iOS 独立 7 天免费体验：通过静态分析、165 项单元 / 组件测试及带本机配置的 iOS 模拟器 debug 构建，覆盖显式领取、取消、商店原始交易时间、恢复不重置、精确到期边界、到期计时器、退款 / 验签失败、免费商品误绑付费权益、缺少永久价格不开放领取，以及四语手机 / 平板大字号布局。专用 iOS 26.5 模拟器使用实际 RevenueCat SDK 和 Xcode 本地 StoreKit，验证免费商品与 $1.99 永久版并列、取消领取不解锁、Apple 零元确认后进入主界面，以及购买页显示原始领取后 7 天的截止时间。恢复操作已发起，但原生窗口随后不可用，未复核原生恢复结果；恢复和到期逻辑有自动测试覆盖。本轮未验证真实 Apple Sandbox / TestFlight 免费交易、服务器退款通知、真机和 Android；Apple 付费协议已有效且银行账户可用，仍需后续商店验证，不能将本地测试视为商店交易已通过。
 
 2026-10-25 使用 Computer Use 在专用 iOS 26.5 / iPhone 17 Pro 模拟器验证实际 RevenueCat SDK 与 Xcode StoreKit 本地交易，未注入合成 gateway。核对后台实际权益和 Lifetime Package，将本机 Offering ID 从示例值修正为实际值；验证 `$1.99` 商品展示、两项法律链接、无交易恢复不放行、购买取消、购买后解锁、已购恢复、进程重启保持权益、重复购买入口隐藏，以及 Xcode 本地退款后重新要求购买且恢复不会重新放行。RevenueCat Sandbox Data 中出现对应一次性测试交易。`flutter analyze` 和带本机参数的 iOS 模拟器 debug 构建通过；首次全量测试有一项封面缓存测试失败，该项单独复跑通过，随后完整 156 项重跑全部通过。本轮未验证 Apple Sandbox / TestFlight 的真实商店交易、Apple 服务器退款通知、重装恢复、断网缓存时限、真实媒体服务器或真机解码；本地测试价不是 App Store 正式定价验收。截图仅保存在被忽略的 `.tmp/` 中。
 

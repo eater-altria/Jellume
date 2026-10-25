@@ -15,6 +15,21 @@
   ],
   "products" : [
     {
+      "displayPrice" : "0.00",
+      "familyShareable" : false,
+      "internalID" : "D763E14A",
+      "localizations" : [
+        {
+          "description" : "7 consecutive days of browsing and playback. No automatic charges. Lifetime access is purchased separately.",
+          "displayName" : "7-day Trial",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "app.altriayu.jellume.trial7days",
+      "referenceName" : "Jellume 7-day Trial",
+      "type" : "NonConsumable"
+    },
+    {
       "displayPrice" : "1.99",
       "familyShareable" : false,
       "internalID" : "3CF6A095",

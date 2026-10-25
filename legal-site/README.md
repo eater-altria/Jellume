@@ -4,6 +4,8 @@
 
 2026-10-23 已通过 CLI 发布到 [首页](https://jellume.altriayu.uk/)、[隐私政策](https://jellume.altriayu.uk/privacy)和[使用条款](https://jellume.altriayu.uk/terms)。公开开发者与邮箱已由运营者确认为 Altria Yu / `yualtria3@gmail.com`。已验证公共 DNS 及真实 Cloudflare 端点的 HTTPS 200；本机代理存在建站前旧解析时，普通浏览器连接可能需等待缓存更新。远端 Git 自动构建尚未连接。
 
+2026-10-25 已同步并发布中英文七天免费体验说明：Apple 确认零元领取后开始，连续 7×24 小时，不自动续费或扣费，恢复与重装不重置，到期后需手动买断。生产构建与 Wrangler dry-run 通过；首次发布出现 Cloudflare API 10013，重试成功，浏览器已核对在线条款更新日期和七天体验正文。
+
 ## 内容与构建
 
 - `scripts/build.mjs`：首页、隐私政策、使用条款及 404 页的中英文正文与 HTML 构建。

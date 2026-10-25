@@ -1,6 +1,55 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  '免费体验商品暂未加载。请刷新购买状态，或完全退出 App 后重试。永久版仍可购买。': [
+    'The free trial product has not loaded. Refresh purchase status or fully close and reopen the app. Lifetime access is still available to purchase.',
+    '免費體驗商品暫未載入。請重新整理購買狀態，或完全結束 App 後重試。永久版仍可購買。',
+    '無料体験の商品を読み込めていません。購入状態を更新するか、アプリを完全に終了して再度お試しください。永久アクセスは購入できます。',
+  ],
+  '免费体验到期后，媒体浏览与播放将暂停，购买永久版可继续使用。': [
+    'Media browsing and playback stop when the trial ends. Purchase lifetime access to continue.',
+    '免費體驗到期後，媒體瀏覽與播放將暫停，購買永久版可繼續使用。',
+    '無料体験終了後はメディアの閲覧と再生が停止します。永久アクセスを購入すると引き続き利用できます。',
+  ],
+  '7 天免费体验中': ['7-day trial active', '7 天免費體驗中', '7日間無料体験中'],
+  '先免费体验 7 天': ['Try free for 7 days', '先免費體驗 7 天', 'まず7日間無料で体験'],
+  '开始 7 天免费体验': ['Start 7-day free trial', '開始 7 天免費體驗', '7日間の無料体験を開始'],
+  '免费体验已领取': ['Free trial already claimed', '免費體驗已領取', '無料体験は利用済みです'],
+  '7 天免费体验不会自动扣费，到期后需手动购买永久版。': [
+    'The 7-day trial does not charge automatically. Buy lifetime access separately after it ends.',
+    '7 天免費體驗不會自動扣費，到期後需手動購買永久版。',
+    '7日間の無料体験で自動請求はありません。終了後は永久アクセスを別途購入してください。',
+  ],
+  '免费体验从 Apple 确认领取时开始，连续 7 天可使用媒体浏览与播放功能。恢复购买不会重新计时。': [
+    'The trial starts when Apple confirms your claim. Browse and play media for 7 consecutive days. Restoring does not restart the trial.',
+    '免費體驗從 Apple 確認領取時開始，連續 7 天可使用媒體瀏覽與播放功能。恢復購買不會重新計時。',
+    'Appleが受領を確認した時点から7日間、メディアの閲覧と再生を利用できます。購入を復元しても期間はリセットされません。',
+  ],
+  '永久版一次性价格：{0}': [
+    'Lifetime access, one-time price: {0}',
+    '永久版一次性價格：{0}',
+    '永久アクセスの買い切り価格：{0}',
+  ],
+  '请刷新或恢复购买以验证体验状态；体验到期后需购买永久版。': [
+    'Refresh or restore purchases to verify your trial. Lifetime access is required after the trial ends.',
+    '請重新整理或恢復購買以驗證體驗狀態；體驗到期後需購買永久版。',
+    '更新または購入の復元で体験の状態をご確認ください。終了後は永久アクセスの購入が必要です。',
+  ],
+  '免费体验与购买服务暂不可用，请刷新后重试。': [
+    'Trial and purchase services are unavailable. Refresh and try again.',
+    '免費體驗與購買服務暫不可用，請重新整理後重試。',
+    '無料体験と購入サービスを利用できません。更新して再度お試しください。',
+  ],
+  '永久购买正在等待确认，7 天免费体验仍可使用。': [
+    'Your lifetime purchase is pending. Your 7-day trial remains available.',
+    '永久購買正在等待確認，7 天免費體驗仍可使用。',
+    '永久アクセスの購入は確認待ちです。7日間の無料体験は引き続き利用できます。',
+  ],
+  '7 天免费体验已结束，请购买永久版。': [
+    'Your 7-day trial has ended. Purchase lifetime access to continue.',
+    '7 天免費體驗已結束，請購買永久版。',
+    '7日間の無料体験は終了しました。続けるには永久アクセスをご購入ください。',
+  ],
   '购买': ['Purchases', '購買', '購入'],
   '永久购买正在等待确认，现有订阅仍可使用。': [
     'Your lifetime purchase is pending. Your existing subscription remains available.',

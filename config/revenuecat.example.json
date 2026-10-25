@@ -3,6 +3,8 @@
   "RC_GOOGLE_SDK_KEY": "",
   "RC_ENTITLEMENT_ID": "pro",
   "RC_OFFERING_ID": "",
+  "RC_TRIAL_ENTITLEMENT_ID": "jellume_trial",
+  "RC_APPLE_TRIAL_PRODUCT_ID": "app.altriayu.jellume.trial7days",
   "SUBSCRIPTION_PRIVACY_URL": "https://jellume.altriayu.uk/privacy",
   "SUBSCRIPTION_TERMS_URL": "https://jellume.altriayu.uk/terms"
 }

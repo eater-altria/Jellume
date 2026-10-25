@@ -12,6 +12,7 @@ class FixtureBillingGateway implements BillingGateway {
   SubscriptionSnapshot info;
   int initializeCalls = 0, purchaseCalls = 0, restoreCalls = 0, infoCalls = 0;
   bool disposed = false;
+  final planRefreshes = <bool>[];
   void Function(SubscriptionSnapshot)? listener;
   Future<SubscriptionSnapshot> Function()? onInfo, onPurchase, onRestore;
   Future<List<SubscriptionPlan>> Function()? onPlans;
@@ -40,8 +41,11 @@ class FixtureBillingGateway implements BillingGateway {
   }
 
   @override
-  Future<List<SubscriptionPlan>> plans() async =>
-      onPlans == null ? availablePlans : await onPlans!();
+  Future<List<SubscriptionPlan>> plans({bool force = false}) async {
+    planRefreshes.add(force);
+    return onPlans == null ? availablePlans : await onPlans!();
+  }
+
   @override
   Future<SubscriptionSnapshot> purchase(String planId) async {
     purchaseCalls++;
