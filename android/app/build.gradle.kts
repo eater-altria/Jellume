@@ -90,6 +90,16 @@ androidComponents {
     }
 }
 
+// Flutter's generated libapp.so can change while AGP's project JNI merge is
+// incorrectly considered up-to-date (observed with Flutter 3.44 / AGP 9).
+// Refresh this small merge on release/profile builds so an old Dart program cannot
+// survive behind an updated APK versionCode. Keep Flutter's task dependencies.
+tasks.configureEach {
+    if (name.matches(Regex("merge.*(Release|Profile)JniLibFolders"))) {
+        outputs.upToDateWhen { false }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
