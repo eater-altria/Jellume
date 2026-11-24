@@ -16,11 +16,15 @@ class AppScope extends InheritedNotifier<AppState> {
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
 }
 
+/// Explicit per-surface opt-in; playback keeps the full live glass by default.
+enum GlassEffect { full, soft, surface }
+
 class Glass extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
   final bool dark, prominent;
+  final GlassEffect effect;
 
   const Glass({
     super.key,
@@ -29,6 +33,7 @@ class Glass extends StatefulWidget {
     this.radius = 28,
     this.dark = false,
     this.prominent = false,
+    this.effect = GlassEffect.full,
   });
   static ui.FragmentProgram? program;
   @override
@@ -38,6 +43,7 @@ class Glass extends StatefulWidget {
 class _GlassState extends State<Glass> {
   static final _blur = ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16);
   static final _prominentBlur = ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10);
+  static final _softBlur = ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6);
   ui.FragmentShader? shader;
   ui.FragmentProgram? _program;
   ui.ImageFilter? _refraction;
@@ -51,8 +57,12 @@ class _GlassState extends State<Glass> {
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.highContrastOf(context);
-    ui.ImageFilter filter = widget.prominent ? _prominentBlur : _blur;
+    final full = widget.effect == GlassEffect.full;
+    ui.ImageFilter filter = full
+        ? (widget.prominent ? _prominentBlur : _blur)
+        : _softBlur;
     if (!reduced &&
+        full &&
         widget.prominent &&
         ui.ImageFilter.isShaderFilterSupported &&
         Glass.program != null) {
@@ -85,8 +95,8 @@ class _GlassState extends State<Glass> {
             color: const Color(
               0xff4f668b,
             ).withValues(alpha: widget.dark ? .08 : .09),
-            blurRadius: 28,
-            offset: const Offset(0, 10),
+            blurRadius: full ? 28 : 16,
+            offset: Offset(0, full ? 10 : 6),
           ),
         ],
       ),
@@ -94,7 +104,7 @@ class _GlassState extends State<Glass> {
         borderRadius: BorderRadius.circular(widget.radius),
         child: BackdropFilter(
           filter: filter,
-          enabled: !reduced,
+          enabled: !reduced && widget.effect != GlassEffect.surface,
           child: DecoratedBox(
             decoration: glassDecoration(
               context,

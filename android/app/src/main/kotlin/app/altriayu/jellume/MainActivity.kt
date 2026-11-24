@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private var sequence = 0
     private var aspect = Rational(16, 9)
     private var receiverRegistered = false
+    private val refreshRate = HighRefreshRate(this)
     private val toggleAction get() = "$packageName.PIP_TOGGLE"
     private val toggleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -174,12 +175,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
+        refreshRate.start()
         stopped = false
         notifyState()
         updatePipParams()
     }
 
     override fun onStop() {
+        refreshRate.stop()
         stopped = true
         transitioning = false
         notifyState()

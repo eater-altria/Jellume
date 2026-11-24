@@ -265,6 +265,9 @@ class _MobileShellState extends State<MobileShell> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
                   child: Glass(
+                    effect: tab == 0 || tab == 4
+                        ? GlassEffect.soft
+                        : GlassEffect.full,
                     prominent: true,
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: NavigationRail(
@@ -300,6 +303,9 @@ class _MobileShellState extends State<MobileShell> {
                         right: 16,
                         bottom: MediaQuery.paddingOf(context).bottom + 8,
                         child: Glass(
+                          effect: tab == 0 || tab == 4
+                              ? GlassEffect.soft
+                              : GlassEffect.full,
                           prominent: true,
                           radius: 34,
                           padding: const EdgeInsets.symmetric(

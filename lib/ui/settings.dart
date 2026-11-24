@@ -111,6 +111,7 @@ class SettingsPage extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Glass(
+          effect: GlassEffect.surface,
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
             children: [
@@ -150,6 +151,7 @@ class SettingsPage extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Glass(
+          effect: GlassEffect.surface,
           padding: EdgeInsets.zero,
           child: Column(
             children: [
@@ -347,6 +349,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
           ),
         ),
         Glass(
+          effect: GlassEffect.surface,
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(children: children),
         ),

@@ -388,6 +388,8 @@ class _BrowsePageState extends State<BrowsePage>
                     child: Semantics(
                       button: true,
                       child: Glass(
+                        // Ambient has already blurred the library backdrop.
+                        effect: GlassEffect.surface,
                         padding: const EdgeInsets.all(16),
                         child: Align(
                           alignment: Alignment.centerLeft,

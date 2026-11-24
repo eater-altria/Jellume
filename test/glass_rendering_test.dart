@@ -15,6 +15,7 @@ void main() {
       bool dark = false,
       bool highContrast = false,
       bool prominent = false,
+      GlassEffect effect = GlassEffect.full,
       double radius = 28,
       double pixelRatio = 1,
       Key? glassKey,
@@ -41,6 +42,7 @@ void main() {
                           key: glassKey,
                           dark: dark,
                           prominent: prominent,
+                          effect: effect,
                           radius: radius,
                           child: const SizedBox(width: 140, height: 80),
                         ),
@@ -123,6 +125,34 @@ void main() {
       );
       expect(listEquals(await pixels(), updated), isTrue);
     }
+    // Switching the shell tabs must restore the original live filter. Soft
+    // glass bypasses refraction even when a native shader is available.
+    await scene(prominent: true);
+    final fullFilter = backdrop().filter;
+    final fullPixels = await pixels();
+    await scene(prominent: true, effect: GlassEffect.soft);
+    final softFilter = backdrop().filter;
+    expect(softFilter, isNot(same(fullFilter)));
+    final softPixels = await pixels();
+    await scene(effect: GlassEffect.soft);
+    expect(backdrop().filter, same(softFilter));
+    await scene(
+      prominent: true,
+      effect: GlassEffect.soft,
+      background: Colors.red,
+    );
+    expect(listEquals(await pixels(), softPixels), isFalse);
+    await scene(effect: GlassEffect.surface);
+    expect(backdrop().enabled, isFalse);
+    final surfacePixels = await pixels();
+    await scene(effect: GlassEffect.surface, background: Colors.red);
+    expect(listEquals(await pixels(), surfacePixels), isFalse);
+    await scene(effect: GlassEffect.soft, highContrast: true);
+    expect(backdrop().enabled, isFalse);
+    await scene(prominent: true);
+    expect(backdrop().filter, same(fullFilter));
+    expect(backdrop().enabled, isTrue);
+    expect(listEquals(await pixels(), fullPixels), isTrue);
     expect(tester.takeException(), isNull);
   });
 }

@@ -411,6 +411,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                             ),
                             const SizedBox(height: 18),
                             Glass(
+                              effect: GlassEffect.soft,
                               dark: true,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 19,
@@ -448,6 +449,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
               right: 12,
               top: 12,
               child: Glass(
+                effect: GlassEffect.soft,
                 dark: true,
                 padding: EdgeInsets.zero,
                 radius: 24,
