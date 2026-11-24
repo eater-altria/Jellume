@@ -8,16 +8,23 @@ import 'components.dart';
 import 'theme.dart';
 import 'detail.dart';
 import 'page_visibility.dart';
+import 'library_poster_export_page.dart';
 
-void openMedia(BuildContext context, Server server, MediaItem item) {
+void openMedia(
+  BuildContext context,
+  Server server,
+  MediaItem item, {
+  bool libraryRoot = false,
+}) {
   Navigator.push(
     context,
     MaterialPageRoute(
-      builder: (_) => item.isContainer
+      builder: (_) => libraryRoot || item.isContainer
           ? BrowsePage(
               server: server,
               title: item.localizedName(context.strings),
               container: item,
+              libraryRoot: libraryRoot,
             )
           : DetailPage(server: server, initial: item),
     ),
@@ -48,6 +55,9 @@ class BrowsePage extends StatefulWidget {
   final Server server;
   final String title;
   final MediaItem? container;
+
+  /// A /Views result is a library regardless of its server-provided Type.
+  final bool libraryRoot;
   final Json params;
   final PageFetcher? fetch;
   final int pageSize;
@@ -57,6 +67,7 @@ class BrowsePage extends StatefulWidget {
     required this.server,
     required this.title,
     this.container,
+    this.libraryRoot = false,
     this.params = const {},
     this.fetch,
     this.pageSize = 36,
@@ -455,6 +466,23 @@ class _BrowsePageState extends State<BrowsePage>
                         ActionChip(
                           label: Text(context.tr('筛选')),
                           onPressed: selectFilters,
+                        ),
+                      if (widget.container != null &&
+                          (widget.libraryRoot ||
+                              widget.container?.type == 'CollectionFolder') &&
+                          widget.container?.collectionType != 'music')
+                        ActionChip(
+                          avatar: const Icon(Icons.ios_share, size: 18),
+                          label: Text(context.tr('导出海报长图')),
+                          onPressed: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => LibraryPosterExportPage(
+                                server: widget.server,
+                                library: widget.container!,
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),

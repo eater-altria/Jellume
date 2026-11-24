@@ -1,6 +1,147 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  "客户端将海报压缩到不超过 720 像素宽，JPEG 质量 90。": [
+    "Posters are compressed on your device to at most 720 pixels wide at JPEG quality 90.",
+    "用戶端會將海報壓縮至不超過 720 像素寬，JPEG 品質 90。",
+    "端末上でポスターを幅720ピクセル以下、JPEG品質90に圧縮します。",
+  ],
+  "JPEG（推荐）": ["JPEG (recommended)", "JPEG（建議）", "JPEG（推奨）"],
+  "PNG（较大）": ["PNG (larger files)", "PNG（較大）", "PNG（大きいファイル）"],
+  "所选长图超过 JPEG 高度范围，将使用 PNG 保留完整尺寸。": [
+    "This image exceeds the JPEG height limit. PNG will preserve its full dimensions.",
+    "所選長圖超過 JPEG 高度範圍，將使用 PNG 保留完整尺寸。",
+    "JPEGの高さの上限を超えるため、サイズを維持してPNGで保存します。",
+  ],
+  "图片总大小：{0}": ["Total image size: {0}", "圖片總大小：{0}", "画像の合計サイズ：{0}"],
+  "导出整库影视，不受当前筛选影响；剧集每部一张。2160 像素宽，每行 3 张高清海报，可上下滑动查看。": [
+    "Export the whole video library, ignoring current filters, with one poster per series. Images are 2160 pixels wide with 3 high-resolution posters per row. Scroll vertically to view.",
+    "匯出整庫影視，不受目前篩選影響；影集每部一張。2160 像素寬，每行 3 張高解析度海報，可上下滑動查看。",
+    "現在の絞り込みに関係なく全映像作品を書き出します。シリーズは1作品1枚。幅2160ピクセル、1行3枚の高解像度ポスターを上下にスクロールして閲覧できます。",
+  ],
+  "影视库总部数：{0} 部": [
+    "Library total: {0} titles",
+    "影視庫總部數：{0} 部",
+    "ライブラリ合計：{0} 作品",
+  ],
+  "正在统计影视库总部数…": ["Counting library titles…", "正在統計影視庫總部數…", "ライブラリの作品数を集計中…"],
+  "重新统计": ["Recount", "重新統計", "再集計"],
+  "每张长图包含": ["Titles per image", "每張長圖包含", "画像1枚あたりの作品数"],
+  "部": ["titles", "部", "作品"],
+  "请输入大于 0 的整数": [
+    "Enter a positive whole number",
+    "請輸入大於 0 的整數",
+    "1以上の整数を入力してください",
+  ],
+  "{0} 部": ["{0} titles", "{0} 部", "{0} 作品"],
+  "整库一张": ["Entire library in one", "整庫一張", "全作品を1枚に"],
+  "预计生成 {0} 张长图 · 最大 {1} × {2} 像素": [
+    "Estimated: {0} images · up to {1} × {2} pixels",
+    "預計產生 {0} 張長圖 · 最大 {1} × {2} 像素",
+    "生成予定：{0} 枚 · 最大 {1} × {2} ピクセル",
+  ],
+  "长图高度随部数增加，单张海报不缩小。部分看图或分享应用可能缩小显示，建议发送原图或文件。": [
+    "Image height grows with title count without shrinking posters. Some viewers or sharing apps may downscale images; send original images or files.",
+    "長圖高度隨部數增加，單張海報不縮小。部分看圖或分享應用可能縮小顯示，建議傳送原圖或檔案。",
+    "作品数に応じて画像が長くなり、各ポスターのサイズは維持されます。一部の閲覧・共有アプリでは縮小されるため、元画像またはファイルとして送信してください。",
+  ],
+  "重新读取": ["Reload library", "重新讀取", "再読み込み"],
+  "导出海报长图": ["Export poster sheets", "匯出海報長圖", "ポスター一覧を書き出す"],
+  "影视珍藏": ["SCREEN COLLECTION", "影視珍藏", "映像コレクション"],
+  "共 {0} 部 · 第 {1}–{2} 部": [
+    "{0} titles · {1}–{2}",
+    "共 {0} 部 · 第 {1}–{2} 部",
+    "全 {0} 作品 · {1}–{2}",
+  ],
+  "暂无海报": ["No poster", "暫無海報", "ポスターなし"],
+  "海报下载失败": ["Could not download poster", "海報下載失敗", "ポスターをダウンロードできません"],
+  "长图生成失败": ["Could not generate image", "長圖產生失敗", "画像を生成できません"],
+  "影视库在导出时发生变化，请重试": [
+    "The library changed during export. Please retry",
+    "影視庫在匯出時發生變化，請重試",
+    "書き出し中にライブラリが変更されました。再試行してください",
+  ],
+  "影视库分页没有继续前进，请重试": [
+    "The server repeated a page. Please retry",
+    "影視庫分頁沒有繼續前進，請重試",
+    "サーバーが同じページを返しました。再試行してください",
+  ],
+  "账号已改变，请返回影视库重新导出": [
+    "Account changed. Return to the library to export again",
+    "帳號已改變，請返回影視庫重新匯出",
+    "アカウントが変更されました。ライブラリに戻って書き出してください",
+  ],
+  "影视库中没有可导出的影视资源": [
+    "There are no video titles to export in this library",
+    "影視庫中沒有可匯出的影視資源",
+    "このライブラリには書き出せる映像作品がありません",
+  ],
+  "导出已取消，可重新开始": [
+    "Export cancelled. You can start again",
+    "匯出已取消，可重新開始",
+    "書き出しを中止しました。再開できます",
+  ],
+  "无法写入长图，请检查剩余存储空间后重试": [
+    "Could not write image. Check free storage and retry",
+    "無法寫入長圖，請檢查剩餘儲存空間後重試",
+    "画像を書き込めません。空き容量を確認して再試行してください",
+  ],
+  "无法打开分享，请尝试保存图片": [
+    "Could not open sharing. Try saving the image",
+    "無法開啟分享，請嘗試儲存圖片",
+    "共有を開けません。画像の保存をお試しください",
+  ],
+  "图片已保存": ["Image saved", "圖片已儲存", "画像を保存しました"],
+  "保存失败，请检查剩余存储空间后重试": [
+    "Could not save. Check free storage and retry",
+    "儲存失敗，請檢查剩餘儲存空間後重試",
+    "保存できません。空き容量を確認して再試行してください",
+  ],
+  "导出整库影视，不受当前筛选影响；剧集每部一张。2160 像素宽，每行 3 张高清海报，每 18 部生成一张长图，可上下滑动查看。": [
+    "Export all video titles, ignoring current filters; one poster per series. Images are 2160 pixels wide, with 3 high-resolution posters per row and up to 18 titles per sheet. Scroll vertically to view.",
+    "匯出整庫影視，不受目前篩選影響；影集每部一張。2160 像素寬，每行 3 張高解析度海報，每 18 部產生一張長圖，可上下滑動查看。",
+    "現在の絞り込みに関係なく全映像作品を書き出します。シリーズは1作品1枚。幅2160ピクセル、1行3枚の高解像度ポスターを、18作品ごとに縦長画像にまとめます。上下にスクロールして閲覧できます。",
+  ],
+  "清晰度取决于服务器原图。图片较大，分享时建议选择原图。": [
+    "Quality depends on the original artwork. Images are large; choose original quality when sharing.",
+    "清晰度取決於伺服器原圖。圖片較大，分享時建議選擇原圖。",
+    "画質はサーバーの元画像によって異なります。共有時は元の画質を選択してください。",
+  ],
+  "正在读取影视库 · 已找到 {0} 部": [
+    "Reading library · {0} titles found",
+    "正在讀取影視庫 · 已找到 {0} 部",
+    "ライブラリを読み込み中 · {0} 作品",
+  ],
+  "正在生成长图 · {0}/{1} 部": [
+    "Creating images · {0}/{1} titles",
+    "正在產生長圖 · {0}/{1} 部",
+    "画像を生成中 · {0}/{1} 作品",
+  ],
+  "已生成 {0} 张长图 · 共 {1} 部": [
+    "Created {0} images · {1} titles",
+    "已產生 {0} 張長圖 · 共 {1} 部",
+    "{0} 枚の画像を生成 · 全 {1} 作品",
+  ],
+  "{0} 部海报缺失或下载失败，已保留片名占位；可重新生成以重试。": [
+    "{0} posters were missing or failed to download. Title placeholders are included; regenerate to retry.",
+    "{0} 部海報缺失或下載失敗，已保留片名佔位；可重新產生以重試。",
+    "{0} 作品のポスターが見つからないか、取得に失敗しました。作品名は保持しています。再生成で再試行できます。",
+  ],
+  "开始导出": ["Start export", "開始匯出", "書き出しを開始"],
+  "重新生成": ["Regenerate", "重新產生", "再生成"],
+  "分享全部": ["Share all", "分享全部", "すべて共有"],
+  "第 {0} 张 · {1}–{2}": [
+    "Image {0} · {1}–{2}",
+    "第 {0} 張 · {1}–{2}",
+    "画像 {0} · {1}–{2}",
+  ],
+  "分享": ["Share", "分享", "共有"],
+  "保存图片": ["Save image", "儲存圖片", "画像を保存"],
+  "预览加载失败，请尝试保存图片": [
+    "Preview unavailable. Try saving the image",
+    "預覽載入失敗，請嘗試儲存圖片",
+    "プレビューを読み込めません。画像を保存してください",
+  ],
   '免费体验商品暂未加载。请刷新购买状态，或完全退出 App 后重试。永久版仍可购买。': [
     'The free trial product has not loaded. Refresh purchase status or fully close and reopen the app. Lifetime access is still available to purchase.',
     '免費體驗商品暫未載入。請重新整理購買狀態，或完全結束 App 後重試。永久版仍可購買。',

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'client_identity.dart';
 import '../l10n/strings.dart';
@@ -455,6 +456,62 @@ class MediaApi {
       );
     }
     return null;
+  }
+
+  /// Export bytes bypass the thumbnail cache. Only artwork's own URL is used;
+  /// no API headers are attached and credentials cannot cross an origin.
+  Future<Uint8List?> posterBytes(MediaItem item, RequestScope scope) async {
+    final address = artwork(item, 'Primary', 720);
+    if (address == null) return null;
+    scope.check();
+    final client = http.Client();
+    scope._clients.add(client);
+    try {
+      var target = Uri.parse(address);
+      for (var hop = 0; hop < 4; hop++) {
+        scope.check();
+        if (!['http', 'https'].contains(target.scheme) ||
+            target.userInfo.isNotEmpty) {
+          throw const FormatException('海报下载失败');
+        }
+        final response = await client
+            .send(http.Request('GET', target)..followRedirects = false)
+            .timeout(const Duration(seconds: 20));
+        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
+          final location = response.headers['location'];
+          final next = location == null ? null : target.resolve(location);
+          if (next == null || next.origin != target.origin || hop == 3) {
+            throw const FormatException('海报下载失败');
+          }
+          await response.stream.drain<void>().timeout(
+            const Duration(seconds: 20),
+          );
+          target = next;
+          continue;
+        }
+        if (response.statusCode != 200) throw ApiException(response.statusCode);
+        const limit = 20 * 1024 * 1024;
+        if ((response.contentLength ?? 0) > limit) {
+          throw const FormatException('海报下载失败');
+        }
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 20),
+        )) {
+          scope.check();
+          if (bytes.length + chunk.length > limit) {
+            throw const FormatException('海报下载失败');
+          }
+          bytes.add(chunk);
+        }
+        scope.check();
+        return bytes.takeBytes();
+      }
+      throw const FormatException('海报下载失败');
+    } finally {
+      scope._clients.remove(client);
+      client.close();
+    }
   }
 
   /// Only same-server URLs may receive this server's token. External URLs retain

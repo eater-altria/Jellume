@@ -184,7 +184,12 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                             library: lib,
                             items: rows[lib.id]?.items ?? const [],
                             cover: image,
-                            onTap: () => openMedia(context, server, lib),
+                            onTap: () => openMedia(
+                              context,
+                              server,
+                              lib,
+                              libraryRoot: true,
+                            ),
                           );
                         },
                       ),
