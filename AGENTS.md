@@ -59,6 +59,8 @@ flutter build ios --simulator --debug
 
 Flutter 各平台构建和原生测试串行运行，避免共享插件注册文件互相覆盖。iOS 测试后构建 Android release 使用完整 `flutter build apk --release`，不要复用 `--no-pub` 留下的测试插件注册文件。保留 `android/app/proguard-rules.pro` 的 Pigeon/JNI 类型规则，调整时复验 release 启动。
 
+安装或交付 Android release 包前，运行 `python3 tool/verify_android_release.py`（Play 渠道加上 `--flavor play`），比对 APK 里的 Dart AOT 与当前编译结果的 ELF Build ID。版本号、签名和冷启动都正常，也不能证明新的 Dart 代码已经打进安装包；校验不通过不得交付。
+
 ## Git 与交付
 
 提交源码、测试、平台工程、必要资源、Gradle Wrapper、依赖锁文件及根目录说明。保留 `.metadata` 和 `.gitattributes`，保持 `android/gradlew` 可执行。
