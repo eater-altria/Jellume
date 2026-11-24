@@ -312,83 +312,141 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   );
   void subtitles() {
     final s = session!;
-    final streams = objects(
-      s.source?['MediaStreams'],
-    ).where((r) => r['Type'] == 'Subtitle' && r['IsExternal'] == true);
+    final streams = s.externalSubtitles;
+    subtitleError = null;
     menu(context.tr('字幕'), [
-      ...s.player.state.tracks.subtitle.map(
-        (track) => ListTile(
-          title: Text(
-            track.id == 'auto'
-                ? context.tr('自动选择')
-                : track.id == 'no'
-                ? context.tr('关闭字幕')
-                : track.title ??
-                      track.language ??
-                      context.tr('字幕 {0}', [track.id]),
-          ),
-          subtitle: track.language == null ? null : Text(track.language!),
-          trailing: s.player.state.track.subtitle.id == track.id
-              ? const Icon(CupertinoIcons.checkmark)
-              : null,
-          onTap: () {
-            s.player.setSubtitleTrack(track);
-            if (s.app.flag('rememberSubtitle')) {
-              s.app.preferences.setString(
-                'subtitle/${widget.server.id}/${s.source?['Id']}',
-                track.id,
-              );
-            }
-            Navigator.pop(context);
-          },
+      StatefulBuilder(
+        builder: (sheetContext, updateSheet) => Column(
+          children: [
+            if (subtitleLoading) const LinearProgressIndicator(),
+            if (subtitleError != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    readableError(subtitleError!, context.strings),
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                ),
+              ),
+            ...s.player.state.tracks.subtitle
+                .where(
+                  (track) => !s.serverSubtitleIndices.containsKey(track.id),
+                )
+                .map(
+                  (track) => ListTile(
+                    title: Text(
+                      track.id == 'auto'
+                          ? context.tr('自动选择')
+                          : track.id == 'no'
+                          ? context.tr('关闭字幕')
+                          : track.title ??
+                                track.language ??
+                                context.tr('字幕 {0}', [track.id]),
+                    ),
+                    subtitle: track.language == null
+                        ? null
+                        : Text(track.language!),
+                    trailing: s.player.state.track.subtitle.id == track.id
+                        ? const Icon(CupertinoIcons.checkmark)
+                        : null,
+                    onTap: subtitleLoading
+                        ? null
+                        : () => chooseSubtitle(
+                            sheetContext,
+                            updateSheet,
+                            s,
+                            () => s.selectSubtitle(track),
+                          ),
+                  ),
+                ),
+            for (final stream in streams)
+              ListTile(
+                title: Text(
+                  stream.title.isEmpty ? context.tr('外挂字幕') : stream.title,
+                ),
+                subtitle: Text(context.tr('服务器外挂字幕')),
+                trailing:
+                    s.selectedServerSubtitle != null &&
+                        s.selectedServerSubtitle == stream.index
+                    ? const Icon(CupertinoIcons.checkmark)
+                    : null,
+                onTap: subtitleLoading
+                    ? null
+                    : () => chooseSubtitle(
+                        sheetContext,
+                        updateSheet,
+                        s,
+                        () => s.selectServerSubtitle(stream),
+                      ),
+              ),
+            ListTile(
+              title: Text(context.tr('导入字幕文件')),
+              leading: const Icon(CupertinoIcons.folder),
+              onTap: subtitleLoading
+                  ? null
+                  : () async {
+                      final file = await FilePicker.platform.pickFiles(
+                        type: FileType.custom,
+                        allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
+                        withData: true,
+                      );
+                      if (file == null || !mounted || s.closed) return;
+                      final data = file.files.single.bytes;
+                      if (data == null) return;
+                      await s.selectSubtitle(
+                        SubtitleTrack.data(
+                          utf8.decode(data),
+                          title: file.files.single.name,
+                        ),
+                      );
+                      if (mounted) Navigator.pop(context);
+                    },
+            ),
+          ],
         ),
       ),
-      for (final stream in streams)
-        if (s.app.text('externalSubtitleRule') != 'none' &&
-            string(stream['DeliveryUrl']).isNotEmpty)
-          ListTile(
-            title: Text(
-              string(
-                stream['DisplayTitle'],
-                string(stream['Language'], context.tr('外挂字幕')),
-              ),
-            ),
-            subtitle: Text(context.tr('服务器外挂字幕')),
-            onTap: () {
-              final uri = s.app
-                  .api(widget.server)
-                  .resolveMedia(string(stream['DeliveryUrl']));
-              s.player.setSubtitleTrack(
-                SubtitleTrack.uri(
-                  uri.toString(),
-                  title: string(stream['DisplayTitle']),
-                ),
-              );
-              Navigator.pop(context);
-            },
-          ),
-      ListTile(
-        title: Text(context.tr('导入字幕文件')),
-        leading: const Icon(CupertinoIcons.folder),
-        onTap: () async {
-          final file = await FilePicker.platform.pickFiles(
-            type: FileType.custom,
-            allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
-            withData: true,
-          );
-          if (file == null || !mounted || s.closed) return;
-          final data = file.files.single.bytes;
-          if (data == null) return;
-          await s.player.setSubtitleTrack(
-            SubtitleTrack.data(
-              utf8.decode(data),
-              title: file.files.single.name,
-            ),
-          );
-          if (mounted) Navigator.pop(context);
-        },
-      ),
     ]);
+  }
+
+  bool subtitleLoading = false;
+  Object? subtitleError;
+  Future<void> chooseSubtitle(
+    BuildContext sheetContext,
+    StateSetter updateSheet,
+    PlaybackSession s,
+    Future<void> Function() select,
+  ) async {
+    if (subtitleLoading || s.closed || exiting || switching) return;
+    updateSheet(() {
+      subtitleLoading = true;
+      subtitleError = null;
+    });
+    // Keep the exact sheet route: a late response must never pop the player or
+    // a newer menu if the user already dismissed the subtitle list.
+    final navigator = Navigator.of(sheetContext);
+    final route = ModalRoute.of(sheetContext);
+    try {
+      await select();
+      if (mounted &&
+          identical(session, s) &&
+          !s.closed &&
+          route?.isCurrent == true) {
+        navigator.pop();
+      }
+    } catch (error) {
+      if (mounted && identical(session, s) && !s.closed && !exiting) {
+        if (sheetContext.mounted && route?.isCurrent == true) {
+          updateSheet(() => subtitleError = error);
+        } else {
+          toast(context, readableError(error, context.strings));
+        }
+      }
+    } finally {
+      subtitleLoading = false;
+      if (sheetContext.mounted) updateSheet(() {});
+    }
   }
 
   void chapters() => menu(context.tr('章节'), [
@@ -904,6 +962,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     key: ObjectKey(s),
                     controller: s.video,
                     controls: NoVideoControls,
+                    subtitleViewConfiguration: SubtitleViewConfiguration(
+                      // Keep viewport scaling and the default subtitle styling.
+                      style: const SubtitleViewConfiguration().style.copyWith(
+                        fontSize: 32 * 1.5,
+                      ),
+                    ),
                     // This page owns lifecycle policy, including visible PiP.
                     pauseUponEnteringBackgroundMode: false,
                     fit: !compact && fill ? BoxFit.cover : BoxFit.contain,

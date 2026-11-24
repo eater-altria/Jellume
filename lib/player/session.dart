@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/state.dart';
+import '../core/subtitles.dart';
 
 class _DecoderFailure extends FormatException {
   const _DecoderFailure() : super('视频解码或媒体连接失败，请重试或更换媒体版本');
@@ -33,6 +35,11 @@ class PlaybackSession extends ChangeNotifier {
   bool hasValidPosition = false;
   Future<void> _reportQueue = Future.value();
   Future<void>? _stopJob;
+  RequestScope? _subtitleScope;
+  int _subtitleGeneration = 0;
+  int? selectedServerSubtitle;
+  final _subtitleDirectories = <Directory>[];
+  final serverSubtitleIndices = <String, int>{};
   PlaybackSession({
     required this.app,
     required this.server,
@@ -121,6 +128,10 @@ class PlaybackSession extends ChangeNotifier {
     Duration? position,
   }) async {
     final generation = ++_generation;
+    _subtitleScope?.cancel();
+    _subtitleGeneration++;
+    selectedServerSubtitle = null;
+    serverSubtitleIndices.clear();
     loading = true;
     error = null;
     ready = false;
@@ -283,6 +294,16 @@ class PlaybackSession extends ChangeNotifier {
       await player.setAudioTrack(chosenAudio ?? languageAudio!);
     }
     if (app.flag('rememberSubtitle') && savedSub != null) {
+      final external = externalSubtitles
+          .where((s) => s.preference == savedSub)
+          .firstOrNull;
+      if (external != null) {
+        // A subtitle failure must not turn otherwise working video into an error.
+        try {
+          await selectServerSubtitle(external);
+        } catch (_) {}
+        return;
+      }
       final sub = subs.where((t) => t.id == savedSub).firstOrNull;
       if (sub != null) await player.setSubtitleTrack(sub);
     } else if (app.text('preferredSubtitleLanguage') == '关闭') {
@@ -307,6 +328,106 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
+  List<ServerSubtitle> get externalSubtitles => app
+      .api(server)
+      .externalSubtitles(
+        item.id,
+        source ?? {},
+        rule: app.text('externalSubtitleRule'),
+      );
+
+  Future<void> selectSubtitle(SubtitleTrack track) async {
+    if (closed || !ready) return;
+    _subtitleScope?.cancel();
+    final generation = ++_subtitleGeneration;
+    await player.setSubtitleTrack(track);
+    if (closed || generation != _subtitleGeneration) return;
+    selectedServerSubtitle = serverSubtitleIndices[track.id];
+    if (app.flag('rememberSubtitle') && !track.data && !track.uri) {
+      await app.preferences.setString(
+        'subtitle/${server.id}/${source?['Id']}',
+        selectedServerSubtitle == null
+            ? track.id
+            : 'server:$selectedServerSubtitle',
+      );
+    }
+    notifyListeners();
+  }
+
+  Future<void> selectServerSubtitle(ServerSubtitle subtitle) async {
+    if (closed || !ready) return;
+    final cached = subtitle.index == null
+        ? null
+        : player.state.tracks.subtitle
+              .where((t) => serverSubtitleIndices[t.id] == subtitle.index)
+              .firstOrNull;
+    if (cached != null) return selectSubtitle(cached);
+    _subtitleScope?.cancel();
+    final work = _subtitleScope = RequestScope();
+    final generation = ++_subtitleGeneration;
+    final mediaGeneration = _generation;
+    bool current() =>
+        !closed &&
+        generation == _subtitleGeneration &&
+        mediaGeneration == _generation &&
+        !work.cancelled;
+    try {
+      final bytes = await app.api(server).subtitleBytes(subtitle.uri, work);
+      if (!current()) return;
+      if (bytes.isEmpty) throw const FormatException('字幕文件为空');
+      // Preserve the server's bytes so mpv can detect BOMs/encodings and ASS
+      // styling, just as for a network subtitle. Never store the delivery URL.
+      final directory = await Directory.systemTemp.createTemp(
+        'jellume-subtitle-',
+      );
+      if (!current()) {
+        await directory.delete(recursive: true);
+        return;
+      }
+      _subtitleDirectories.add(directory);
+      final file = File('${directory.path}/subtitle');
+      await file.writeAsBytes(bytes, flush: true);
+      if (!current()) return;
+      final previous = player.state.tracks.subtitle.map((t) => t.id).toSet();
+      final title = subtitle.title.isEmpty
+          ? 'Subtitle ${subtitle.index ?? ''}'
+          : subtitle.title;
+      await player.setSubtitleTrack(
+        SubtitleTrack.uri(
+          file.uri.toString(),
+          title: title,
+          language: subtitle.language,
+        ),
+      );
+      // media_kit logs a failed mpv sub-add without throwing. Confirm that mpv
+      // really added a track before persisting or dismissing the picker.
+      for (var attempt = 0; attempt < 30 && current(); attempt++) {
+        final added = player.state.tracks.subtitle
+            .where((t) => !previous.contains(t.id) && t.title == title)
+            .firstOrNull;
+        if (added != null) {
+          selectedServerSubtitle = subtitle.index;
+          if (subtitle.index != null) {
+            serverSubtitleIndices[added.id] = subtitle.index!;
+          }
+          if (app.flag('rememberSubtitle') && subtitle.preference != null) {
+            await app.preferences.setString(
+              'subtitle/${server.id}/${source?['Id']}',
+              subtitle.preference!,
+            );
+          }
+          if (current()) notifyListeners();
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (current()) throw const FormatException('字幕加载失败，请重试');
+    } catch (_) {
+      if (!current()) return;
+      rethrow;
+    }
+  }
+
   Json reportBody() => {
     'ItemId': item.id,
     'MediaSourceId': source?['Id'],
@@ -316,7 +437,8 @@ class PlaybackSession extends ChangeNotifier {
     'CanSeek': true,
     'PlayMethod': transcode ? 'Transcode' : 'DirectPlay',
     'AudioStreamIndex': int.tryParse(player.state.track.audio.id),
-    'SubtitleStreamIndex': int.tryParse(player.state.track.subtitle.id),
+    'SubtitleStreamIndex':
+        selectedServerSubtitle ?? int.tryParse(player.state.track.subtitle.id),
   };
   void queueReport(String path) {
     if (!ready || closed) return;
@@ -350,6 +472,8 @@ class PlaybackSession extends ChangeNotifier {
     final wasReady = ready;
     final body = reportBody();
     closed = true;
+    _subtitleScope?.cancel();
+    _subtitleGeneration++;
     _generation++;
     scope.cancel();
     reportTimer?.cancel();
@@ -367,6 +491,12 @@ class PlaybackSession extends ChangeNotifier {
       await s.cancel();
     }
     await player.dispose();
+    for (final directory in _subtitleDirectories) {
+      try {
+        await directory.delete(recursive: true);
+      } catch (_) {}
+    }
+    _subtitleDirectories.clear();
     if ((wasReady && hasValidPosition) || transcode) {
       _reportQueue = _reportQueue.then((_) async {
         if (wasReady && hasValidPosition) {

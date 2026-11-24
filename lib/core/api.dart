@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'client_identity.dart';
 import '../l10n/strings.dart';
 import 'models.dart';
+import 'subtitles.dart';
 
 class Cancelled implements Exception {
   const Cancelled();
@@ -508,6 +509,118 @@ class MediaApi {
         return bytes.takeBytes();
       }
       throw const FormatException('海报下载失败');
+    } finally {
+      scope._clients.remove(client);
+      client.close();
+    }
+  }
+
+  List<ServerSubtitle> externalSubtitles(
+    String itemId,
+    Json source, {
+    String rule = 'sameFolderSameName',
+  }) {
+    const formats = {
+      'subrip': 'srt',
+      'srt': 'srt',
+      'webvtt': 'vtt',
+      'vtt': 'vtt',
+      'ass': 'ass',
+      'ssa': 'ssa',
+      'mov_text': 'srt',
+    };
+    final result = <ServerSubtitle>[];
+    for (final stream in objects(source['MediaStreams'])) {
+      final delivery = string(stream['DeliveryUrl']);
+      if (stream['Type'] != 'Subtitle' ||
+          (stream['IsExternal'] != true && delivery.isEmpty) ||
+          (stream['IsExternal'] == true &&
+              !matchesExternalSubtitleRule(
+                string(source['Path']),
+                string(stream['Path']),
+                rule,
+              ))) {
+        continue;
+      }
+      final rawIndex = stream['Index'];
+      final index = rawIndex is int && rawIndex >= 0 ? rawIndex : null;
+      final format = formats[string(stream['Codec']).toLowerCase()];
+      final sourceId = string(source['Id']);
+      if (delivery.isEmpty &&
+          (index == null || format == null || sourceId.isEmpty)) {
+        continue;
+      }
+      final address = delivery.isNotEmpty
+          ? delivery
+          : '/Videos/${Uri.encodeComponent(itemId)}/${Uri.encodeComponent(sourceId)}/Subtitles/$index/0/Stream.$format';
+      result.add(
+        ServerSubtitle(
+          index: index,
+          title: string(
+            stream['DisplayTitle'],
+            string(stream['Title'], string(stream['Language'])),
+          ),
+          language: string(stream['Language']),
+          uri: resolveMedia(address, authenticate: false),
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// Fetch subtitles through our cancellable HTTP client, rather than mpv's
+  /// media connection (which may carry unrelated RequiredHttpHeaders).
+  Future<Uint8List> subtitleBytes(Uri address, RequestScope scope) async {
+    scope.check();
+    final client = http.Client();
+    scope._clients.add(client);
+    try {
+      var target = address;
+      for (var hop = 0; hop < 4; hop++) {
+        scope.check();
+        if (!['http', 'https'].contains(target.scheme) ||
+            target.userInfo.isNotEmpty) {
+          throw const FormatException('字幕加载失败，请重试');
+        }
+        final request = http.Request('GET', target)..followRedirects = false;
+        if (target.origin == base.origin) request.headers.addAll(headers);
+        final response = await client
+            .send(request)
+            .timeout(const Duration(seconds: 30));
+        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
+          final location = response.headers['location'];
+          final next = location == null ? null : target.resolve(location);
+          if (next == null || next.origin != target.origin || hop == 3) {
+            throw const FormatException('字幕加载失败，请重试');
+          }
+          await response.stream.drain<void>().timeout(
+            const Duration(seconds: 30),
+          );
+          target = next;
+          continue;
+        }
+        if (response.statusCode != 200) throw ApiException(response.statusCode);
+        const limit = 16 * 1024 * 1024;
+        if ((response.contentLength ?? 0) > limit) {
+          throw const FormatException('字幕文件过大');
+        }
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 30),
+        )) {
+          scope.check();
+          if (bytes.length + chunk.length > limit) {
+            throw const FormatException('字幕文件过大');
+          }
+          bytes.add(chunk);
+        }
+        scope.check();
+        return bytes.takeBytes();
+      }
+      throw const FormatException('字幕加载失败，请重试');
+    } catch (_) {
+      scope.check();
+      rethrow;
     } finally {
       scope._clients.remove(client);
       client.close();

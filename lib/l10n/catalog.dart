@@ -1,6 +1,13 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  "字幕加载失败，请重试": [
+    "Could not load subtitles. Please retry",
+    "字幕載入失敗，請重試",
+    "字幕を読み込めません。再試行してください",
+  ],
+  "字幕文件过大": ["Subtitle file is too large", "字幕檔案過大", "字幕ファイルが大きすぎます"],
+  "字幕文件为空": ["Subtitle file is empty", "字幕檔案為空", "字幕ファイルが空です"],
   "客户端将海报压缩到不超过 720 像素宽，JPEG 质量 90。": [
     "Posters are compressed on your device to at most 720 pixels wide at JPEG quality 90.",
     "用戶端會將海報壓縮至不超過 720 像素寬，JPEG 品質 90。",

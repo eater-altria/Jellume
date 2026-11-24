@@ -1,0 +1,281 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jellume/core/models.dart';
+import 'package:jellume/core/state.dart';
+import 'package:jellume/player/player_page.dart';
+import 'package:jellume/player/session.dart';
+import 'package:jellume/ui/components.dart';
+
+// Dedicated simulator only. Video comes from tool/fixture_server.cjs;
+// subtitle endpoints below require header authentication, not query tokens.
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'server subtitle selection really loads, switches, retries and cancels',
+    (tester) async {
+      MediaKit.ensureInitialized();
+      final host = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final requests = <HttpRequest>[];
+      var fail = true;
+      final slowArrived = Completer<void>(), releaseSlow = Completer<void>();
+      const srt = '1\n00:00:00,000 --> 00:01:00,000\nSYNTHETIC SRT CAPTION\n';
+      const ass =
+          '[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour\nStyle: Default,Arial,24,&H00FFFFFF\n[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:00.00,0:01:00.00,Default,SYNTHETIC ASS CAPTION\n';
+      final source = <String, dynamic>{
+        'Id': 'subtitle-source',
+        'SupportsDirectPlay': true,
+        'DirectStreamUrl':
+            'http://127.0.0.1:5277/proxy/Videos/subtitle-test/stream',
+        'RequiredHttpHeaders': {'X-Media-Only': 'synthetic-media-header'},
+        'MediaStreams': [
+          {
+            'Type': 'Subtitle',
+            'Index': 2,
+            'IsExternal': true,
+            'Codec': 'subrip',
+            'DisplayTitle': 'Server SRT',
+          },
+          {
+            'Type': 'Subtitle',
+            'Index': 3,
+            'IsExternal': true,
+            'Codec': 'ass',
+            'DisplayTitle': 'Server ASS',
+            'DeliveryUrl': '/captions/ass',
+          },
+          {
+            'Type': 'Subtitle',
+            'Index': 4,
+            'IsExternal': true,
+            'Codec': 'srt',
+            'DisplayTitle': 'Retry subtitle',
+            'DeliveryUrl': '/captions/retry',
+          },
+          {
+            'Type': 'Subtitle',
+            'Index': 6,
+            'IsExternal': true,
+            'Codec': 'srt',
+            'DisplayTitle': 'Invalid subtitle',
+            'DeliveryUrl': '/captions/invalid',
+          },
+          {
+            'Type': 'Subtitle',
+            'Index': 5,
+            'IsExternal': true,
+            'Codec': 'srt',
+            'DisplayTitle': 'Slow subtitle',
+            'DeliveryUrl': '/captions/slow',
+          },
+        ],
+      };
+      host.listen((request) async {
+        final route = request.uri.path;
+        if (route.endsWith('/PlaybackInfo')) {
+          await request.drain<void>();
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            jsonEncode({
+              'PlaySessionId': 'subtitle-session',
+              'MediaSources': [source],
+            }),
+          );
+        } else if (route.contains('/Subtitles/') ||
+            route.contains('/captions/')) {
+          requests.add(request);
+          if (request.headers.value('x-emby-token') !=
+              'synthetic-subtitle-token') {
+            request.response.statusCode = 401;
+          } else if (route.endsWith('/retry') && fail) {
+            request.response.statusCode = 503;
+          } else {
+            if (route.endsWith('/slow')) {
+              slowArrived.complete();
+              await releaseSlow.future;
+            }
+            request.response.headers.contentType = ContentType.text;
+            request.response.write(
+              route.endsWith('/invalid')
+                  ? 'not a subtitle'
+                  : route.endsWith('/ass')
+                  ? ass
+                  : srt,
+            );
+          }
+        } else {
+          await request.drain<void>();
+          request.response.statusCode = 204;
+        }
+        try {
+          await request.response.close();
+        } catch (_) {}
+      });
+      final app = AppState(await SharedPreferences.getInstance());
+      final server = Server(
+        id: 'subtitle-native',
+        name: 'Synthetic subtitles',
+        address: 'http://127.0.0.1:${host.port}/proxy',
+        protocol: 'jellyfin',
+        userId: 'fixture',
+        userName: 'fixture',
+        token: 'synthetic-subtitle-token',
+        deviceId: 'subtitle-native',
+      );
+      app.servers = [server];
+      app.activeId = server.id;
+      app.settings = {...AppState.defaults, 'autoHideControlsSeconds': 0};
+      await app.preferences.remove('subtitle/${server.id}/subtitle-source');
+      addTearDown(() async {
+        if (!releaseSlow.isCompleted) releaseSlow.complete();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await host.close(force: true);
+        app.dispose();
+      });
+      final item = MediaItem({
+        'Id': 'subtitle-item',
+        'Name': 'Synthetic video',
+        'Type': 'Movie',
+      });
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => PlayerPage(server: server, item: item),
+                      ),
+                    ),
+                    child: const Text('Open synthetic video'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> wait(bool Function() predicate) async {
+        for (var i = 0; i < 200 && !predicate(); i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(predicate(), true);
+      }
+
+      dynamic page() => tester.state(find.byType(PlayerPage));
+      PlaybackSession session() => page().session as PlaybackSession;
+      Future<void> open() async {
+        await tester.tap(find.text('Open synthetic video'));
+        await wait(
+          () =>
+              find.byType(PlayerPage).evaluate().isNotEmpty && session().ready,
+        );
+      }
+
+      Future<void> select(String title) async {
+        page().subtitles();
+        await tester.pumpAndSettle();
+        final row = find.byWidgetPredicate(
+          (w) =>
+              w is ListTile &&
+              w.title is Text &&
+              (w.title as Text).data == title &&
+              w.subtitle is Text &&
+              (w.subtitle as Text).data == '服务器外挂字幕',
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+      }
+
+      await open();
+      await session().player.pause();
+      await session().seek(const Duration(seconds: 5));
+      await select('Server SRT');
+      await wait(
+        () => session().selectedServerSubtitle == 2 && page().menuOpen == false,
+      );
+      await wait(
+        () => session().player.state.subtitle.join().contains('SYNTHETIC SRT'),
+      );
+      expect(
+        requests.last.uri.path,
+        '/proxy/Videos/subtitle-item/subtitle-source/Subtitles/2/0/Stream.srt',
+      );
+      expect(requests.last.headers.value('x-media-only'), isNull);
+      expect(
+        app.preferences.getString('subtitle/${server.id}/subtitle-source'),
+        'server:2',
+      );
+      expect(session().reportBody()['SubtitleStreamIndex'], 2);
+      if (Platform.isAndroid) {
+        await binding.convertFlutterSurfaceToImage();
+      }
+      await tester.pumpAndSettle();
+      await binding.takeScreenshot('subtitle-native-srt');
+      await select('Server ASS');
+      await wait(
+        () => session().selectedServerSubtitle == 3 && page().menuOpen == false,
+      );
+      await wait(
+        () => session().player.state.subtitle.join().contains('SYNTHETIC ASS'),
+      );
+      await select('Invalid subtitle');
+      await wait(() => page().subtitleLoading == false);
+      expect(page().menuOpen, true);
+      expect(find.text('字幕加载失败，请重试'), findsOneWidget);
+      expect(session().selectedServerSubtitle, 3);
+      Navigator.of(tester.element(find.byType(PlayerPage))).pop();
+      await tester.pumpAndSettle();
+      await select('Retry subtitle');
+      await wait(() => page().subtitleLoading == false);
+      expect(page().menuOpen, true);
+      await tester.pumpAndSettle();
+      await binding.takeScreenshot('subtitle-native-error');
+      expect(find.textContaining('HTTP 503'), findsOneWidget);
+      expect(session().selectedServerSubtitle, 3);
+      Navigator.of(tester.element(find.byType(PlayerPage))).pop();
+      await tester.pumpAndSettle();
+      fail = false;
+      await select('Retry subtitle');
+      await wait(
+        () => session().selectedServerSubtitle == 4 && page().menuOpen == false,
+      );
+      await session().selectSubtitle(SubtitleTrack.no());
+      expect(session().selectedServerSubtitle, isNull);
+      await select('Server SRT');
+      await wait(
+        () => session().selectedServerSubtitle == 2 && page().menuOpen == false,
+      );
+      await page().exit();
+      await tester.pumpAndSettle();
+      await open();
+      await wait(() => session().selectedServerSubtitle == 2);
+      // A later explicit choice cancels a pending download and cannot be replaced
+      // by that download's eventual response.
+      final pending = session().selectServerSubtitle(
+        session().externalSubtitles.last,
+      );
+      await slowArrived.future;
+      await session().selectSubtitle(SubtitleTrack.no());
+      releaseSlow.complete();
+      await pending;
+      expect(session().selectedServerSubtitle, isNull);
+      expect(
+        app.preferences.getString('subtitle/${server.id}/subtitle-source'),
+        'no',
+      );
+      await page().exit();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
