@@ -798,10 +798,10 @@ const messageCatalog = <String, List<String>>{
     '輕點顯示 / 隱藏控制項',
     'タップでコントロールを表示・非表示',
   ],
-  '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调播放器音量': [
-    'Double-tap to pause / play; hold either side to change speed temporarily. Swipe vertically on the left for brightness and on the right for player volume',
-    '點兩下畫面暫停 / 播放；長按左右兩側暫時變速；左側上下滑動調亮度，右側調播放器音量',
-    'ダブルタップで一時停止・再生、左右の長押しで一時的に速度を変更。左側の上下スワイプで明るさ、右側でプレイヤー音量を調整',
+  '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调系统媒体音量，最高 100%；屏幕顶部为调节死区': [
+    'Double-tap to pause / play; hold either side to change speed temporarily. Swipe vertically on the left for brightness and on the right for system media volume (up to 100%). Drags starting at the top edge do not adjust levels',
+    '點兩下畫面暫停 / 播放；長按左右兩側暫時變速；左側上下滑動調亮度，右側調系統媒體音量，最高 100%；螢幕頂部為調節死區',
+    'ダブルタップで一時停止・再生、左右の長押しで一時的に速度を変更。左側の上下スワイプで明るさ、右側でシステムのメディア音量を最大100%まで調整。画面上端からのスワイプでは調整しません',
   ],
   '长按左侧倍速': ['Left hold speed', '長按左側倍速', '左側長押しの再生速度'],
   '长按右侧倍速': ['Right hold speed', '長按右側倍速', '右側長押しの再生速度'],
@@ -821,12 +821,6 @@ const messageCatalog = <String, List<String>>{
   '中文': ['Chinese', '中文', '中国語'],
   '英文': ['English', '英文', '英語'],
   '日语': ['Japanese', '日語', '日本語'],
-  '允许音量增益': ['Allow volume boost', '允許音量增益', '音量増幅を許可'],
-  '播放器音量最高可调至 150%': [
-    'Player volume can be raised to 150%',
-    '播放器音量最高可調至 150%',
-    'プレイヤー音量を最大 150% に調整可能',
-  ],
   '字幕偏好': ['Subtitle preferences', '字幕偏好', '字幕設定'],
   '记住选择的字幕': ['Remember selected subtitles', '記住選擇的字幕', '選択した字幕を記憶'],
   '偏好字幕语言': ['Preferred subtitle language', '偏好字幕語言', '優先する字幕言語'],

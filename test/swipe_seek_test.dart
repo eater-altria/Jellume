@@ -223,7 +223,7 @@ void registerSwipeSeekWidgetTests({
               ),
               child: PlaybackGestureSurface(
                 brightness: brightness,
-                maxVolume: 100,
+
                 readVolume: () => volume,
                 setVolume: (v) async => volume = v,
                 readPosition: () => const Duration(seconds: 60),
@@ -297,7 +297,7 @@ void registerSwipeSeekWidgetTests({
           body: PlaybackGestureSurface(
             key: key,
             brightness: brightness,
-            maxVolume: 100,
+
             readVolume: () => 50,
             setVolume: (_) async {},
             readPosition: () => const Duration(seconds: 30),
@@ -368,7 +368,7 @@ void registerSwipeSeekWidgetTests({
           body: PlaybackGestureSurface(
             key: key,
             brightness: brightness,
-            maxVolume: 100,
+
             readVolume: () => 50,
             setVolume: (_) async {},
             readPosition: () => const Duration(seconds: 30),

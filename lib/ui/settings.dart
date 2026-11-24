@@ -679,7 +679,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                           ),
                           subtitle: Text(
                             context.tr(
-                              '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调播放器音量',
+                              '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调系统媒体音量，最高 100%；屏幕顶部为调节死区',
                             ),
                             style: TextStyle(fontSize: 11),
                           ),
@@ -757,12 +757,6 @@ class _SettingsDetailState extends State<SettingsDetail> {
                             context.tr('日语'),
                           ],
                           values: ['默认', 'chi', 'eng', 'jpn'],
-                        ),
-                        toggle(
-                          app,
-                          'audioBoost',
-                          context.tr('允许音量增益'),
-                          context.tr('播放器音量最高可调至 150%'),
                         ),
                       ]),
                     ],

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:jellume/player/volume.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -40,11 +41,14 @@ void main() {
       );
       app.servers = [server];
       app.activeId = server.id;
-      app.settings = {
-        ...AppState.defaults,
-        'autoHideControlsSeconds': 0,
-        'audioBoost': false,
-      };
+      app.settings = {...AppState.defaults, 'autoHideControlsSeconds': 0};
+      final nativeVolume = SystemVolumeDevice();
+      final testSystemVolume =
+          defaultTargetPlatform == TargetPlatform.android ||
+          const bool.fromEnvironment('SYSTEM_VOLUME_DEVICE');
+      final originalVolume = testSystemVolume
+          ? await nativeVolume.read()
+          : null;
       final nativeBrightness = ApplicationBrightnessDevice();
       final originalBrightness = await nativeBrightness.read();
       final originalOverride = await nativeBrightness.hasOverride();
@@ -67,6 +71,7 @@ void main() {
           jsonDecode((await http.get(base.resolve('/fixture/events'))).body)
               as List;
       addTearDown(() async {
+        if (originalVolume != null) await nativeVolume.set(originalVolume);
         await tester.pumpWidget(const SizedBox.shrink());
         await brightnessSubscription.cancel();
         await control({'delayPlaybackInfo': 0});
@@ -248,13 +253,15 @@ void main() {
       expect(brightnessChanges.last, greaterThan(entryBrightness));
       expect(find.textContaining('亮度 '), findsOneWidget);
       await capture('player-gesture-brightness');
+      if (testSystemVolume) await nativeVolume.set(40);
       await tester.dragFrom(
         Offset(area.left + area.width * .75, area.center.dy),
         Offset(0, area.height * .2),
       );
       await tester.pump(const Duration(milliseconds: 150));
-      expect(first.player.state.volume, lessThan(100));
-      final adjustedVolume = first.player.state.volume;
+      expect(first.player.state.volume, 100);
+      final adjustedVolume = testSystemVolume ? await nativeVolume.read() : 0.0;
+      if (testSystemVolume) expect(adjustedVolume, lessThan(40));
       expect(find.textContaining('音量 '), findsOneWidget);
       await capture('player-gesture-volume');
       await tester.tap(button('横竖屏切换'));
@@ -295,7 +302,10 @@ void main() {
       expect(session().item.id, 'episode-1');
       expectBufferedTrack();
       expect(session().player.state.position.inSeconds, lessThan(10));
-      expect(session().player.state.volume, closeTo(adjustedVolume, .1));
+      expect(session().player.state.volume, 100);
+      if (testSystemVolume) {
+        expect(await nativeVolume.read(), closeTo(adjustedVolume, .1));
+      }
       expect(page().landscape, true);
       expect(page().brightness, isNotNull);
       expect(tester.widget<IconButton>(button('上一个视频')).onPressed, isNotNull);

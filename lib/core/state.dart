@@ -57,7 +57,6 @@ class AppState extends ChangeNotifier {
     'jpegQuality': 80,
     'rememberAudioTrack': true,
     'preferredAudioLanguage': '默认',
-    'audioBoost': true,
     'rememberSubtitle': true,
     'preferredSubtitleLanguage': '默认',
     'externalSubtitleRule': 'sameFolderSameName',
@@ -81,7 +80,12 @@ class AppState extends ChangeNotifier {
       _apis.putIfAbsent(server.id, () => MediaApi(server));
   Future<void> load() async {
     final raw = preferences.getString('settings');
-    if (raw != null) settings = {...defaults, ...object(jsonDecode(raw))};
+    if (raw != null) {
+      settings = {...defaults, ...object(jsonDecode(raw))};
+      if (settings.remove('audioBoost') != null) {
+        await preferences.setString('settings', jsonEncode(settings));
+      }
+    }
     final saved = await secure.read(key: 'servers');
     if (saved != null) {
       servers = (jsonDecode(saved) as List)

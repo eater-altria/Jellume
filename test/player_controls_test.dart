@@ -280,7 +280,7 @@ void main() {
   }
 
   testWidgets(
-    'left vertical drag adjusts brightness, right drag adjusts player volume with bounds',
+    'left vertical drag adjusts brightness, right drag adjusts media volume up to 100 percent',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(320, 640));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -309,7 +309,7 @@ void main() {
       expect(find.textContaining('音量'), findsOneWidget);
       await tester.dragFrom(const Offset(240, 320), const Offset(0, -1500));
       await tester.pump();
-      expect(volume, 150);
+      expect(volume, 100);
       await tester.dragFrom(const Offset(240, 200), const Offset(0, 1500));
       await tester.pump();
       expect(volume, 0);
@@ -323,6 +323,83 @@ void main() {
       expect(doubles, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'top-edge vertical drags stay in the dead zone after crossing into video',
+    (tester) async {
+      for (final size in [const Size(320, 640), const Size(900, 500)]) {
+        await tester.binding.setSurfaceSize(size);
+        final device = FakeBrightness();
+        final brightness = PlaybackBrightness(device: device);
+        var reads = 0;
+        final writes = <double>[];
+        await tester.pumpWidget(
+          gestureScene(
+            brightness,
+            () {
+              reads++;
+              return 50;
+            },
+            (value) async {
+              writes.add(value);
+            },
+            viewPadding: const EdgeInsets.only(top: 60),
+          ),
+        );
+        for (final x in [size.width * .25, size.width * .75]) {
+          for (final y in [10.0, 63.0, 85.0]) {
+            await tester.dragFrom(Offset(x, y), const Offset(0, 220));
+            await tester.pump();
+          }
+        }
+        expect(reads, 0);
+        expect(writes, isEmpty);
+        expect(device.writes, isEmpty);
+        expect(find.textContaining('音量 '), findsNothing);
+        await tester.dragFrom(
+          Offset(size.width * .75, 180),
+          const Offset(0, -60),
+        );
+        await tester.pump();
+        expect(writes, isNotEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+        await brightness.close();
+      }
+      await tester.binding.setSurfaceSize(null);
+    },
+  );
+
+  testWidgets(
+    'losing focus cancels a pending volume gesture before its read returns',
+    (tester) async {
+      final read = Completer<double>();
+      final brightness = PlaybackBrightness(device: FakeBrightness());
+      final writes = <double>[];
+      await tester.pumpWidget(
+        gestureScene(
+          brightness,
+          () => read.future,
+          (value) async => writes.add(value),
+        ),
+      );
+      final area = tester.getRect(find.byType(PlaybackGestureSurface));
+      final pointer = await tester.startGesture(
+        Offset(area.width * .75, area.height * .5),
+      );
+      await pointer.moveBy(const Offset(0, -80));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      read.complete(50);
+      await tester.pump();
+      await pointer.up();
+      expect(writes, isEmpty);
+      expect(find.textContaining('音量 '), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      await brightness.close();
     },
   );
 
@@ -345,17 +422,22 @@ void main() {
 
 Widget gestureScene(
   PlaybackBrightness brightness,
-  double Function() read,
+  FutureOr<double> Function() read,
   Future<void> Function(double) write, {
   VoidCallback? tap,
   VoidCallback? doubleTap,
+  EdgeInsets viewPadding = EdgeInsets.zero,
 }) => MaterialApp(
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(viewPadding: viewPadding),
+    child: child!,
+  ),
   home: Scaffold(
     body: PlaybackGestureSurface(
       brightness: brightness,
       readVolume: read,
       setVolume: write,
-      maxVolume: 150,
+
       onTap: tap ?? () {},
       onDoubleTap: doubleTap ?? () {},
       onStart: () {},

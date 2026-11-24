@@ -10,10 +10,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Rational
+import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -65,6 +67,7 @@ class MainActivity : FlutterActivity() {
                     "state" -> result.success(state())
                     "configure" -> {
                         active = call.argument<Boolean>("active") == true
+                        volumeControlStream = if (active) AudioManager.STREAM_MUSIC else AudioManager.USE_DEFAULT_STREAM_TYPE
                         playing = call.argument<Boolean>("playing") == true
                         val width = call.argument<Int>("width") ?: 16
                         val height = call.argument<Int>("height") ?: 9
@@ -153,6 +156,20 @@ class MainActivity : FlutterActivity() {
         } catch (_: IllegalArgumentException) {
             false
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (active && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            // Handle media keys before Flutter's keyboard pipeline can consume
+            // them. Keep the OS media stream, step sizes and volume panel.
+            if (event.action == KeyEvent.ACTION_DOWN && !event.isCanceled) {
+                val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val direction = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStart() {

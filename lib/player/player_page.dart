@@ -17,6 +17,7 @@ import '../core/subscription/controller.dart';
 import '../ui/subscription_scope.dart';
 import 'queue.dart';
 import 'brightness.dart';
+import 'volume.dart';
 import 'gesture_surface.dart';
 import 'transport_controls.dart';
 import 'playback_window.dart';
@@ -45,6 +46,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   late MediaItem item = widget.item;
   PlaybackQueue? queue;
   final brightness = PlaybackBrightness();
+  final volume = PlaybackVolume();
   late final PlaybackWindow playbackWindow;
   bool switching = false, gestureDragging = false;
   Timer? hide;
@@ -66,6 +68,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    volume.start();
     playbackWindow = PlaybackWindow(
       onTogglePlayback: () {
         final s = session;
@@ -735,7 +738,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final target = queue?.adjacent(direction);
     final old = session;
     if (target == null || old == null || switching || exiting) return;
-    final volume = old.player.state.volume;
     final rate = previousRate ?? old.player.state.rate;
     setState(() {
       switching = true;
@@ -758,7 +760,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         item: targetItem,
       );
       try {
-        await replacement.player.setVolume(volume);
         await replacement.player.setRate(rate);
       } catch (_) {
         replacement.dispose();
@@ -909,13 +910,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         children: [
           const Icon(CupertinoIcons.speaker_1),
           Expanded(
-            child: Slider(
-              value: session!.player.state.volume.clamp(
-                0,
-                session!.app.flag('audioBoost') ? 150 : 100,
+            child: ListenableBuilder(
+              listenable: volume,
+              builder: (context, _) => Slider(
+                key: const ValueKey('system-volume-slider'),
+                value: volume.value ?? 0,
+                max: 100,
+                label: '${(volume.value ?? 0).round()}%',
+                onChanged: volume.value == null
+                    ? null
+                    : (v) {
+                        volume.set(v).catchError((Object _) {
+                          if (context.mounted && !exiting) {
+                            toast(context, context.tr('调节失败，请重试'));
+                          }
+                        });
+                      },
               ),
-              max: session!.app.flag('audioBoost') ? 150 : 100,
-              onChanged: (v) => session!.player.setVolume(v),
             ),
           ),
         ],
@@ -934,6 +945,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     danmakuService.close();
     queue?.removeListener(update);
     queue?.dispose();
+    volume.dispose();
     brightness.close().catchError((Object _) {});
     session?.removeListener(update);
     session?.dispose();
@@ -1017,9 +1029,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           await s.seek(target);
                         },
                         brightness: brightness,
-                        readVolume: () => s.player.state.volume,
-                        setVolume: s.player.setVolume,
-                        maxVolume: s.app.flag('audioBoost') ? 150 : 100,
+                        readVolume: volume.read,
+                        setVolume: volume.set,
                         onStart: () {
                           gestureDragging = true;
                           hide?.cancel();

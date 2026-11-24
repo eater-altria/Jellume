@@ -237,6 +237,7 @@ class PlaybackSession extends ChangeNotifier {
                   microseconds: app.current(server, item).positionTicks ~/ 10,
                 )
               : Duration.zero);
+      await player.setVolume(100);
       await player.open(
         Media(mediaUri.toString(), httpHeaders: requiredHeaders, start: resume),
         play: true,

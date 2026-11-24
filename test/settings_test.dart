@@ -1,12 +1,43 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/settings.dart';
 import 'support/fixture_api.dart';
 
 void main() {
+  testWidgets('legacy audio boost is removed from persistence and settings', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'settings': jsonEncode({'audioBoost': true, 'language': 'en'}),
+    });
+    final app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi());
+    await app.load();
+    expect(app.settings.containsKey('audioBoost'), false);
+    expect(
+      jsonDecode(
+        app.preferences.getString('settings')!,
+      ).containsKey('audioBoost'),
+      false,
+    );
+    expect(app.text('language'), 'en');
+    await tester.pumpWidget(
+      AppScope(
+        state: app,
+        child: const MaterialApp(home: SettingsDetail(group: 'audio')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('允许音量增益'), findsNothing);
+    expect(find.textContaining('150%'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    app.dispose();
+  });
   testWidgets(
     'general settings show a fixed identity without editable device fields',
     (tester) async {

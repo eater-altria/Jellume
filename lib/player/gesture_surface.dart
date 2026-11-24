@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -10,9 +11,8 @@ import 'swipe_seek.dart';
 
 class PlaybackGestureSurface extends StatefulWidget {
   final PlaybackBrightness brightness;
-  final double Function() readVolume;
+  final FutureOr<double> Function() readVolume;
   final Future<void> Function(double) setVolume;
-  final double maxVolume;
   final Duration Function()? readPosition, readDuration;
   final Future<void> Function(Duration)? seek;
   final double seekSecondsPerScreen;
@@ -27,7 +27,6 @@ class PlaybackGestureSurface extends StatefulWidget {
     required this.brightness,
     required this.readVolume,
     required this.setVolume,
-    required this.maxVolume,
     this.readPosition,
     this.readDuration,
     this.seek,
@@ -48,11 +47,12 @@ class PlaybackGestureSurface extends StatefulWidget {
 
 class _LevelDrag {
   final bool brightness;
-  final double height, maximum;
+  final Size size;
+  final double maximum;
   double delta = 0;
   double? start, value;
   bool ended = false;
-  _LevelDrag(this.brightness, this.height, this.maximum);
+  _LevelDrag(this.brightness, this.size) : maximum = brightness ? 1 : 100;
 }
 
 class _SeekGesture {
@@ -69,6 +69,7 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
   _SeekGesture? scrubbing;
   final pointers = <int>{};
   bool multiplePointers = false;
+  bool topEdgeOrigin = false;
 
   @override
   void initState() {
@@ -84,7 +85,10 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) cancelSeek();
+    if (state != AppLifecycleState.resumed) {
+      cancelSeek();
+      cancelLevel();
+    }
   }
 
   bool get canSeek =>
@@ -178,17 +182,22 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
   bool writingVolume = false;
 
   Future<void> start(DragStartDetails details, Size size) async {
-    if (scrubbing != null && !scrubbing!.work.closed) return;
+    if (topEdgeOrigin ||
+        multiplePointers ||
+        (scrubbing != null && !scrubbing!.work.closed)) {
+      return;
+    }
     hide?.cancel();
     scrubbing = null;
     final left = details.localPosition.dx < size.width / 2;
-    final current = _LevelDrag(left, size.height, left ? 1 : widget.maxVolume);
+    pendingVolume = null;
+    final current = _LevelDrag(left, size);
     setState(() => gesture = current);
     widget.onStart();
     try {
       current.start = left
           ? await widget.brightness.read()
-          : widget.readVolume();
+          : await widget.readVolume();
       if (!mounted || !identical(gesture, current)) return;
       apply(current);
       if (current.ended) dismissLater();
@@ -198,9 +207,9 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
   }
 
   void apply(_LevelDrag current) {
-    if (current.start == null || current.height <= 0) return;
+    if (current.start == null || current.size.height <= 0) return;
     final value =
-        (current.start! - current.delta / current.height * current.maximum)
+        (current.start! - current.delta / current.size.height * current.maximum)
             .clamp(current.brightness ? .05 : 0.0, current.maximum);
     setState(() => current.value = value);
     if (current.delta == 0) return;
@@ -216,22 +225,30 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
     if (writingVolume) return;
     writingVolume = true;
     try {
-      while (mounted && pendingVolume != null) {
+      while (mounted && identical(gesture, current) && pendingVolume != null) {
         final value = pendingVolume!;
         pendingVolume = null;
         await widget.setVolume(value);
+        final actual = await widget.readVolume();
+        if (mounted && identical(gesture, current) && pendingVolume == null) {
+          setState(() => current.value = actual.clamp(0.0, 100.0));
+        }
       }
     } catch (e) {
       failed(current, e);
     } finally {
       writingVolume = false;
+      if (mounted && pendingVolume != null && gesture != null) {
+        unawaited(writeVolume(gesture!));
+      }
     }
   }
 
   void failed(_LevelDrag current, Object error) {
     if (!mounted || !identical(gesture, current)) return;
+    pendingVolume = null;
     setState(() => gesture = null);
-    widget.onEnd();
+    if (!current.ended) widget.onEnd();
     widget.onError(error);
   }
 
@@ -247,6 +264,15 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
     gesture!.ended = true;
     widget.onEnd();
     dismissLater();
+  }
+
+  void cancelLevel() {
+    pendingVolume = null;
+    final current = gesture;
+    if (current == null) return;
+    hide?.cancel();
+    setState(() => gesture = null);
+    if (!current.ended) widget.onEnd();
   }
 
   @override
@@ -308,6 +334,13 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final current = scrubbing;
+      final level = gesture;
+      if (level != null && level.size != constraints.biggest) {
+        pendingVolume = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(gesture, level)) cancelLevel();
+        });
+      }
       if (current != null &&
           current.size != constraints.biggest &&
           !current.work.closed) {
@@ -323,10 +356,22 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
           Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (event) {
+              if (pointers.isEmpty) {
+                // Use the original global pointer location, before drag slop.
+                // Keep this decision for the entire gesture, even after the
+                // finger crosses into the video or the status bar disappears.
+                topEdgeOrigin =
+                    event.position.dy <
+                    math.max(
+                      64.0,
+                      MediaQuery.viewPaddingOf(context).top + 32.0,
+                    );
+              }
               pointers.add(event.pointer);
               if (pointers.length > 1) {
                 multiplePointers = true;
                 cancelSeek();
+                cancelLevel();
               }
             },
             onPointerUp: (event) {
@@ -336,6 +381,7 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
             onPointerCancel: (event) {
               pointers.remove(event.pointer);
               cancelSeek();
+              cancelLevel();
               if (pointers.isEmpty) multiplePointers = false;
             },
             child: GestureDetector(
@@ -360,16 +406,16 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
                   start(details, constraints.biggest),
               onVerticalDragUpdate: (details) {
                 final current = gesture;
-                if (current == null) return;
+                if (current == null ||
+                    current.ended ||
+                    current.size != constraints.biggest) {
+                  return;
+                }
                 current.delta += details.primaryDelta ?? 0;
                 apply(current);
               },
               onVerticalDragEnd: (_) => end(),
-              onVerticalDragCancel: () {
-                if (gesture == null || gesture!.ended) return;
-                setState(() => gesture = null);
-                widget.onEnd();
-              },
+              onVerticalDragCancel: cancelLevel,
             ),
           ),
           if (scrubbing case final current?)
