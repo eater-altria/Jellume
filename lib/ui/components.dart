@@ -172,27 +172,55 @@ class Glass extends StatelessWidget {
 class Ambient extends StatelessWidget {
   final Widget child;
   final String? image;
-  const Ambient({super.key, required this.child, this.image});
+  final bool contentBackground;
+  final bool _detail;
+  const Ambient({
+    super.key,
+    required this.child,
+    this.image,
+    this.contentBackground = false,
+  }) : _detail = false;
+
+  const Ambient.detail({super.key, required this.child, required this.image})
+    : contentBackground = true,
+      _detail = true;
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: ambientColors(context),
+      if (contentBackground)
+        ColoredBox(
+          color: CupertinoDynamicColor.resolve(
+            _detail && !MediaQuery.highContrastOf(context)
+                ? CupertinoColors.systemGroupedBackground
+                : CupertinoColors.systemBackground,
+            context,
+          ),
+        )
+      else
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: ambientColors(context),
+            ),
           ),
         ),
-      ),
-      CustomPaint(painter: _ProjectionLight(isDark(context))),
-      if (image != null && AppScope.of(context).flag('showPreviewImage'))
+      if (!contentBackground)
+        CustomPaint(painter: _ProjectionLight(isDark(context))),
+      if (image != null &&
+          AppScope.of(context).flag('showPreviewImage') &&
+          !(contentBackground && MediaQuery.highContrastOf(context)))
         Positioned.fill(
           child: RepaintBoundary(
             child: Opacity(
-              opacity: isDark(context) ? .16 : .24,
+              opacity: _detail
+                  ? .22
+                  : contentBackground
+                  ? .07
+                  : (isDark(context) ? .16 : .24),
               child: ImageFiltered(
                 imageFilter: ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35),
                 child: Artwork(url: image, fit: BoxFit.cover),
@@ -294,6 +322,7 @@ class Artwork extends StatelessWidget {
         final size = constraints.biggest;
         final provider = CachedArtworkImage(url!, account: account);
         return Image(
+          key: ValueKey(provider),
           image: size.isFinite && !size.isEmpty
               ? ArtworkImage(
                   provider,
@@ -304,13 +333,15 @@ class Artwork extends StatelessWidget {
               : provider,
           fit: fit,
           alignment: alignment,
-          gaplessPlayback: false,
+          gaplessPlayback: true,
           excludeFromSemantics: true,
           errorBuilder: (_, _, _) => empty,
-          // Loading progress does not change this placeholder. Avoid rebuilding
-          // every frame/chunk while multiple posters are downloading.
-          frameBuilder: (_, child, frame, synchronous) =>
-              synchronous || frame != null ? child : empty,
+          // After cache eviction Image may still hold this poster while the
+          // new stream is pending. Let that frame paint during the pop.
+          frameBuilder: (_, child, frame, _) =>
+              frame != null || (child is RawImage && child.image != null)
+              ? child
+              : empty,
         );
       },
     );

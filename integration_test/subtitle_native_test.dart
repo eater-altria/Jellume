@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -10,6 +11,7 @@ import 'package:jellume/core/models.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/player/player_page.dart';
 import 'package:jellume/player/session.dart';
+import 'package:jellume/player/transport_controls.dart';
 import 'package:jellume/ui/components.dart';
 
 // Dedicated simulator only. Video comes from tool/fixture_server.cjs;
@@ -182,8 +184,8 @@ void main() {
       }
 
       Future<void> select(String title) async {
+        await wait(() => find.byType(SheetHeader).evaluate().isEmpty);
         page().subtitles();
-        await tester.pumpAndSettle();
         final row = find.byWidgetPredicate(
           (w) =>
               w is ListTile &&
@@ -192,11 +194,19 @@ void main() {
               w.subtitle is Text &&
               (w.subtitle as Text).data == '服务器外挂字幕',
         );
+        // Video can keep scheduling frames after the sheet has finished opening.
+        await wait(
+          () =>
+              row.evaluate().isNotEmpty &&
+              ModalRoute.of(tester.element(row))?.animation?.isCompleted ==
+                  true,
+        );
         await tester.ensureVisible(row);
         await tester.tap(row);
       }
 
       await open();
+      await page().fullscreen();
       await session().player.pause();
       await session().seek(const Duration(seconds: 5));
       await select('Server SRT');
@@ -219,7 +229,16 @@ void main() {
       if (Platform.isAndroid) {
         await binding.convertFlutterSurfaceToImage();
       }
-      await tester.pumpAndSettle();
+      final captionText = find.text('SYNTHETIC SRT CAPTION');
+      await wait(() => captionText.evaluate().isNotEmpty);
+      final caption = tester.widget<Text>(captionText);
+      expect(caption.style?.backgroundColor, Colors.transparent);
+      await wait(() => find.byType(SheetHeader).evaluate().isEmpty);
+      await tester.tapAt(tester.getCenter(find.byType(PlayerPage)));
+      await wait(
+        () => find.byType(PlaybackTransportControls).evaluate().isEmpty,
+      );
+      await tester.pump();
       await binding.takeScreenshot('subtitle-native-srt');
       await select('Server ASS');
       await wait(
@@ -234,16 +253,16 @@ void main() {
       expect(find.text('字幕加载失败，请重试'), findsOneWidget);
       expect(session().selectedServerSubtitle, 3);
       Navigator.of(tester.element(find.byType(PlayerPage))).pop();
-      await tester.pumpAndSettle();
+      await wait(() => find.text('Server SRT').evaluate().isEmpty);
       await select('Retry subtitle');
       await wait(() => page().subtitleLoading == false);
       expect(page().menuOpen, true);
-      await tester.pumpAndSettle();
+      await wait(() => find.textContaining('HTTP 503').evaluate().isNotEmpty);
       await binding.takeScreenshot('subtitle-native-error');
       expect(find.textContaining('HTTP 503'), findsOneWidget);
       expect(session().selectedServerSubtitle, 3);
       Navigator.of(tester.element(find.byType(PlayerPage))).pop();
-      await tester.pumpAndSettle();
+      await wait(() => find.text('Server SRT').evaluate().isEmpty);
       fail = false;
       await select('Retry subtitle');
       await wait(

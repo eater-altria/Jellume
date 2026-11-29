@@ -991,9 +991,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     controller: s.video,
                     controls: NoVideoControls,
                     subtitleViewConfiguration: SubtitleViewConfiguration(
-                      // Keep viewport scaling and the default subtitle styling.
                       style: const SubtitleViewConfiguration().style.copyWith(
-                        fontSize: 32 * 1.5,
+                        fontSize: 48,
+                        backgroundColor: Colors.transparent,
+                        shadows: const [
+                          Shadow(color: Colors.black87, blurRadius: 2),
+                        ],
                       ),
                     ),
                     // This page owns lifecycle policy, including visible PiP.

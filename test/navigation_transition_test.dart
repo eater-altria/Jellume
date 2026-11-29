@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +10,7 @@ import 'package:jellume/ui/components.dart';
 
 void main() {
   testWidgets(
-    'Android predictive back can cancel and commit after a snapshot transition',
+    'Android back keeps the current page still until the gesture commits',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final app = AppState(await SharedPreferences.getInstance());
@@ -31,6 +32,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('live 15'), findsOneWidget);
+      final route = ModalRoute.of(tester.element(find.text('live 15')))!;
       Future<void> gesture(
         String method, [
         Map<String, Object>? arguments,
@@ -56,6 +58,8 @@ void main() {
           'progress': .35,
           'swipeEdge': 0,
         });
+        expect(route.animation!.isCompleted, isTrue);
+        expect(navigator.userGestureInProgress, isFalse);
       }
 
       await start();

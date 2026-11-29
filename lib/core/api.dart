@@ -7,34 +7,8 @@ import '../l10n/strings.dart';
 import 'models.dart';
 import 'subtitles.dart';
 
-class Cancelled implements Exception {
-  const Cancelled();
-}
-
-class RequestScope {
-  bool cancelled = false;
-  final Set<http.Client> _clients = {};
-  void check() {
-    if (cancelled) throw const Cancelled();
-  }
-
-  void cancel() {
-    cancelled = true;
-    for (final client in _clients.toList()) {
-      client.close();
-    }
-    _clients.clear();
-  }
-}
-
-class ApiException implements Exception {
-  final int status;
-  const ApiException(this.status);
-  @override
-  String toString() => status == 401 || status == 403
-      ? '登录已失效或没有访问权限，请重新登录（HTTP $status）'
-      : '服务器请求失败（HTTP $status），请重试';
-}
+import 'http_transport.dart';
+export 'http_transport.dart' show ApiException, Cancelled, RequestScope;
 
 String readableError(Object error, [AppStrings strings = AppStrings.source]) {
   if (error is ApiException) {
@@ -87,6 +61,15 @@ Uri normalizeAddress(
 class MediaApi {
   final Server server;
   MediaApi(this.server);
+  http.Client? _client;
+  http.Client get client => _client ??= http.Client();
+  void close() {
+    _client?.close();
+    _client = null;
+  }
+  Map<String,String> resourceHeaders(Uri target) =>
+      target.hasAuthority && target.scheme == base.scheme && target.host == base.host &&
+      target.port == base.port && target.userInfo.isEmpty ? headers : const {};
   Uri get base => Uri.parse(server.address);
   String get uid => Uri.encodeComponent(server.userId);
   static const fields =
@@ -137,57 +120,10 @@ class MediaApi {
     bool redirects = true,
     int maxBytes = 32 * 1024 * 1024,
   }) async {
-    scope?.check();
-    final client = http.Client();
-    scope?._clients.add(client);
-    try {
-      var target = url(path, params);
-      for (var hop = 0; hop < 4; hop++) {
-        scope?.check();
-        final request = http.Request(method, target)..followRedirects = false;
-        request.headers.addAll(headers);
-        if (body != null) request.body = jsonEncode(body);
-        final response = await client
-            .send(request)
-            .timeout(const Duration(seconds: 30));
-        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
-          final location = response.headers['location'];
-          if (!redirects || method != 'GET' || location == null || hop == 3) {
-            throw ApiException(response.statusCode);
-          }
-          final next = target.resolve(location);
-          if (next.origin != base.origin ||
-              (target.scheme == 'https' && next.scheme != 'https')) {
-            throw ApiException(response.statusCode);
-          }
-          await response.stream.drain<void>();
-          target = next;
-          continue;
-        }
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          throw ApiException(response.statusCode);
-        }
-        final bytes = <int>[];
-        await for (final part in response.stream.timeout(
-          const Duration(seconds: 30),
-        )) {
-          scope?.check();
-          if (bytes.length + part.length > maxBytes) {
-            throw const FormatException('服务器响应过大');
-          }
-          bytes.addAll(part);
-        }
-        scope?.check();
-        return utf8.decode(bytes);
-      }
-      throw const FormatException('服务器重定向过多');
-    } catch (_) {
-      scope?.check();
-      rethrow;
-    } finally {
-      scope?._clients.remove(client);
-      client.close();
-    }
+    return utf8.decode(await readHttpBytes(client, url(path, params),
+      method: method, body: body == null ? null : jsonEncode(body), headers: headers,
+      scope: scope, redirects: redirects, limit: maxBytes, sizeError: '服务器响应过大',
+      addressError: '服务器重定向过多', apiRedirectErrors: true));
   }
 
   Future<Object?> get(
@@ -420,7 +356,6 @@ class MediaApi {
       'maxWidth': width,
       'quality': 90,
       'tag': tag,
-      if (server.token.isNotEmpty) 'api_key': server.token,
     },
   ).toString();
   String? artwork(MediaItem item, [String type = 'Primary', int width = 600]) {
@@ -464,55 +399,10 @@ class MediaApi {
   Future<Uint8List?> posterBytes(MediaItem item, RequestScope scope) async {
     final address = artwork(item, 'Primary', 720);
     if (address == null) return null;
-    scope.check();
-    final client = http.Client();
-    scope._clients.add(client);
-    try {
-      var target = Uri.parse(address);
-      for (var hop = 0; hop < 4; hop++) {
-        scope.check();
-        if (!['http', 'https'].contains(target.scheme) ||
-            target.userInfo.isNotEmpty) {
-          throw const FormatException('海报下载失败');
-        }
-        final response = await client
-            .send(http.Request('GET', target)..followRedirects = false)
-            .timeout(const Duration(seconds: 20));
-        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
-          final location = response.headers['location'];
-          final next = location == null ? null : target.resolve(location);
-          if (next == null || next.origin != target.origin || hop == 3) {
-            throw const FormatException('海报下载失败');
-          }
-          await response.stream.drain<void>().timeout(
-            const Duration(seconds: 20),
-          );
-          target = next;
-          continue;
-        }
-        if (response.statusCode != 200) throw ApiException(response.statusCode);
-        const limit = 20 * 1024 * 1024;
-        if ((response.contentLength ?? 0) > limit) {
-          throw const FormatException('海报下载失败');
-        }
-        final bytes = BytesBuilder(copy: false);
-        await for (final chunk in response.stream.timeout(
-          const Duration(seconds: 20),
-        )) {
-          scope.check();
-          if (bytes.length + chunk.length > limit) {
-            throw const FormatException('海报下载失败');
-          }
-          bytes.add(chunk);
-        }
-        scope.check();
-        return bytes.takeBytes();
-      }
-      throw const FormatException('海报下载失败');
-    } finally {
-      scope._clients.remove(client);
-      client.close();
-    }
+    final target = Uri.parse(address);
+    return readHttpBytes(client, target, scope: scope, headers: resourceHeaders(target),
+      limit: 20 * 1024 * 1024, sizeError: '海报下载失败', addressError: '海报下载失败',
+      requireOk: true, timeout: const Duration(seconds: 20));
   }
 
   List<ServerSubtitle> externalSubtitles(
@@ -571,60 +461,9 @@ class MediaApi {
   /// Fetch subtitles through our cancellable HTTP client, rather than mpv's
   /// media connection (which may carry unrelated RequiredHttpHeaders).
   Future<Uint8List> subtitleBytes(Uri address, RequestScope scope) async {
-    scope.check();
-    final client = http.Client();
-    scope._clients.add(client);
-    try {
-      var target = address;
-      for (var hop = 0; hop < 4; hop++) {
-        scope.check();
-        if (!['http', 'https'].contains(target.scheme) ||
-            target.userInfo.isNotEmpty) {
-          throw const FormatException('字幕加载失败，请重试');
-        }
-        final request = http.Request('GET', target)..followRedirects = false;
-        if (target.origin == base.origin) request.headers.addAll(headers);
-        final response = await client
-            .send(request)
-            .timeout(const Duration(seconds: 30));
-        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
-          final location = response.headers['location'];
-          final next = location == null ? null : target.resolve(location);
-          if (next == null || next.origin != target.origin || hop == 3) {
-            throw const FormatException('字幕加载失败，请重试');
-          }
-          await response.stream.drain<void>().timeout(
-            const Duration(seconds: 30),
-          );
-          target = next;
-          continue;
-        }
-        if (response.statusCode != 200) throw ApiException(response.statusCode);
-        const limit = 16 * 1024 * 1024;
-        if ((response.contentLength ?? 0) > limit) {
-          throw const FormatException('字幕文件过大');
-        }
-        final bytes = BytesBuilder(copy: false);
-        await for (final chunk in response.stream.timeout(
-          const Duration(seconds: 30),
-        )) {
-          scope.check();
-          if (bytes.length + chunk.length > limit) {
-            throw const FormatException('字幕文件过大');
-          }
-          bytes.add(chunk);
-        }
-        scope.check();
-        return bytes.takeBytes();
-      }
-      throw const FormatException('字幕加载失败，请重试');
-    } catch (_) {
-      scope.check();
-      rethrow;
-    } finally {
-      scope._clients.remove(client);
-      client.close();
-    }
+    return readHttpBytes(client, address, scope: scope, headers: resourceHeaders(address),
+      limit: 16 * 1024 * 1024, sizeError: '字幕文件过大', addressError: '字幕加载失败，请重试',
+      requireOk: true);
   }
 
   /// Only same-server URLs may receive this server's token. External URLs retain

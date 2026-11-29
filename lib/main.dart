@@ -344,6 +344,7 @@ class _MobileShellState extends State<MobileShell> {
     final wide = MediaQuery.sizeOf(context).width >= 700;
     return Scaffold(
       body: Ambient(
+        contentBackground: tab == 0,
         child: SafeArea(
           bottom: false,
           child: Row(

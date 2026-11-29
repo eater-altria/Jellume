@@ -80,6 +80,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final hero = controller?.hero;
     final sections = controller?.sections.toList() ?? [];
     return Ambient(
+      contentBackground: true,
       image: hero == null ? null : api.artwork(hero, 'Backdrop', 1920),
       child: RefreshIndicator(
         onRefresh: load,
@@ -145,7 +146,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
             if (heroes.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   child: HeroCarousel(
                     server: server,
                     items: heroes,
@@ -160,7 +161,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
-                      padding: EdgeInsets.fromLTRB(22, 0, 22, 14),
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
                       child: Text(
                         context.tr('我的媒体'),
                         style: TextStyle(
@@ -202,47 +203,35 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                 ),
               ),
             if (sections.isNotEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                // Ambient already blurs this background. A second backdrop
-                // filter over the entire list adds an offscreen pass and a
-                // Column forces every horizontal row to build at once.
-                sliver: DecoratedSliver(
-                  decoration: glassDecoration(context, prominent: true),
-                  sliver: SliverPadding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    sliver: SliverList.builder(
-                      itemCount: sections.length,
-                      findChildIndexCallback: (key) {
-                        final index = sections.indexWhere(
-                          (entry) => ValueKey(entry.key) == key,
-                        );
-                        return index < 0 ? null : index;
-                      },
-                      itemBuilder: (context, index) {
-                        final entry = sections[index];
-                        return MediaSection(
-                          key: ValueKey(entry.key),
-                          active: isPageActive,
-                          server: server,
-                          title: entry.key == 'resume'
-                              ? context.tr('继续观看')
-                              : entry.key == 'next'
-                              ? context.tr('接下来')
-                              : context.tr('最新{0}', [
-                                  libraries
-                                          .where((l) => l.id == entry.key)
-                                          .firstOrNull
-                                          ?.name ??
-                                      '',
-                                ]),
-                          pager: entry.value,
-                          landscape: ['resume', 'next'].contains(entry.key),
-                        );
-                      },
-                    ),
-                  ),
-                ),
+              SliverList.builder(
+                itemCount: sections.length,
+                findChildIndexCallback: (key) {
+                  final index = sections.indexWhere(
+                    (entry) => ValueKey(entry.key) == key,
+                  );
+                  return index < 0 ? null : index;
+                },
+                itemBuilder: (context, index) {
+                  final entry = sections[index];
+                  return MediaSection(
+                    key: ValueKey(entry.key),
+                    active: isPageActive,
+                    server: server,
+                    title: entry.key == 'resume'
+                        ? context.tr('继续观看')
+                        : entry.key == 'next'
+                        ? context.tr('接下来')
+                        : context.tr('最新{0}', [
+                            libraries
+                                    .where((l) => l.id == entry.key)
+                                    .firstOrNull
+                                    ?.name ??
+                                '',
+                          ]),
+                    pager: entry.value,
+                    landscape: ['resume', 'next'].contains(entry.key),
+                  );
+                },
               ),
             if (!loading && error == null && libraries.isEmpty)
               SliverToBoxAdapter(
@@ -548,7 +537,7 @@ class _MediaSectionState extends State<MediaSection> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 8, 12),
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
             child: Row(
               children: [
                 Expanded(
@@ -602,7 +591,7 @@ class _MediaSectionState extends State<MediaSection> {
               child: ListView.separated(
                 key: PageStorageKey(widget.pager),
                 controller: scroll,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 scrollDirection: Axis.horizontal,
                 itemCount:
                     pager.items.length +
@@ -717,41 +706,31 @@ class LibraryTile extends StatelessWidget {
                         )
                       : fallback,
                 ),
-                Positioned(
-                  left: 8,
-                  right: 8,
-                  bottom: 8,
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Glass(
-                      effect: GlassEffect.surface,
-                      radius: 14,
-                      dark: hasImageBackdrop,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                if (hasImageBackdrop)
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Colors.black87],
                       ),
-                      child: Text(
-                        library.localizedName(context.strings),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: hasImageBackdrop
-                              ? Colors.white
-                              : Theme.of(context).colorScheme.onSurface,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                          shadows: hasImageBackdrop
-                              ? const [
-                                  Shadow(
-                                    color: Color(0x80000000),
-                                    blurRadius: 4,
-                                  ),
-                                ]
-                              : null,
-                        ),
-                      ),
+                    ),
+                  ),
+                PositionedDirectional(
+                  start: 14,
+                  end: 14,
+                  bottom: 10,
+                  child: Text(
+                    library.localizedName(context.strings),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: hasImageBackdrop
+                          ? Colors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
                     ),
                   ),
                 ),

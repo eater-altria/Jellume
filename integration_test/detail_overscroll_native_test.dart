@@ -18,7 +18,7 @@ final _movie = MediaItem({
   'Id': 'glass-example',
   'Name': '合成影片',
   'Type': 'Movie',
-  'Overview': '这一段合成简介用于检查滚动时面板的颜色。' * 15,
+  'Overview': '这一段合成简介用于检查滚动时的页面背景。' * 60,
 });
 
 class _MovieApi extends FixtureApi {
@@ -35,7 +35,7 @@ class _MovieApi extends FixtureApi {
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'detail glass retains its backdrop throughout Android top stretch',
+    'detail background remains visible throughout Android top stretch',
     (tester) async {
       await Glass.initialize();
       expect(Glass.shadersReady, isTrue);
@@ -57,6 +57,8 @@ void main() {
           );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('展开简介'));
+      await tester.pumpAndSettle();
       final scroll = tester
           .state<ScrollableState>(
             find
@@ -69,8 +71,7 @@ void main() {
           .position;
       expect(scroll.maxScrollExtent, greaterThan(0));
 
-      // A blank patch beside the short title travels with the overview card.
-      // Average its channels, so glyphs and the rounded rim cannot mask a black fill.
+      // Sample the page background beside the short title throughout the pull.
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
       Future<double> sample(String name) async {

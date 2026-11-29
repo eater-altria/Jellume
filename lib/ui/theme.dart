@@ -78,13 +78,11 @@ ThemeData createAppTheme(Color accent, Brightness brightness) {
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
-    // Snapshot glass-heavy routes during Android transitions while keeping
-    // interactive predictive back support.
+    // Snapshot the glass pages only once navigation starts.
     pageTransitionsTheme: PageTransitionsTheme(
       builders: {
         ...const PageTransitionsTheme().builders,
-        TargetPlatform.android:
-            const PredictiveBackFullscreenPageTransitionsBuilder(),
+        TargetPlatform.android: const ZoomPageTransitionsBuilder(),
       },
     ),
     colorScheme: ColorScheme.fromSeed(

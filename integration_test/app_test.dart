@@ -95,6 +95,13 @@ void main() {
       await frames(12);
       await waitFor(find.text('我的媒体'));
       await capture('03-home-native');
+      final homeScroll = Scrollable.of(tester.element(find.text('我的媒体')))
+          .position;
+      final homeOffset = homeScroll.pixels;
+      await Scrollable.ensureVisible(tester.element(find.text('我的媒体')));
+      await capture('home-media-sections');
+      homeScroll.jumpTo(homeOffset);
+      await frames();
       // Open the full movie library and verify real multi-page requests.
       await tester.tap(find.bySemanticsLabel('电影').first);
       await frames(10);
@@ -128,6 +135,36 @@ void main() {
       await frames(10);
       await waitFor(find.byType(DetailPage));
       await capture('05-detail-native');
+      final heroImage = find
+          .descendant(of: find.byType(FlexibleSpaceBar), matching: find.byType(Artwork))
+          .first;
+      final heroBounds = tester.getRect(heroImage);
+      final backBounds = tester.getRect(find.byType(GlassBackButton));
+      expect(heroBounds.top, closeTo(0, .1));
+      expect(heroBounds.contains(backBounds.center), isTrue);
+      final statusInset = MediaQuery.paddingOf(
+        tester.element(find.byType(DetailPage)),
+      ).top;
+      expect(backBounds.top, greaterThanOrEqualTo(statusInset));
+      final title = find
+          .descendant(
+            of: find.byType(DetailPage),
+            matching: find.byType(SelectableText),
+          )
+          .first;
+      final detailScroll = Scrollable.of(tester.element(title)).position;
+      detailScroll.jumpTo(heroBounds.height / 3);
+      await capture('detail-hero-mid-scroll');
+      expect(tester.getRect(heroImage).bottom, closeTo(tester.getTopLeft(title).dy - 8, 1));
+      detailScroll.jumpTo(heroBounds.height + 100);
+      await capture('detail-floating-back');
+      expect(tester.getRect(find.byType(GlassBackButton)), backBounds);
+      await Scrollable.ensureVisible(tester.element(title));
+      await capture('detail-media-sections');
+      expect(
+        tester.getBottomLeft(find.byType(GlassBackButton)).dy,
+        lessThanOrEqualTo(tester.getTopLeft(title).dy),
+      );
       final play = find.byType(FilledButton).first;
       await tester.ensureVisible(play);
       await tester.tap(play);
@@ -161,6 +198,10 @@ void main() {
         await frames(1);
       }
       await capture('11-player-landscape-native', 2);
+      if (find.byTooltip('更多播放设置').evaluate().isEmpty) {
+        await tester.tap(find.byType(Video));
+        await waitFor(find.byTooltip('更多播放设置'));
+      }
       await tester.tap(find.byTooltip('更多播放设置'));
       await frames(2);
       await capture('12-menu-landscape-native', 2);

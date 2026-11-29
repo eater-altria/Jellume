@@ -7,6 +7,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'http_transport.dart';
+
 /// Disposable image bytes only. Neither URLs nor account credentials are saved
 /// in the index. All index/file mutations are serialized; downloads are bounded.
 class ArtworkCache {
@@ -34,6 +36,8 @@ class ArtworkCache {
   final _entries = <String, _Entry>{};
   final _pending = <String, Future<Uint8List>>{};
   final _waiting = <Completer<void>>[];
+  RequestScope _scope = RequestScope();
+  http.Client? _client;
   int _active = 0, _generation = 0;
   int get generation => _generation;
   Directory? _root;
@@ -123,7 +127,7 @@ class ArtworkCache {
     } catch (_) {}
   }
 
-  Future<Uint8List> load(String url, String key, {int? generation}) async {
+  Future<Uint8List> load(String url, String key, {int? generation, Map<String,String> headers = const {}}) async {
     final requestGeneration = generation ?? _generation;
     if (requestGeneration != _generation) {
       throw const FormatException('Image request cancelled');
@@ -167,25 +171,26 @@ class ArtworkCache {
           _download(
             url,
             key,
-            requestGeneration,
+            requestGeneration, headers,
           ).then<void>((_) {}, onError: (Object _, StackTrace _) {}),
         );
       }
       return cached;
     }
-    return _download(url, key, requestGeneration);
+    return _download(url, key, requestGeneration, headers);
   }
 
-  Future<Uint8List> _download(String url, String key, int generation) {
+  Future<Uint8List> _download(String url, String key, int generation, Map<String,String> headers) {
     final pendingKey = '$generation/$key';
     return _pending.putIfAbsent(pendingKey, () {
-      return _fetch(url, key, generation).whenComplete(() {
+      return _fetch(url, key, generation, headers).whenComplete(() {
         _pending.remove(pendingKey);
       });
     });
   }
 
-  Future<Uint8List> _fetch(String url, String key, int generation) async {
+  Future<Uint8List> _fetch(String url, String key, int generation, Map<String,String> headers) async {
+    if (_waiting.length >= 256) throw const FormatException('Image queue full');
     if (_active >= 4) {
       final ready = Completer<void>();
       _waiting.add(ready);
@@ -193,48 +198,12 @@ class ArtworkCache {
     } else {
       _active++;
     }
-    final client = clientFactory();
     try {
-      if (generation != _generation) {
-        throw const FormatException('Image request cancelled');
-      }
-      var target = Uri.parse(url);
-      if (!['http', 'https'].contains(target.scheme) ||
-          target.userInfo.isNotEmpty) {
-        throw const FormatException('Invalid image address');
-      }
-      for (var hop = 0; hop < 4; hop++) {
-        final response = await client
-            .send(http.Request('GET', target)..followRedirects = false)
-            .timeout(const Duration(seconds: 20));
-        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
-          final location = response.headers['location'];
-          final next = location == null ? null : target.resolve(location);
-          // Never carry signed URLs or API credentials to another origin.
-          if (hop == 3 ||
-              next == null ||
-              next.origin != target.origin ||
-              next.userInfo.isNotEmpty) {
-            throw const FormatException('Unsafe image redirect');
-          }
-          target = next;
-          continue;
-        }
-        if (response.statusCode != 200 ||
-            (response.contentLength ?? 0) > maxImageBytes) {
-          throw const FormatException('Image unavailable');
-        }
-        final output = BytesBuilder(copy: false);
-        await for (final bytes in response.stream.timeout(
-          const Duration(seconds: 20),
-        )) {
-          if (output.length + bytes.length > maxImageBytes) {
-            throw const FormatException('Image too large');
-          }
-          output.add(bytes);
-        }
-        final bytes = output.takeBytes();
-        if (bytes.isEmpty) throw const FormatException('Empty image');
+      if (generation != _generation) throw const Cancelled();
+      final bytes = await readHttpBytes(_client ??= clientFactory(), Uri.parse(url),
+        limit: maxImageBytes, sizeError: 'Image too large', addressError: 'Unsafe image redirect',
+        timeout: const Duration(seconds: 20), requireOk: true, scope: _scope, headers: headers);
+      if (bytes.isEmpty) throw const FormatException('Empty image');
         if (generation == _generation && bytes.length <= maxBytes) {
           try {
             await _initialize();
@@ -256,13 +225,15 @@ class ArtworkCache {
           } catch (_) {}
         }
         return bytes;
-      }
-      throw const FormatException('Image redirect limit');
+    } on FormatException catch (e) {
+      // Uri.parse errors can include the original address.
+      if (const {'Image too large','Unsafe image redirect','Empty image'}.contains(e.message)) rethrow;
+      throw const FormatException('Invalid image address');
+    } on Cancelled {
+      throw const FormatException('Image request cancelled');
     } catch (_) {
-      // HTTP exceptions can contain token-bearing URLs. Keep diagnostics safe.
       throw const FormatException('Image unavailable');
     } finally {
-      client.close();
       if (_waiting.isNotEmpty) {
         _waiting.removeAt(0).complete();
       } else {
@@ -353,6 +324,14 @@ class ArtworkCache {
 
   Future<void> clear() async {
     _generation++;
+    _scope.cancel();
+    _scope = RequestScope();
+    _client?.close();
+    _client = null;
+    for (final waiter in _waiting) {
+      waiter.completeError(const FormatException('Image request cancelled'));
+    }
+    _waiting.clear();
     await _initialize();
     await _serial(() async {
       for (final key in _entries.keys.toList()) {

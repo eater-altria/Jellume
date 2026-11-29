@@ -1,15 +1,79 @@
 import 'dart:async';
 import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/ui/artwork_image.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/home.dart';
+
 import 'support/fixture_api.dart';
 
+class _SynopsisApi extends FixtureApi {
+  final movie = MediaItem({
+    'Id': 'short-film',
+    'Type': 'Movie',
+    'Name': '合成影片',
+    'Overview': '这段影片简介在宽屏可以完整显示，在窄屏大字号下需要展开。' * 3,
+  });
+  @override
+  Future<MediaItem> item(String id, RequestScope scope) async => movie;
+  @override
+  Future<MediaPage> similar(
+    String id,
+    RequestScope scope, {
+    int? limit,
+  }) async => MediaPage([], 0);
+}
+
 void main() {
+  testWidgets('synopsis disclosure follows available width and text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    SharedPreferences.setMockInitialValues({});
+    final api = _SynopsisApi();
+    final app = FixtureApp(await SharedPreferences.getInstance(), api);
+    addTearDown(app.dispose);
+    for (final wide in [true, false]) {
+      tester.view.physicalSize = Size(wide ? 900 : 360, 844);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            theme: wide ? ThemeData.light() : ThemeData.dark(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(wide ? 1 : 2)),
+              child: child!,
+            ),
+            home: DetailPage(server: fixtureServer, initial: api.movie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('展开简介'), wide ? findsNothing : findsOneWidget);
+      expect(
+        tester.getRect(find.byType(GlassBackButton)).bottom,
+        lessThan(tester.getRect(find.byType(SelectableText).first).top),
+      );
+    }
+    await tester.ensureVisible(find.text('展开简介'));
+    await tester.tap(find.text('展开简介'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text(api.movie.overview)).maxLines, isNull);
+    await tester.ensureVisible(find.text('收起简介'));
+    await tester.tap(find.text('收起简介'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text(api.movie.overview)).maxLines, 4);
+  });
+
   testWidgets(
     'artwork decodes to cover/contain without stretching or upscaling',
     (tester) async {
