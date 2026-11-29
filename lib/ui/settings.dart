@@ -1,10 +1,14 @@
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
+
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/client_identity.dart';
@@ -194,6 +198,7 @@ class SettingsDetail extends StatefulWidget {
 }
 
 class _SettingsDetailState extends State<SettingsDetail> {
+  late final _version = PackageInfo.fromPlatform().then((info) => info.version);
   http.Client? client;
   bool checking = false;
   AppMessage? updateMessage;
@@ -296,11 +301,11 @@ class _SettingsDetailState extends State<SettingsDetail> {
     trailing: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 160),
       child: DropdownButton<Object>(
-        value: key == 'language' && !appLanguageValues.contains(app.text(key))
-            ? 'system'
-            : key == 'libraryCoverSource'
-            ? app.libraryCoverSource
-            : app.settings[key],
+        value: (values ?? options).contains(app.settings[key])
+            ? app.settings[key]
+            : (values ?? options).contains(AppState.defaults[key])
+            ? AppState.defaults[key]
+            : (values ?? options).first,
         isExpanded: true,
         borderRadius: BorderRadius.circular(20),
         dropdownColor: Theme.of(context).colorScheme.surface,
@@ -331,39 +336,52 @@ class _SettingsDetailState extends State<SettingsDetail> {
     double max, {
     String unit = '',
     double scale = 1,
-  }) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-    child: Column(
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) => Row(
-            children: [
-              Expanded(
-                child: Text(title, style: const TextStyle(fontSize: 14)),
+  }) {
+    double? pending;
+    return StatefulBuilder(
+      builder: (context, local) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+        child: Column(
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  Expanded(
+                    child: Text(title, style: const TextStyle(fontSize: 14)),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * .5,
+                    ),
+                    child: Text(
+                      '${((pending ?? app.value(key)) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: secondaryText(context),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * .5,
-                ),
-                child: Text(
-                  '${(app.value(key) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 12, color: secondaryText(context)),
-                ),
-              ),
-            ],
-          ),
+            ),
+            Slider(
+              value: (pending ?? app.value(key)).clamp(min, max),
+              min: min,
+              max: max,
+              divisions: max - min >= 10 ? (max - min).round() : 20,
+              onChanged: (v) => local(() => pending = v),
+              onChangeEnd: (v) {
+                local(() => pending = null);
+                app.setSetting(key, v);
+              },
+            ),
+          ],
         ),
-        Slider(
-          value: app.value(key).clamp(min, max),
-          min: min,
-          max: max,
-          divisions: max - min >= 10 ? (max - min).round() : 20,
-          onChanged: (v) => app.setSetting(key, v),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
+
   Widget group(String title, List<Widget> children) => Padding(
     padding: const EdgeInsets.only(bottom: 20),
     child: Column(
@@ -386,7 +404,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
   );
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => s.settings)!;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Ambient(
@@ -514,10 +532,40 @@ class _SettingsDetailState extends State<SettingsDetail> {
                           ),
                         ),
                       ]),
+                      ListTile(
+                        title: Text(context.tr('恢复默认设置')),
+                        onTap: () async {
+                          final confirm = await showDialog<bool>(
+                            context: context,
+                            builder: (dialog) => GlassConfirmation(
+                              title: Text(dialog.tr('恢复默认设置')),
+                              content: Text(dialog.tr('将恢复显示、播放和弹幕等设置。')),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(dialog, false),
+                                  child: Text(dialog.tr('取消')),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(dialog, true),
+                                  child: Text(dialog.tr('确认')),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirm == true) await app.resetSettings();
+                        },
+                      ),
                       group(context.tr('关于与更新'), [
                         ListTile(
                           title: Text('Jellume'),
-                          subtitle: Text(context.tr('1.0.0 · Flutter 移动版')),
+                          subtitle: FutureBuilder<String>(
+                            future: _version,
+                            builder: (context, value) => Text(
+                              context.tr('{0} · Flutter 移动版', [
+                                value.data ?? '…',
+                              ]),
+                            ),
+                          ),
                         ),
                         Padding(
                           padding: const EdgeInsets.all(16),
@@ -774,7 +822,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                             context.tr('英文'),
                             context.tr('日语'),
                           ],
-                          values: ['默认', 'chi', 'eng', 'jpn'],
+                          values: ['auto', 'chi', 'eng', 'jpn'],
                         ),
                       ]),
                     ],
@@ -792,7 +840,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                             context.tr('英文'),
                             context.tr('关闭字幕'),
                           ],
-                          values: ['默认', '简体中文', '繁体中文', 'eng', '关闭'],
+                          values: ['auto', 'zh-Hans', 'zh-Hant', 'eng', 'off'],
                         ),
                         choices(
                           app,
@@ -869,7 +917,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                           4,
                           20,
                           unit: context.tr(' 秒'),
-                          scale: 1 / .7,
+                          scale: AppState.danmakuDurationScale,
                         ),
                         slider(
                           app,

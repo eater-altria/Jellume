@@ -15,7 +15,7 @@ import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/home.dart';
 import 'package:jellume/ui/library_poster_export_page.dart';
-import 'package:jellume/ui/poster_renderer.dart';
+import 'package:jellume/export/poster_renderer.dart';
 import 'support/fixture_api.dart';
 
 class PosterFixtureApi extends FixtureApi {
@@ -225,7 +225,7 @@ void main() {
         2,
         2,
       );
-      await expectLater(writer.finish(), throwsA(isA<FileSystemException>()));
+      await expectLater(writer.finish(), throwsFormatException);
     } finally {
       await directory.delete(recursive: true);
     }

@@ -63,6 +63,7 @@ mixin PageVisibility<T extends StatefulWidget> on State<T>
     implements RouteAware {
   late final _VisibilityBindingObserver _lifecycle = _VisibilityBindingObserver(
     (state) {
+      if (state == AppLifecycleState.inactive) return;
       _foreground = state == AppLifecycleState.resumed;
       _notifyVisibility();
     },

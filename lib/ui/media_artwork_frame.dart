@@ -46,7 +46,8 @@ class _MediaArtworkFrameState extends State<MediaArtworkFrame> {
     if (MediaQuery.highContrastOf(context)) return widget.child;
     final program = MediaArtworkFrame._program;
     var artwork = widget.child;
-    if (program != null) {
+    if (program != null &&
+        Theme.of(context).platform != TargetPlatform.android) {
       final size = (
         pixelRatio: MediaQuery.devicePixelRatioOf(context),
         radius: widget.radius,

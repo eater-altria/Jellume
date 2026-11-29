@@ -1,4 +1,5 @@
 import '../l10n/strings.dart';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +32,7 @@ class PlaybackTransportControls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             if (onRewind != null)
-              _button(context.tr('后退'), CupertinoIcons.gobackward_15, onRewind),
+              _button(context.tr('后退'), CupertinoIcons.gobackward, onRewind),
             if (showSwitch)
               _button(
                 context.tr('上一个视频'),
@@ -50,7 +51,7 @@ class PlaybackTransportControls extends StatelessWidget {
                 onNext,
               ),
             if (onForward != null)
-              _button(context.tr('前进'), CupertinoIcons.goforward_15, onForward),
+              _button(context.tr('前进'), CupertinoIcons.goforward, onForward),
             ...actions,
           ],
         ),

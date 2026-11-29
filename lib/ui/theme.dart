@@ -89,6 +89,9 @@ ThemeData createAppTheme(Color accent, Brightness brightness) {
       seedColor: accent,
       brightness: brightness,
       primary: primary,
+      onPrimary: primary.computeLuminance() > .179
+          ? Colors.black
+          : Colors.white,
       surface: surface,
       onSurface: foreground,
     ),
@@ -194,4 +197,9 @@ ThemeData createAppTheme(Color accent, Brightness brightness) {
       shape: const StadiumBorder(),
     ),
   );
+}
+
+Widget glassForeground(BuildContext context, bool dark, Widget child) {
+  if (!dark || isDark(context)) return child;
+  return Theme(data: ThemeData.dark(useMaterial3: true), child: child);
 }

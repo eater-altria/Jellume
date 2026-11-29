@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/api.dart';
@@ -81,7 +83,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
       setState(() {});
       return;
     }
-    final api = AppScope.of(context).api(server);
+    final api = AppScope.select(context, (s) => s.active)!.api(server);
     final term = query.text.trim();
     pager =
         MediaPager(

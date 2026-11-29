@@ -1,13 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
 import '../l10n/strings.dart';
 import '../core/api.dart';
+import '../core/state.dart';
 import '../core/models.dart';
 import '../ui/components.dart';
 import '../ui/playback_glass.dart';
@@ -22,6 +23,7 @@ import 'volume.dart';
 import 'gesture_surface.dart';
 import 'transport_controls.dart';
 import 'playback_window.dart';
+import 'playback_menus.dart';
 
 class PlayerPage extends StatefulWidget {
   final Server server;
@@ -51,6 +53,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final brightness = PlaybackBrightness();
   final volume = PlaybackVolume();
   late final PlaybackWindow playbackWindow;
+  int openMenus = 0;
   bool switching = false, gestureDragging = false;
   Timer? hide;
   bool controls = true,
@@ -103,7 +106,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     if (session != null) return;
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => s.settings)!;
     queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
       ..addListener(update)
       ..load();
@@ -114,6 +117,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             item: item,
             requestedSource: widget.sourceId,
             restart: widget.restart,
+            strings: context.strings,
           )
           ..addListener(update)
           ..open();
@@ -124,11 +128,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void subscriptionChanged() {
     if (subscription?.hasAccess != false || exiting) return;
-    exiting = true;
-    hide?.cancel();
-    final stopping = session?.stop();
-    if (stopping != null) unawaited(stopping.catchError((Object _) {}));
-    syncPlaybackWindow();
+    unawaited(exit());
   }
 
   void update() {
@@ -214,7 +214,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } catch (_) {}
     await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    if (mounted) Navigator.pop(context);
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == true) {
+      Navigator.pop(context);
+    } else if (route?.isActive == true) {
+      Navigator.of(context).removeRoute(route!);
+    }
   }
 
   Future<void> fullscreen() async {
@@ -240,6 +246,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> menu(String title, List<Widget> children) async {
     setState(() {
+      openMenus++;
       menuOpen = true;
       controls = true;
     });
@@ -273,283 +280,28 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       effect: GlassEffect.playback,
     );
     if (mounted) {
-      setState(() => menuOpen = false);
+      setState(() => menuOpen = --openMenus > 0);
       armHide();
     }
   }
 
-  void speeds() => menu(context.tr('播放速度'), [
-    for (final rate in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
-      ListTile(
-        title: Text('$rate×'),
-        trailing: session!.player.state.rate == rate
-            ? const Icon(CupertinoIcons.checkmark)
-            : null,
-        onTap: () {
-          session!.player.setRate(rate);
-          Navigator.pop(context);
-        },
-      ),
-  ]);
-  void audio() => menu(
-    context.tr('音轨'),
-    session!.player.state.tracks.audio
-        .map(
-          (track) => ListTile(
-            title: Text(
-              track.id == 'auto'
-                  ? context.tr('自动选择')
-                  : track.id == 'no'
-                  ? context.tr('关闭音频')
-                  : track.title ??
-                        track.language ??
-                        context.tr('音轨 {0}', [track.id]),
-            ),
-            subtitle: track.language == null ? null : Text(track.language!),
-            trailing: session!.player.state.track.audio.id == track.id
-                ? const Icon(CupertinoIcons.checkmark)
-                : null,
-            onTap: () {
-              session!.player.setAudioTrack(track);
-              if (session!.app.flag('rememberAudioTrack')) {
-                session!.app.preferences.setString(
-                  'audio/${widget.server.id}/${session!.source?['Id']}',
-                  track.id,
-                );
-              }
-              Navigator.pop(context);
-            },
-          ),
-        )
-        .toList(),
-  );
-  void subtitles() {
-    final s = session!;
-    final streams = s.externalSubtitles;
-    subtitleError = null;
-    menu(context.tr('字幕'), [
-      StatefulBuilder(
-        builder: (sheetContext, updateSheet) => Column(
-          children: [
-            if (subtitleLoading) const LinearProgressIndicator(),
-            if (subtitleError != null)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    readableError(subtitleError!, context.strings),
-                    style: const TextStyle(color: Colors.redAccent),
-                  ),
-                ),
-              ),
-            ...s.player.state.tracks.subtitle
-                .where(
-                  (track) => !s.serverSubtitleIndices.containsKey(track.id),
-                )
-                .map(
-                  (track) => ListTile(
-                    title: Text(
-                      track.id == 'auto'
-                          ? context.tr('自动选择')
-                          : track.id == 'no'
-                          ? context.tr('关闭字幕')
-                          : track.title ??
-                                track.language ??
-                                context.tr('字幕 {0}', [track.id]),
-                    ),
-                    subtitle: track.language == null
-                        ? null
-                        : Text(track.language!),
-                    trailing: s.player.state.track.subtitle.id == track.id
-                        ? const Icon(CupertinoIcons.checkmark)
-                        : null,
-                    onTap: subtitleLoading
-                        ? null
-                        : () => chooseSubtitle(
-                            sheetContext,
-                            updateSheet,
-                            s,
-                            () => s.selectSubtitle(track),
-                          ),
-                  ),
-                ),
-            for (final stream in streams)
-              ListTile(
-                title: Text(
-                  stream.title.isEmpty ? context.tr('外挂字幕') : stream.title,
-                ),
-                subtitle: Text(context.tr('服务器外挂字幕')),
-                trailing:
-                    s.selectedServerSubtitle != null &&
-                        s.selectedServerSubtitle == stream.index
-                    ? const Icon(CupertinoIcons.checkmark)
-                    : null,
-                onTap: subtitleLoading
-                    ? null
-                    : () => chooseSubtitle(
-                        sheetContext,
-                        updateSheet,
-                        s,
-                        () => s.selectServerSubtitle(stream),
-                      ),
-              ),
-            ListTile(
-              title: Text(context.tr('导入字幕文件')),
-              leading: const Icon(CupertinoIcons.folder),
-              onTap: subtitleLoading
-                  ? null
-                  : () async {
-                      final file = await FilePicker.platform.pickFiles(
-                        type: FileType.custom,
-                        allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
-                        withData: true,
-                      );
-                      if (file == null || !mounted || s.closed) return;
-                      final data = file.files.single.bytes;
-                      if (data == null) return;
-                      await s.selectSubtitle(
-                        SubtitleTrack.data(
-                          utf8.decode(data),
-                          title: file.files.single.name,
-                        ),
-                      );
-                      if (mounted) Navigator.pop(context);
-                    },
-            ),
-          ],
-        ),
-      ),
-    ]);
-  }
-
-  bool subtitleLoading = false;
-  Object? subtitleError;
-  Future<void> chooseSubtitle(
-    BuildContext sheetContext,
-    StateSetter updateSheet,
-    PlaybackSession s,
-    Future<void> Function() select,
-  ) async {
-    if (subtitleLoading || s.closed || exiting || switching) return;
-    updateSheet(() {
-      subtitleLoading = true;
-      subtitleError = null;
-    });
-    // Keep the exact sheet route: a late response must never pop the player or
-    // a newer menu if the user already dismissed the subtitle list.
-    final navigator = Navigator.of(sheetContext);
-    final route = ModalRoute.of(sheetContext);
-    try {
-      await select();
-      if (mounted &&
-          identical(session, s) &&
-          !s.closed &&
-          route?.isCurrent == true) {
-        navigator.pop();
-      }
-    } catch (error) {
-      if (mounted && identical(session, s) && !s.closed && !exiting) {
-        if (sheetContext.mounted && route?.isCurrent == true) {
-          updateSheet(() => subtitleError = error);
-        } else {
-          toast(context, readableError(error, context.strings));
-        }
-      }
-    } finally {
-      subtitleLoading = false;
-      if (sheetContext.mounted) updateSheet(() {});
+  PlaybackMenus? _menus;
+  PlaybackMenus get menus {
+    final current = session!;
+    if (_menus?.session != current) {
+      _menus = PlaybackMenus(
+        context,
+        current,
+        menu,
+        () => mounted && !exiting && !switching && identical(session, current),
+      );
     }
+    return _menus!;
   }
 
-  void chapters() => menu(context.tr('章节'), [
-    for (final chapter in item.chapters)
-      ListTile(
-        leading: SizedBox(
-          width: 88,
-          height: 50,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Artwork(
-              url: chapter['ImageTag'] != null
-                  ? session!.app
-                        .api(widget.server)
-                        .image(
-                          item.id,
-                          'Chapter',
-                          index: item.chapters.indexOf(chapter),
-                          tag: chapter['ImageTag'],
-                          width: 180,
-                        )
-                  : session!.app.api(widget.server).artwork(item, 'Thumb'),
-            ),
-          ),
-        ),
-        title: Text(
-          string(
-            chapter['Name'],
-            context.tr('章节 {0}', [item.chapters.indexOf(chapter) + 1]),
-          ),
-        ),
-        subtitle: Text(
-          clockTime(
-            Duration(
-              microseconds: number(chapter['StartPositionTicks']).toInt() ~/ 10,
-            ),
-          ),
-        ),
-        onTap: () {
-          session!.seek(
-            Duration(
-              microseconds: number(chapter['StartPositionTicks']).toInt() ~/ 10,
-            ),
-          );
-          Navigator.pop(context);
-        },
-      ),
-  ]);
-  void versions() => menu(context.tr('媒体版本与码率'), [
-    for (final source in item.sources)
-      ListTile(
-        title: Text(string(source['Name'], context.tr('原始版本'))),
-        trailing: source['Id'] == session!.source?['Id']
-            ? const Icon(CupertinoIcons.checkmark)
-            : null,
-        onTap: () {
-          final position = session!.player.state.position;
-          session!.open(sourceId: string(source['Id']), position: position);
-          Navigator.pop(context);
-        },
-      ),
-    const Divider(),
-    for (final rate in [
-      null,
-      80000000,
-      40000000,
-      20000000,
-      10000000,
-      5000000,
-      2000000,
-    ])
-      ListTile(
-        title: Text(
-          rate == null
-              ? context.tr('原画 · 直接播放')
-              : context.tr('{0} Mbps · 服务器转码', [rate ~/ 1000000]),
-        ),
-        trailing: session!.bitrate == rate
-            ? const Icon(CupertinoIcons.checkmark)
-            : null,
-        onTap: () {
-          session!.open(
-            maxBitrate: rate,
-            sourceId: string(session!.source?['Id']),
-            position: session!.player.state.position,
-          );
-          Navigator.pop(context);
-        },
-      ),
-  ]);
+  void subtitles() => menus.subtitles();
+  bool get subtitleLoading => _menus?.subtitleLoading ?? false;
+
   Future<void> screenshot() async {
     try {
       final s = session!;
@@ -597,7 +349,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               redirects: false,
               maxBytes: 16 * 1024 * 1024,
             );
-        result = parseDanmaku(xml);
+        result = await parseBoundedDanmaku(xml);
       } else {
         final base = s.app.text('danmakuApiUrl');
         if (base.isEmpty) throw const FormatException('请先在设置 → 弹幕中填写 API 地址');
@@ -609,7 +361,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         } else {
           foundChoices = await service.search(
             base,
-            media.seriesName.isEmpty ? media.name : media.seriesName,
+            media.seriesName.isEmpty
+                ? string(media.data['Name'])
+                : media.seriesName,
           );
         }
       }
@@ -635,6 +389,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> danmakuMenu() async {
     setState(() {
+      openMenus++;
       menuOpen = true;
       controls = true;
     });
@@ -678,7 +433,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         leading: const Icon(CupertinoIcons.arrow_clockwise),
                         onTap: () async {
                           await loadDanmaku();
-                          local(() {});
+                          if (context.mounted) local(() {});
                         },
                       ),
                       ListTile(
@@ -686,7 +441,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         leading: const Icon(CupertinoIcons.search),
                         onTap: () async {
                           await loadDanmaku(search: true);
-                          local(() {});
+                          if (context.mounted) local(() {});
                         },
                       ),
                       ListTile(
@@ -702,15 +457,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           try {
                             final bytes = result.files.single.bytes;
                             if (bytes == null) return;
-                            comments = parseDanmaku(utf8.decode(bytes));
+                            final owner = session;
+                            final parsed = await parseDanmakuFile(bytes);
+                            if (!mounted ||
+                                !context.mounted ||
+                                owner != session ||
+                                exiting ||
+                                switching) {
+                              return;
+                            }
+                            comments = parsed;
                             selectedChoice = null;
                             danmakuError = null;
                             session!.app.setSetting('danmakuEnabled', true);
                             setState(() {});
-                            local(() {});
+                            if (context.mounted) local(() {});
                           } catch (e) {
                             danmakuError = e;
-                            local(() {});
+                            if (context.mounted) local(() {});
                           }
                         },
                       ),
@@ -723,7 +487,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                               : null,
                           onTap: () async {
                             await loadDanmaku(choice: choice);
-                            local(() {});
+                            if (context.mounted) local(() {});
                           },
                         ),
                       ),
@@ -740,7 +504,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       effect: GlassEffect.playback,
     );
     if (mounted) {
-      setState(() => menuOpen = false);
+      setState(() => menuOpen = --openMenus > 0);
       armHide();
     }
   }
@@ -755,20 +519,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       controls = true;
     });
     hide?.cancel();
-    danmakuGeneration++;
-    danmakuScope.cancel();
-    danmakuService.close();
-    old.removeListener(update);
     syncPlaybackWindow();
     try {
-      await old.stop();
-      if (!mounted || exiting) return;
       final app = old.app;
-      final targetItem = app.current(widget.server, target);
+      final full = target.sources.isEmpty
+          ? await app.api(widget.server).item(target.id, old.scope)
+          : target;
+      if (!mounted || exiting) return;
+      final targetItem = app.current(widget.server, full);
       final replacement = PlaybackSession(
         app: app,
         server: widget.server,
         item: targetItem,
+        strings: context.strings,
       );
       try {
         await replacement.player.setRate(rate);
@@ -780,6 +543,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         replacement.dispose();
         return;
       }
+      danmakuGeneration++;
+      danmakuScope.cancel();
+      danmakuService.close();
+      old.removeListener(update);
       setState(() {
         item = targetItem;
         drag = null;
@@ -792,11 +559,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         danmakuLoading = false;
         danmakuService = DanmakuService();
         session = replacement..addListener(update);
-        switching = false;
       });
-      old.dispose();
+      try {
+        await old.stop();
+      } catch (_) {
+        // The replacement owns the controls even if native teardown fails.
+      } finally {
+        old.dispose();
+      }
+      if (!mounted || exiting) return;
+      setState(() => switching = false);
       queue!.select(item);
-      session!.open();
+      replacement.open();
       if (app.flag('danmakuEnabled')) loadDanmaku();
       armHide();
     } catch (e) {
@@ -813,7 +587,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       title: Text(context.tr('播放速度 · {0}×', [session!.player.state.rate])),
       onTap: () {
         Navigator.pop(context);
-        speeds();
+        menus.speeds();
       },
     ),
     ListTile(
@@ -821,7 +595,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       title: Text(context.tr('音轨')),
       onTap: () {
         Navigator.pop(context);
-        audio();
+        menus.audio();
       },
     ),
     ListTile(
@@ -837,7 +611,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       title: Text(context.tr('媒体版本与码率')),
       onTap: () {
         Navigator.pop(context);
-        versions();
+        menus.versions();
       },
     ),
     if (item.chapters.isNotEmpty)
@@ -846,7 +620,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         title: Text(context.tr('章节')),
         onTap: () {
           Navigator.pop(context);
-          chapters();
+          menus.chapters();
         },
       ),
     ListTile(
@@ -976,8 +750,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final state = s?.player.state;
     final compact = playbackWindow.compact;
     return PopScope(
+      canPop: false,
       onPopInvokedWithResult: (popped, _) {
-        if (popped) session?.stop();
+        if (!popped) unawaited(exit());
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -1006,15 +781,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   if (!compact &&
                       s.app.flag('danmakuEnabled') &&
                       comments.isNotEmpty)
-                    DanmakuLayer(
-                      comments: comments,
-                      time:
-                          (state?.position.inMilliseconds ?? 0) / 1000 +
-                          s.app.value('danmakuOffset'),
-                      duration: s.app.value('danmakuDuration') / .7,
-                      fontSize: s.app.value('danmakuFontSize'),
-                      area: s.app.value('danmakuArea'),
-                      opacity: s.app.value('danmakuOpacity'),
+                    ListenableBuilder(
+                      listenable: s.progress,
+                      builder: (_, _) => DanmakuLayer(
+                        comments: comments,
+                        time:
+                            s.player.state.position.inMilliseconds / 1000 +
+                            s.app.value('danmakuOffset'),
+                        duration:
+                            s.app.value('danmakuDuration') *
+                            AppState.danmakuDurationScale,
+                        fontSize: s.app.value('danmakuFontSize'),
+                        area: s.app.value('danmakuArea'),
+                        opacity: s.app.value('danmakuOpacity'),
+                      ),
                     ),
                   if (!compact)
                     IgnorePointer(
@@ -1152,86 +932,106 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                             padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                             child: LayoutBuilder(
                               builder: (context, c) {
-                                final duration = state!.duration.inMilliseconds
-                                    .toDouble();
-                                final progress =
-                                    drag ??
-                                    state.position.inMilliseconds.toDouble();
                                 return Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Text(
-                                          clockTime(
-                                            Duration(
-                                              milliseconds: progress.round(),
+                                    ListenableBuilder(
+                                      listenable: s.progress,
+                                      builder: (context, _) {
+                                        final state = s.player.state;
+                                        final duration = state
+                                            .duration
+                                            .inMilliseconds
+                                            .toDouble();
+                                        final progress =
+                                            drag ??
+                                            state.position.inMilliseconds
+                                                .toDouble();
+                                        return Row(
+                                          children: [
+                                            Text(
+                                              clockTime(
+                                                Duration(
+                                                  milliseconds: progress
+                                                      .round(),
+                                                ),
+                                              ),
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 11,
+                                              ),
                                             ),
-                                          ),
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                        Expanded(
-                                          child: SliderTheme(
-                                            data: SliderTheme.of(context).copyWith(
-                                              trackHeight: 3,
-                                              thumbShape:
-                                                  const RoundSliderThumbShape(
-                                                    enabledThumbRadius: 5,
-                                                  ),
-                                              overlayShape:
-                                                  const RoundSliderOverlayShape(
-                                                    overlayRadius: 14,
-                                                  ),
+                                            Expanded(
+                                              child: SliderTheme(
+                                                data: SliderTheme.of(context).copyWith(
+                                                  trackHeight: 3,
+                                                  thumbShape:
+                                                      const RoundSliderThumbShape(
+                                                        enabledThumbRadius: 5,
+                                                      ),
+                                                  overlayShape:
+                                                      const RoundSliderOverlayShape(
+                                                        overlayRadius: 14,
+                                                      ),
+                                                ),
+                                                child: Slider(
+                                                  value: duration <= 0
+                                                      ? 0
+                                                      : progress.clamp(
+                                                          0,
+                                                          duration,
+                                                        ),
+                                                  max: duration <= 0
+                                                      ? 1
+                                                      : duration,
+                                                  secondaryTrackValue:
+                                                      duration <= 0
+                                                      ? 0
+                                                      : state
+                                                            .buffer
+                                                            .inMilliseconds
+                                                            .toDouble()
+                                                            .clamp(0, duration),
+                                                  activeColor: Colors.white,
+                                                  secondaryActiveColor: Colors
+                                                      .white
+                                                      .withValues(alpha: .38),
+                                                  inactiveColor: Colors.white
+                                                      .withValues(alpha: .18),
+                                                  onChangeStart: (_) {
+                                                    hide?.cancel();
+                                                  },
+                                                  onChanged: duration <= 0
+                                                      ? null
+                                                      : (value) => setState(
+                                                          () => drag = value,
+                                                        ),
+                                                  onChangeEnd: (value) {
+                                                    s.seek(
+                                                      Duration(
+                                                        milliseconds: value
+                                                            .round(),
+                                                      ),
+                                                    );
+                                                    setState(() => drag = null);
+                                                    armHide();
+                                                  },
+                                                ),
+                                              ),
                                             ),
-                                            child: Slider(
-                                              value: duration <= 0
-                                                  ? 0
-                                                  : progress.clamp(0, duration),
-                                              max: duration <= 0 ? 1 : duration,
-                                              secondaryTrackValue: duration <= 0
-                                                  ? 0
-                                                  : state.buffer.inMilliseconds
-                                                        .toDouble()
-                                                        .clamp(0, duration),
-                                              activeColor: Colors.white,
-                                              secondaryActiveColor: Colors.white
-                                                  .withValues(alpha: .38),
-                                              inactiveColor: Colors.white
-                                                  .withValues(alpha: .18),
-                                              onChangeStart: (_) {
-                                                hide?.cancel();
-                                              },
-                                              onChanged: duration <= 0
-                                                  ? null
-                                                  : (value) => setState(
-                                                      () => drag = value,
-                                                    ),
-                                              onChangeEnd: (value) {
-                                                s.seek(
-                                                  Duration(
-                                                    milliseconds: value.round(),
-                                                  ),
-                                                );
-                                                setState(() => drag = null);
-                                                armHide();
-                                              },
+                                            Text(
+                                              clockTime(state.duration),
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 11,
+                                              ),
                                             ),
-                                          ),
-                                        ),
-                                        Text(
-                                          clockTime(state.duration),
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 11,
-                                          ),
-                                        ),
-                                      ],
+                                          ],
+                                        );
+                                      },
                                     ),
                                     PlaybackTransportControls(
-                                      playing: state.playing,
+                                      playing: state!.playing,
                                       showSwitch:
                                           s.app.flag('showSwitchMediaButton') &&
                                           queue?.hasContext == true,
@@ -1260,7 +1060,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                   c.maxWidth > 600)
                                           ? () {
                                               s.seek(
-                                                state.position -
+                                                s.player.state.position -
                                                     Duration(
                                                       seconds: s.app
                                                           .value(
@@ -1278,7 +1078,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                   c.maxWidth > 600)
                                           ? () {
                                               s.seek(
-                                                state.position +
+                                                s.player.state.position +
                                                     Duration(
                                                       seconds: s.app
                                                           .value(

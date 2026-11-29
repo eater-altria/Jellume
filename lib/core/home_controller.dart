@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
 import 'api.dart';
 import 'models.dart';
 import 'pagination.dart';
@@ -52,13 +54,13 @@ class HomeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<MediaPage> _fetch(String key, int offset, RequestScope scope) {
-    if (key == 'resume') return api.resume(offset, scope);
-    if (key == 'next') return api.nextUp(offset, scope);
-    final library = libraries.firstWhere((l) => l.id == key);
-    return api.query({
-      'ParentId': library.id,
-      'IncludeItemTypes': libraryTypes(library),
+  static PageFetcher _fetcher(MediaApi api, String key, MediaItem? library) {
+    if (key == 'resume') return api.resume;
+    if (key == 'next') return api.nextUp;
+    final types = libraryTypes(library!);
+    return (offset, scope) => api.query({
+      'ParentId': key,
+      'IncludeItemTypes': types,
       'StartIndex': offset,
       'Limit': 24,
       'SortBy': 'DateCreated,SortName',
@@ -74,8 +76,8 @@ class HomeController extends ChangeNotifier {
         key != 'next' &&
         !identical(_heroRows[key], pager.items)) {
       _heroes = null;
+      if (!loading && !disposed) notifyListeners();
     }
-    if (!disposed) notifyListeners();
   }
 
   Future<void> refresh() async {
@@ -108,7 +110,7 @@ class HomeController extends ChangeNotifier {
         final existing = rows[key];
         if (existing == null) {
           final pager = MediaPager(
-            (offset, scope) => _fetch(key, offset, scope),
+            _fetcher(api, key, libraries.where((l) => l.id == key).firstOrNull),
           );
           pager.addListener(() => _rowChanged(key, pager));
           rows[key] = pager;
@@ -116,7 +118,6 @@ class HomeController extends ChangeNotifier {
         } else {
           // Preserve the pager, foreground cards and scroll controller while
           // replacing its first page. Do not append a pagination spinner.
-          existing.cancel();
           requests.add(existing.load(refresh: true));
         }
       }

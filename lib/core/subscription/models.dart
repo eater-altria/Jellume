@@ -12,33 +12,16 @@ class BillingFailure implements Exception {
   const BillingFailure(this.problem);
 }
 
-class BillingPeriod {
-  final int count;
-  final String unit;
-  const BillingPeriod(this.count, this.unit);
-
-  static BillingPeriod? parse(String? iso) {
-    final match = RegExp(r'^P([1-9][0-9]*)([DWMY])$').firstMatch(iso ?? '');
-    return match == null
-        ? null
-        : BillingPeriod(int.parse(match[1]!), match[2]!);
-  }
-}
-
 class SubscriptionPlan {
   final String id, title, price;
-  final BillingPeriod? period;
-  final BillingPeriod? trial;
   final bool lifetime, appTrial;
 
   /// Historical subscriptions grant access, but only lifetime is sold now.
   bool get availableForPurchase => lifetime || appTrial;
-  const SubscriptionPlan({
+  const SubscriptionPlan.unavailable({
     required this.id,
     required this.title,
     required this.price,
-    required BillingPeriod this.period,
-    this.trial,
   }) : lifetime = false,
        appTrial = false;
 
@@ -46,18 +29,14 @@ class SubscriptionPlan {
     required this.id,
     required this.title,
     required this.price,
-  }) : period = null,
-       trial = null,
-       lifetime = true,
+  }) : lifetime = true,
        appTrial = false;
 
   const SubscriptionPlan.appTrial({
     required this.id,
     required this.title,
     required this.price,
-  }) : period = null,
-       trial = const BillingPeriod(7, 'D'),
-       lifetime = false,
+  }) : lifetime = false,
        appTrial = true;
 }
 

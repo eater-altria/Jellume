@@ -98,22 +98,32 @@ class ArtworkImageKey {
 
 /// Shares disk bytes across decode sizes, with separate decoded memory entries
 /// for accounts and cache generations. Failures stay retryable.
-class CachedArtworkImage extends ImageProvider<CachedArtworkImage> {
+typedef CachedArtworkKey = (String, String, ArtworkCache, int);
+
+class CachedArtworkImage extends ImageProvider<CachedArtworkKey> {
   final String url, account;
+  final Map<String, String> headers;
   final ArtworkCache cache;
   final int generation;
   late final Future<String> _diskKey = cache.keyFor(url, account);
 
-  CachedArtworkImage(this.url, {this.account = '', ArtworkCache? cache})
-    : cache = cache ?? ArtworkCache.instance,
-      generation = (cache ?? ArtworkCache.instance).generation;
+  CachedArtworkImage(
+    this.url, {
+    this.account = '',
+    this.headers = const {},
+    ArtworkCache? cache,
+  }) : cache = cache ?? ArtworkCache.instance,
+       generation = (cache ?? ArtworkCache.instance).generation;
+
+  CachedArtworkKey get identity => (url, account, cache, generation);
 
   @override
-  Future<CachedArtworkImage> obtainKey(ImageConfiguration configuration) {
+  Future<CachedArtworkKey> obtainKey(ImageConfiguration configuration) {
     // Route visibility changes resolve the image again. A memory hit must
     // return its existing stream before Flutter builds the first return frame.
-    unawaited(_diskKey.then(cache.touch));
-    return SynchronousFuture(this);
+
+    cache.noteUse(url,account);
+    return SynchronousFuture(identity);
   }
 
   @override
@@ -129,16 +139,21 @@ class CachedArtworkImage extends ImageProvider<CachedArtworkImage> {
 
   @override
   ImageStreamCompleter loadImage(
-    CachedArtworkImage key,
+    CachedArtworkKey key,
     ImageDecoderCallback decode,
   ) {
-    return MultiFrameImageStreamCompleter(codec: key._decode(decode), scale: 1);
+    return MultiFrameImageStreamCompleter(codec: _decode(decode), scale: 1);
   }
 
   Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
     try {
       final digest = await _diskKey;
-      final bytes = await cache.load(url, digest, generation: generation);
+      final bytes = await cache.load(
+        url,
+        digest,
+        generation: generation,
+        headers: headers,
+      );
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       try {
         return await decode(buffer);
@@ -147,7 +162,7 @@ class CachedArtworkImage extends ImageProvider<CachedArtworkImage> {
         rethrow;
       }
     } catch (_) {
-      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(identity));
       rethrow;
     }
   }

@@ -44,7 +44,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     if (controller != null || widget.server == null) return;
     controller =
         HomeController(
-            AppScope.of(context).api(widget.server!),
+            AppScope.select(context, (s) => s.active)!.api(widget.server!),
             active: isPageActive,
           )
           ..addListener(update)
@@ -75,13 +75,17 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
         retry: null,
       );
     }
-    final api = AppScope.of(context).api(server);
+    final app = AppScope.select(
+      context,
+      (s) => (s.active, s.revision, s.flag('showPreviewImage')),
+    )!;
+    final api = app.api(server);
     final heroes = controller?.heroes ?? <MediaItem>[];
     final hero = controller?.hero;
     final sections = controller?.sections.toList() ?? [];
     return Ambient(
       contentBackground: true,
-      image: hero == null ? null : api.artwork(hero, 'Backdrop', 1920),
+      image: hero == null ? null : api.artwork(hero, 'Backdrop', 480),
       child: RefreshIndicator(
         onRefresh: load,
         child: CustomScrollView(
@@ -96,26 +100,28 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                     tooltip: context.tr('选择服务器'),
                     onPressed: () => sheet(
                       context,
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SheetHeader(context.tr('切换服务器')),
-                          ...AppScope.of(context).servers.map(
-                            (s) => ListTile(
-                              leading: ServerIcon(s.protocol),
-                              title: Text(s.name),
-                              subtitle: Text(s.userName),
-                              trailing: s.id == server.id
-                                  ? const Icon(CupertinoIcons.checkmark)
-                                  : null,
-                              onTap: () {
-                                AppScope.of(context).select(s);
-                                Navigator.pop(context);
-                              },
+                      SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SheetHeader(context.tr('切换服务器')),
+                            ...app.servers.map(
+                              (s) => ListTile(
+                                leading: ServerIcon(s.protocol),
+                                title: Text(s.name),
+                                subtitle: Text(s.userName),
+                                trailing: s.id == server.id
+                                    ? const Icon(CupertinoIcons.checkmark)
+                                    : null,
+                                onTap: () {
+                                  app.select(s);
+                                  Navigator.pop(context);
+                                },
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 18),
-                        ],
+                            const SizedBox(height: 18),
+                          ],
+                        ),
                       ),
                     ),
                     icon: const Icon(CupertinoIcons.square_stack_3d_up),
@@ -179,8 +185,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                         separatorBuilder: (_, _) => const SizedBox(width: 12),
                         itemBuilder: (context, i) {
                           final lib = libraries[i];
-                          final image =
-                              AppScope.of(context).flag('showPreviewImage')
+                          final image = app.flag('showPreviewImage')
                               ? api.artwork(lib)
                               : null;
                           return LibraryTile(
@@ -225,7 +230,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                             libraries
                                     .where((l) => l.id == entry.key)
                                     .firstOrNull
-                                    ?.name ??
+                                    ?.localizedName(context.strings) ??
                                 '',
                           ]),
                     pager: entry.value,
@@ -324,7 +329,9 @@ class _HeroCarouselState extends State<HeroCarousel> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) => SizedBox(
-      height: c.maxWidth < 600 ? 390 : 420,
+      height:
+          (c.maxWidth < 600 ? 390 : 420) +
+          (MediaQuery.textScalerOf(context).scale(29) - 29).clamp(0, 160) * 5,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(30),
         child: Stack(
@@ -338,7 +345,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
               },
               itemBuilder: (context, i) {
                 final item = widget.items[i];
-                final app = AppScope.of(context);
+                final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
                 final api = app.api(widget.server);
                 return GestureDetector(
                   onTap: () => openMedia(context, widget.server, item),
@@ -526,7 +533,12 @@ class _MediaSectionState extends State<MediaSection> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.pager,
+    builder: (context, _) => _section(context),
+  );
+
+  Widget _section(BuildContext context) {
     final pager = widget.pager;
     if (!pager.loading && pager.error == null && pager.items.isEmpty) {
       return const SizedBox.shrink();
@@ -638,7 +650,7 @@ class LibraryTile extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => (s.flag('showPreviewImage'),s.libraryCoverSource,s.flag('thumbnailFill')))!;
     final preview = app.flag('showPreviewImage');
     final useServerCover =
         preview && app.libraryCoverSource == 'server' && cover != null;

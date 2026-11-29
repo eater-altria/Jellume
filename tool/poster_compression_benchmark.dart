@@ -9,8 +9,8 @@ import 'package:jellume/core/api.dart';
 import 'package:jellume/core/library_poster_export.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/l10n/strings.dart';
-import 'package:jellume/ui/poster_compression.dart';
-import 'package:jellume/ui/poster_renderer.dart';
+import 'package:jellume/export/poster_decoder.dart';
+import 'package:jellume/export/poster_renderer.dart';
 import '../test/poster_compression_test.dart' show detailedImage;
 import '../test/support/fixture_api.dart' show fixtureServer;
 
@@ -30,20 +30,20 @@ void main() {
         final directory = Directory('.tmp/poster-compression-benchmark');
         await directory.create(recursive: true);
         final original = img.encodePng(detailedImage(1440, 2160));
-        final compressed = await compressPoster(original, RequestScope());
+        final decoded = await decodePoster(original, RequestScope());
         final report = <String, Object>{
           'source': {
             'width': 1440,
             'height': 2160,
             'pngBytes': original.length,
           },
-          'compressedSource': {
-            'width': compressed.width,
-            'height': compressed.height,
-            'jpegBytes': compressed.bytes.length,
+          'decodedSource': {
+            'width': decoded.width,
+            'height': decoded.height,
           },
           'titles': 75,
         };
+        decoded.dispose();
         for (final format in PosterExportFormat.values) {
           final watch = Stopwatch()..start();
           final result = await const PosterRenderer(AppStrings.source).export(

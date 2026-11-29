@@ -1,8 +1,10 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+
 import 'api.dart';
 import 'models.dart';
 
@@ -13,8 +15,34 @@ class AppState extends ChangeNotifier {
   String? activeId;
   int revision = 0;
   final Map<String, Json> userData = {};
+  int cardSettingsRevision = 0, favoriteRevision = 0;
+  Future<void> _settingWrites = Future.value();
+  static const cardSettings = {
+    'showFolderTime',
+    'showMediaDuration',
+    'showFileSize',
+    'showFrameRate',
+    'showResolution',
+    'simplifyResolution',
+    'showPreviewImage',
+    'preferEmbeddedCover',
+    'previewTimePercent',
+    'showNewBadge',
+    'showHdrBadge',
+    'showPlayProgress',
+    'thumbnailFill',
+  };
+  Object? _decode(Object? raw) {
+    if (raw is! String) return null;
+    try {
+      return jsonDecode(raw);
+    } on FormatException {
+      return null;
+    }
+  }
+
   Json settings = {...defaults};
-  final Map<String, MediaApi> _apis = {};
+  final Map<Server, MediaApi> _apis = {};
   AppState(this.preferences, {FlutterSecureStorage? secure})
     : secure = secure ?? const FlutterSecureStorage();
   static const defaults = <String, dynamic>{
@@ -22,7 +50,6 @@ class AppState extends ChangeNotifier {
     'themeMode': 'system',
     'language': 'system',
     'defaultModule': 0,
-    'showItemCountInTitle': false,
     'showFolderTime': false,
     'previewTimePercent': 10,
     'preferEmbeddedCover': true,
@@ -39,7 +66,6 @@ class AppState extends ChangeNotifier {
     'showResolution': true,
     'simplifyResolution': true,
     'resumeFromLastPosition': true,
-    'preciseSeek': false,
     'rewindSeconds': 15,
     'forwardSeconds': 15,
     'playerCacheSizeMB': 150,
@@ -48,17 +74,15 @@ class AppState extends ChangeNotifier {
     'showSkipButtons': false,
     'showSwitchMediaButton': true,
     'showScreenshotButton': true,
-    'showPlayTitleToast': true,
     'swipeSeekSecondsPerScreen': 120,
     'longPressLeftRate': 0.5,
     'longPressRightRate': 2.0,
     'preferHwDecode': true,
     'screenshotFormat': 'jpg',
-    'jpegQuality': 80,
     'rememberAudioTrack': true,
-    'preferredAudioLanguage': '默认',
+    'preferredAudioLanguage': 'auto',
     'rememberSubtitle': true,
-    'preferredSubtitleLanguage': '默认',
+    'preferredSubtitleLanguage': 'auto',
     'externalSubtitleRule': 'sameFolderSameName',
     'danmakuEnabled': false,
     'danmakuSource': 'server',
@@ -77,34 +101,80 @@ class AppState extends ChangeNotifier {
   Server? get active =>
       servers.where((s) => s.id == activeId).firstOrNull ?? servers.firstOrNull;
   MediaApi api(Server server) =>
-      _apis.putIfAbsent(server.id, () => MediaApi(server));
+      _apis.putIfAbsent(server, () => MediaApi(server));
+  @override
+  void dispose() {
+    for (final api in _apis.values) {
+      api.close();
+    }
+    _apis.clear();
+    super.dispose();
+  }
+
+  static const danmakuDurationScale = 1 / .7;
+  static String _languageId(String value) => switch (value) {
+    '默认' => 'auto',
+    '关闭' => 'off',
+    '简体中文' => 'zh-Hans',
+    '繁体中文' => 'zh-Hant',
+    _ => value,
+  };
   Future<void> load() async {
-    final raw = preferences.getString('settings');
+    final raw = preferences.get('settings');
     if (raw != null) {
-      settings = {...defaults, ...object(jsonDecode(raw))};
-      if (settings.remove('audioBoost') != null) {
+      settings = {...defaults, ...object(_decode(raw))};
+      var migrated = settings.remove('audioBoost') != null;
+      for (final key in [
+        'preferredAudioLanguage',
+        'preferredSubtitleLanguage',
+      ]) {
+        final old = settings[key];
+        final next = _languageId(string(old, 'auto'));
+        if (next != old) {
+          settings[key] = next;
+          migrated = true;
+        }
+      }
+      if (migrated) {
         await preferences.setString('settings', jsonEncode(settings));
       }
     }
     final saved = await secure.read(key: 'servers');
     if (saved != null) {
-      servers = (jsonDecode(saved) as List)
-          .map((s) => Server.fromJson(object(s)))
-          .toList();
+      final list = _decode(saved);
+      if (list is List) {
+        servers = list
+            .whereType<Map>()
+            .map((s) => Server.fromJson(object(s)))
+            .toList();
+      }
     }
-    activeId = preferences.getString('activeServer');
+    final savedActive = preferences.get('activeServer');
+    activeId = savedActive is String ? savedActive : null;
   }
 
   Future<void> setSetting(String key, Object value) async {
+    if (settings[key] == value) return;
+    if (cardSettings.contains(key)) cardSettingsRevision++;
     settings = {...settings, key: value};
     notifyListeners();
-    await preferences.setString('settings', jsonEncode(settings));
+    await _persistSettings();
   }
 
   Future<void> resetSettings() async {
+    cardSettingsRevision++;
     settings = {...defaults};
     notifyListeners();
-    await preferences.setString('settings', jsonEncode(settings));
+    await _persistSettings();
+  }
+
+  Future<void> _persistSettings() {
+    final snapshot = jsonEncode(settings);
+    final written = _settingWrites.then((_) async {
+      await preferences.setString('settings', snapshot);
+    });
+    _settingWrites = written.catchError((Object _) {});
+    return written;
   }
 
   Future<void> select(Server server) async {
@@ -119,7 +189,7 @@ class AppState extends ChangeNotifier {
       value: jsonEncode(next.map((s) => s.toJson()).toList()),
     );
     for (final old in servers) {
-      if (!next.any((s) => identical(s, old))) _apis.remove(old.id);
+      if (!next.any((s) => identical(s, old))) _apis.remove(old)?.close();
     }
     servers = List.unmodifiable(next);
     revision++;
@@ -164,7 +234,9 @@ class AppState extends ChangeNotifier {
       clientName: existing?.clientName ?? '',
     );
     final api = MediaApi(draft);
-    final result = await api.login(username, password, scope);
+    final result = await api
+        .login(username, password, scope)
+        .whenComplete(api.close);
     scope.check();
     final user = object(result['User']);
     final authenticated = Server.fromJson({
@@ -173,15 +245,16 @@ class AppState extends ChangeNotifier {
       'userName': string(user['Name']).trim().isEmpty ? username : user['Name'],
       'token': result['AccessToken'],
     });
+    final metadata = MediaApi(authenticated);
     var info = <String, dynamic>{};
     try {
-      info = object(
-        await MediaApi(authenticated).get('/System/Info/Public', scope: scope),
-      );
+      info = object(await metadata.get('/System/Info/Public', scope: scope));
     } on Cancelled {
       rethrow;
     } catch (_) {
       /* Valid login survives unavailable public metadata. */
+    } finally {
+      metadata.close();
     }
     scope.check();
     final server = Server(
@@ -214,6 +287,8 @@ class AppState extends ChangeNotifier {
 
   String _userDataKey(Server server, String itemId) =>
       '${server.id}/${server.userId}/${server.deviceId}/${server.token.hashCode}/$itemId';
+  Json? itemPatch(Server server, MediaItem item) =>
+      userData[_userDataKey(server, item.id)];
   MediaItem current(Server server, MediaItem item) =>
       userData.containsKey(_userDataKey(server, item.id))
       ? item.withUserData(userData[_userDataKey(server, item.id)]!)
@@ -229,14 +304,15 @@ class AppState extends ChangeNotifier {
       return;
     }
     final key = _userDataKey(server, item.id);
-    userData[key] = {...?userData[key], ...patch};
+    if (patch.containsKey('IsFavorite')) favoriteRevision++;
+    userData[key] = {...?userData.remove(key), ...patch};
+    if (userData.length > 4096) userData.remove(userData.keys.first);
     notifyListeners();
   }
 
   Json libraryPreference(Server server, String id) => object(
-    jsonDecode(
-      preferences.getString('library/${server.id}/${server.userId}/$id') ??
-          '{}',
+    _decode(
+      preferences.get('library/${server.id}/${server.userId}/$id') ?? '{}',
     ),
   );
   Future<void> saveLibraryPreference(Server server, String id, Json value) =>

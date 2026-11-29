@@ -1,24 +1,28 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+
 import 'catalog.dart';
 
 /// UI languages use stable identifiers independent of translated labels.
-const appLanguageValues = ['system', 'zh-Hans', 'zh-Hant', 'ja', 'en'];
-const appLanguageNames = ['跟随系统', '简体中文', '繁體中文', '日本語', 'English'];
-const appSupportedLocales = [
-  Locale('en'),
-  Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
-  Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
-  Locale('ja'),
-];
-
-Locale? appLocale(String preference) => switch (preference) {
-  'zh-Hans' => appSupportedLocales[1],
-  'zh-Hant' => appSupportedLocales[2],
-  'ja' => appSupportedLocales[3],
-  'en' => appSupportedLocales[0],
-  _ => null,
+const _languages = {
+  'zh-Hans': (
+    '简体中文',
+    Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
+  ),
+  'zh-Hant': (
+    '繁體中文',
+    Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+  ),
+  'ja': ('日本語', Locale('ja')),
+  'en': ('English', Locale('en')),
 };
+final appLanguageValues = List.unmodifiable(['system', ..._languages.keys])
+    .cast<String>();
+final appLanguageNames = ['跟随系统', ..._languages.values.map((v) => v.$1)];
+final appSupportedLocales = List<Locale>.unmodifiable(
+  _languages.values.map((v) => v.$2),
+);
+Locale? appLocale(String preference) => _languages[preference]?.$2;
 
 /// Explicit scripts take priority; region-only Chinese uses traditional in
 /// Taiwan, Hong Kong and Macao. Try each system preference before English.
@@ -26,19 +30,19 @@ Locale resolveAppLocale(List<Locale>? preferred, Iterable<Locale> supported) {
   for (final locale in preferred ?? const <Locale>[]) {
     switch (locale.languageCode.toLowerCase()) {
       case 'en':
-        return appSupportedLocales[0];
+        return const Locale('en');
       case 'ja':
-        return appSupportedLocales[3];
+        return const Locale('ja');
       case 'zh':
         final script = locale.scriptCode?.toLowerCase();
         final traditional =
             script == 'hant' ||
             (script != 'hans' &&
                 ['TW', 'HK', 'MO'].contains(locale.countryCode?.toUpperCase()));
-        return appSupportedLocales[traditional ? 2 : 1];
+        return _languages[traditional ? 'zh-Hant' : 'zh-Hans']!.$2;
     }
   }
-  return appSupportedLocales[0];
+  return const Locale('en');
 }
 
 class AppMessage {
@@ -64,7 +68,10 @@ class AppStrings {
 
   String text(String key, [List<Object?> arguments = const []]) {
     final column = switch (locale.languageCode) {
-      'zh' => locale.scriptCode == 'Hant' ? 1 : -1,
+      'zh' =>
+        resolveAppLocale([locale], appSupportedLocales).scriptCode == 'Hant'
+            ? 1
+            : -1,
       'ja' => 2,
       _ => 0,
     };

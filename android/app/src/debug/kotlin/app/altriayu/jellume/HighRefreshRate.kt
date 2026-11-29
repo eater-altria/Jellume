@@ -38,7 +38,12 @@ class HighRefreshRate(private val activity: Activity) {
     } catch (e: Throwable) { 0 }
 
     fun start() { handler.removeCallbacks(poll); handler.post(poll) }
-    fun stop() = handler.removeCallbacks(poll)
+    fun stop() {
+        handler.removeCallbacks(poll)
+        surfaceView?.holder?.removeCallback(callback)
+        surfaceView = null
+        mode = -1
+    }
 
     private fun maxRate(): Pair<Int, Float>? {
         val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.display else @Suppress("DEPRECATION") activity.windowManager.defaultDisplay

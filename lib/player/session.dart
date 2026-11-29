@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+
 import '../core/api.dart';
+import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import '../core/subtitles.dart';
@@ -13,6 +16,8 @@ class _DecoderFailure extends FormatException {
 }
 
 class PlaybackSession extends ChangeNotifier {
+  final ValueNotifier<int> progress = ValueNotifier(0);
+  final AppStrings strings;
   final AppState app;
   final Server server;
   final MediaItem item;
@@ -37,6 +42,8 @@ class PlaybackSession extends ChangeNotifier {
   Future<void>? _stopJob;
   RequestScope? _subtitleScope;
   int _subtitleGeneration = 0;
+  bool _audioPending = false, _subtitlePending = false;
+  Future<void> _opening = Future.value();
   int? selectedServerSubtitle;
   final _subtitleDirectories = <Directory>[];
   final serverSubtitleIndices = <String, int>{};
@@ -46,10 +53,11 @@ class PlaybackSession extends ChangeNotifier {
     required this.item,
     this.requestedSource,
     this.restart = false,
+    this.strings = AppStrings.source,
   }) {
     player = Player(
       configuration: PlayerConfiguration(
-        title: item.displayTitle,
+        title: item.localizedDisplayTitle(strings),
         bufferSize:
             app.value('playerCacheSizeMB').round().clamp(1, 8192) * 1000000,
       ),
@@ -68,13 +76,22 @@ class PlaybackSession extends ChangeNotifier {
             position > Duration.zero) {
           lastPosition = position;
           hasValidPosition = true;
-          if (error is _DecoderFailure) error = null;
+          if (error is _DecoderFailure) {
+            error = null;
+            notifyListeners();
+          }
         }
-        notifyListeners();
+        progress.value++;
       }),
     );
     subscriptions.add(
-      player.stream.playing.listen((_) {
+      player.stream.completed.listen((done) {
+        if (done) queueReport('/Sessions/Playing/Progress');
+      }),
+    );
+    subscriptions.add(
+      player.stream.playing.listen((playing) {
+        if (!playing) queueReport('/Sessions/Playing/Progress');
         if (!closed) notifyListeners();
       }),
     );
@@ -85,12 +102,14 @@ class PlaybackSession extends ChangeNotifier {
     );
     subscriptions.add(
       player.stream.buffer.listen((_) {
-        if (!closed) notifyListeners();
+        if (!closed) progress.value++;
       }),
     );
     subscriptions.add(
       player.stream.tracks.listen((_) {
-        if (!closed) notifyListeners();
+        if (closed) return;
+        if (ready) unawaited(applyTrackPreferences().catchError((Object _) {}));
+        notifyListeners();
       }),
     );
     subscriptions.add(
@@ -122,12 +141,25 @@ class PlaybackSession extends ChangeNotifier {
       }),
     );
   }
-  Future<void> open({
+  Future<void> open({int? maxBitrate, String? sourceId, Duration? position}) {
+    final generation = ++_generation;
+    return _opening = _opening.then((_) async {
+      if (closed || generation != _generation) return;
+      await _open(generation, maxBitrate, sourceId, position);
+    });
+  }
+
+  Future<void> _open(
+    int generation,
     int? maxBitrate,
     String? sourceId,
     Duration? position,
-  }) async {
-    final generation = ++_generation;
+  ) async {
+    reportTimer?.cancel();
+    final previous = reportBody();
+    final started = ready, encoded = transcode;
+    transcode = false;
+    playSessionId = null;
     _subtitleScope?.cancel();
     _subtitleGeneration++;
     selectedServerSubtitle = null;
@@ -137,7 +169,10 @@ class PlaybackSession extends ChangeNotifier {
     ready = false;
     notifyListeners();
     final api = app.api(server);
-    final selectedId = sourceId ?? requestedSource;
+    final candidate = sourceId ?? requestedSource;
+    final selectedId = candidate == null || candidate.isEmpty
+        ? null
+        : candidate;
     final max = maxBitrate ?? 1000000000;
     final options = <String, dynamic>{
       'UserId': server.userId,
@@ -153,6 +188,14 @@ class PlaybackSession extends ChangeNotifier {
       },
     };
     try {
+      if (started || encoded) {
+        try {
+          await player.stop();
+        } finally {
+          await _finishReport(previous, started, encoded);
+        }
+        if (closed || generation != _generation) return;
+      }
       final result = object(
         await api.post(
           '/Items/${Uri.encodeComponent(item.id)}/PlaybackInfo',
@@ -238,19 +281,20 @@ class PlaybackSession extends ChangeNotifier {
                 )
               : Duration.zero);
       await player.setVolume(100);
+      if (closed || generation != _generation) return;
       await player.open(
         Media(mediaUri.toString(), httpHeaders: requiredHeaders, start: resume),
         play: true,
       );
       lastPosition = resume;
       if (closed || generation != _generation) {
-        if (!closed) await player.stop();
         return;
       }
       ready = true;
       loading = false;
+      _audioPending = _subtitlePending = true;
       await applyTrackPreferences();
-      if (closed) return;
+      if (closed || generation != _generation) return;
       queueReport('/Sessions/Playing');
       reportTimer?.cancel();
       reportTimer = Timer.periodic(
@@ -268,7 +312,8 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Future<void> applyTrackPreferences() async {
-    if (closed) return;
+    if (closed || (!_audioPending && !_subtitlePending)) return;
+    final generation = _generation;
     final savedAudio = app.preferences.getString(
       'audio/${server.id}/${source?['Id']}',
     );
@@ -290,10 +335,21 @@ class PlaybackSession extends ChangeNotifier {
           ),
         )
         .firstOrNull;
-    if (chosenAudio != null ||
-        (preferredAudio != '默认' && languageAudio != null)) {
-      await player.setAudioTrack(chosenAudio ?? languageAudio!);
+    if (_audioPending && audio.isNotEmpty) {
+      _audioPending = false;
+      if (chosenAudio != null ||
+          (preferredAudio != 'auto' && languageAudio != null)) {
+        await player.setAudioTrack(chosenAudio ?? languageAudio!);
+      }
     }
+    if (!_subtitlePending || generation != _generation || closed) return;
+    if (savedSub?.startsWith('server:') != true &&
+        savedSub != 'no' &&
+        app.text('preferredSubtitleLanguage') != 'off' &&
+        !subs.any((s) => s.id != 'auto' && s.id != 'no')) {
+      return;
+    }
+    _subtitlePending = false;
     if (app.flag('rememberSubtitle') && savedSub != null) {
       final external = externalSubtitles
           .where((s) => s.preference == savedSub)
@@ -307,22 +363,22 @@ class PlaybackSession extends ChangeNotifier {
       }
       final sub = subs.where((t) => t.id == savedSub).firstOrNull;
       if (sub != null) await player.setSubtitleTrack(sub);
-    } else if (app.text('preferredSubtitleLanguage') == '关闭') {
+    } else if (app.text('preferredSubtitleLanguage') == 'off') {
       await player.setSubtitleTrack(SubtitleTrack.no());
     } else {
       final preference = app.text('preferredSubtitleLanguage');
       bool matches(SubtitleTrack t) {
         final text = '${t.language} ${t.title}'.toLowerCase();
-        if (preference == '简体中文') {
+        if (preference == 'zh-Hans') {
           return RegExp(r'简|简体|简中|chs|hans|sc\b').hasMatch(text);
         }
-        if (preference == '繁体中文') {
+        if (preference == 'zh-Hant') {
           return RegExp(r'繁|繁体|繁中|cht|hant|tc\b').hasMatch(text);
         }
         return text.contains(preference.toLowerCase());
       }
 
-      final chosen = preference == '默认'
+      final chosen = preference == 'auto'
           ? null
           : subs.where(matches).firstOrNull;
       if (chosen != null) await player.setSubtitleTrack(chosen);
@@ -429,6 +485,15 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
+  int? _streamIndex(String type, String trackId) {
+    final ordinal = int.tryParse(trackId);
+    if (ordinal == null || ordinal < 1) return null;
+    final streams = objects(source?['MediaStreams'])
+        .where((s) => s['Type'] == type && s['IsExternal'] != true);
+    final index = streams.elementAtOrNull(ordinal - 1)?['Index'];
+    return index is int ? index : null;
+  }
+
   Json reportBody() => {
     'ItemId': item.id,
     'MediaSourceId': source?['Id'],
@@ -437,9 +502,10 @@ class PlaybackSession extends ChangeNotifier {
     'IsPaused': !player.state.playing,
     'CanSeek': true,
     'PlayMethod': transcode ? 'Transcode' : 'DirectPlay',
-    'AudioStreamIndex': int.tryParse(player.state.track.audio.id),
+    'AudioStreamIndex': _streamIndex('Audio', player.state.track.audio.id),
     'SubtitleStreamIndex':
-        selectedServerSubtitle ?? int.tryParse(player.state.track.subtitle.id),
+        selectedServerSubtitle ??
+        _streamIndex('Subtitle', player.state.track.subtitle.id),
   };
   void queueReport(String path) {
     if (!ready || closed) return;
@@ -464,6 +530,7 @@ class PlaybackSession extends ChangeNotifier {
     if (closed || generation != _generation) return;
     lastPosition = bounded;
     hasValidPosition = true;
+    queueReport('/Sessions/Playing/Progress');
   }
 
   Future<void> stop() => _stopJob ??= _stop();
@@ -488,44 +555,52 @@ class PlaybackSession extends ChangeNotifier {
               lastPosition.inMilliseconds / duration.inMilliseconds * 100,
       });
     }
-    for (final s in subscriptions) {
-      await s.cancel();
-    }
-    await player.dispose();
-    for (final directory in _subtitleDirectories) {
-      try {
-        await directory.delete(recursive: true);
-      } catch (_) {}
-    }
-    _subtitleDirectories.clear();
-    if ((wasReady && hasValidPosition) || transcode) {
-      _reportQueue = _reportQueue.then((_) async {
-        if (wasReady && hasValidPosition) {
-          try {
-            await app.api(server).post('/Sessions/Playing/Stopped', body: body);
-          } catch (_) {}
+    try {
+      for (final subscription in subscriptions) {
+        await subscription.cancel();
+      }
+      await _opening;
+      await player.dispose();
+    } finally {
+      for (final directory in _subtitleDirectories) {
+        try {
+          await directory.delete(recursive: true);
+        } on FileSystemException {
+          // The temporary subtitle directory may already have been evicted.
         }
-        if (transcode) {
-          try {
-            await app
-                .api(server)
-                .request(
-                  'DELETE',
-                  '/Videos/ActiveEncodings',
-                  params: {
-                    'DeviceId': server.deviceId,
-                    'PlaySessionId': playSessionId,
-                  },
-                );
-          } catch (_) {}
-        }
-      });
+      }
+      _subtitleDirectories.clear();
+      await _finishReport(body, wasReady, transcode);
     }
+  }
+
+  Future<void> _finishReport(Json body, bool started, bool encoded) {
+    final api = app.api(server);
+    return _reportQueue = _reportQueue.then((_) async {
+      if (started) {
+        try {
+          await api.post('/Sessions/Playing/Stopped', body: body);
+        } catch (_) {}
+      }
+      if (encoded && string(body['PlaySessionId']).isNotEmpty) {
+        try {
+          await api.request(
+            'DELETE',
+            '/Videos/ActiveEncodings',
+            params: {
+              'DeviceId': server.deviceId,
+              'PlaySessionId': body['PlaySessionId'],
+            },
+          );
+        } catch (_) {}
+      }
+    });
   }
 
   @override
   void dispose() {
     stop();
+    progress.dispose();
     super.dispose();
   }
 }

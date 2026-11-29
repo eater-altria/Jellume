@@ -56,7 +56,8 @@ List<String> listMetadata(
   final source = item.sources.firstOrNull;
   final video = videoStream(item);
   final fps = number(video['RealFrameRate'], number(video['AverageFrameRate']));
-  final folderDate = DateTime.tryParse(string(item.data['DateCreated']));
+  final folderDate = DateTime.tryParse(string(item.data['DateCreated']))
+      ?.toLocal();
   return [
     if (app.flag('showFolderTime') &&
         (item.isContainer || item.isSeries) &&

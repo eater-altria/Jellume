@@ -1,5 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
+import 'package:flutter/rendering.dart' show ScrollDirection;
+
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -78,7 +81,31 @@ class BrowsePage extends StatefulWidget {
 }
 
 class _BrowsePageState extends State<BrowsePage>
-    with PageVisibility<BrowsePage> {
+    with SingleTickerProviderStateMixin, PageVisibility<BrowsePage> {
+  late final _toolbar = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+    value: 1,
+  );
+  late final _toolbarFade = _toolbar.drive(CurveTween(curve: Curves.easeInOut));
+
+  bool _onBodyScroll(UserScrollNotification notification) {
+    if (widget.fetch != null ||
+        notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (notification.direction == ScrollDirection.forward) {
+      _toolbar.forward();
+    } else if (notification.direction == ScrollDirection.reverse &&
+        notification.metrics.maxScrollExtent >
+            notification.metrics.minScrollExtent &&
+        !notification.metrics.outOfRange) {
+      _toolbar.reverse();
+    }
+    return false;
+  }
+
   MediaPager? pager;
   final scroll = ScrollController();
   String sort = 'SortName',
@@ -113,9 +140,8 @@ class _BrowsePageState extends State<BrowsePage>
       reconcileFavorites();
       return;
     }
-    final preference = AppScope.of(
-      context,
-    ).libraryPreference(widget.server, widget.container?.id ?? widget.title);
+    final preference = AppScope.read(context)
+        .libraryPreference(widget.server, widget.container?.id ?? widget.title);
     sort = librarySorts.containsKey(preference['sort'])
         ? preference['sort']
         : 'SortName';
@@ -143,21 +169,27 @@ class _BrowsePageState extends State<BrowsePage>
 
   void reconcileFavorites() {
     if (!favorites) return;
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
     pager?.removeWhere((item) => !app.current(widget.server, item).favorite);
   }
 
   void createPager() {
+    if (!facetMode) {
+      facetScope.cancel();
+      facetLoading = false;
+      _facetInterrupted = false;
+    }
+    _toolbar.forward();
     pager?.dispose();
-    final app = AppScope.of(context),
-        api = AppScope.of(context).api(widget.server);
+    final app = AppScope.read(context),
+        api = AppScope.read(context).api(widget.server);
     final query = <String, dynamic>{
       'ParentId': widget.container?.id,
       'IncludeItemTypes': widget.container == null
           ? 'Movie,Series,Episode,BoxSet,MusicAlbum'
           : libraryTypes(widget.container!),
       'GroupItemsIntoCollections': false,
-      'Limit': 36,
+      'Limit': widget.pageSize,
       'SortBy': '${app.flag('sortFoldersSeparately') ? 'IsFolder,' : ''}$sort',
       'SortOrder': app.flag('sortFoldersSeparately')
           ? 'Descending,$order'
@@ -177,7 +209,9 @@ class _BrowsePageState extends State<BrowsePage>
   }
 
   void update() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (!facetMode && pager?.items.isEmpty == true) _toolbar.forward();
+    setState(() {});
   }
 
   Future<void> loadFacets({bool refresh = false}) async {
@@ -199,7 +233,7 @@ class _BrowsePageState extends State<BrowsePage>
       _facetInterrupted = false;
     });
     try {
-      final result = await AppScope.of(context)
+      final result = await AppScope.read(context)
           .api(widget.server)
           .filters(widget.container!.id, libraryTypes(widget.container!), work);
       work.check();
@@ -279,7 +313,7 @@ class _BrowsePageState extends State<BrowsePage>
       ),
     );
     if (applied != true || !mounted) return;
-    await AppScope.of(context).saveLibraryPreference(
+    await AppScope.read(context).saveLibraryPreference(
       widget.server,
       widget.container?.id ?? widget.title,
       {'sort': selectedSort, 'order': selectedOrder},
@@ -322,6 +356,7 @@ class _BrowsePageState extends State<BrowsePage>
 
   @override
   void dispose() {
+    _toolbar.dispose();
     facetScope.cancel();
     pager?.dispose();
     scroll.dispose();
@@ -346,264 +381,346 @@ class _BrowsePageState extends State<BrowsePage>
                   value.toLowerCase().contains(facetSearch.toLowerCase()),
             )
             .toList();
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-          child: TextField(
-            key: ValueKey(view),
-            decoration: InputDecoration(
-              hintText: context.tr('搜索类型或标签'),
-              prefixIcon: Icon(CupertinoIcons.search),
+    return values.isEmpty
+        ? FeedbackPane(
+            title: facetSearch.isEmpty
+                ? context.tr('服务器暂无分类信息')
+                : context.tr('没有匹配的分类'),
+          )
+        : GridView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(18),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200,
+              mainAxisExtent: 88,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
             ),
-            onChanged: (v) => setState(() => facetSearch = v),
-          ),
-        ),
-        if (facetLoading) const LinearProgressIndicator(),
-        Expanded(
-          child: values.isEmpty
-              ? FeedbackPane(
-                  title: facetSearch.isEmpty
-                      ? context.tr('服务器暂无分类信息')
-                      : context.tr('没有匹配的分类'),
-                )
-              : GridView.builder(
-                  padding: const EdgeInsets.all(18),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 200,
-                    mainAxisExtent: 88,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                  ),
-                  itemCount: values.length,
-                  itemBuilder: (context, index) => GestureDetector(
-                    onTap: () => setState(() {
-                      filters = {
-                        ...filters,
-                        view == 'genres' ? 'Genres' : 'Tags': values[index],
-                      };
-                      view = 'items';
-                      createPager();
-                    }),
-                    child: Semantics(
-                      button: true,
-                      child: Glass(
-                        // Ambient has already blurred the library backdrop.
-                        effect: GlassEffect.surface,
-                        padding: const EdgeInsets.all(16),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            values[index],
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
+            itemCount: values.length,
+            itemBuilder: (context, index) => GestureDetector(
+              onTap: () => setState(() {
+                filters = {
+                  ...filters,
+                  view == 'genres' ? 'Genres' : 'Tags': values[index],
+                };
+                view = 'items';
+                createPager();
+              }),
+              child: Semantics(
+                button: true,
+                child: Glass(
+                  // Ambient has already blurred the library backdrop.
+                  effect: GlassEffect.surface,
+                  padding: const EdgeInsets.all(16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      values[index],
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
-        ),
-      ],
-    );
+              ),
+            ),
+          );
   }
 
   @override
   Widget build(BuildContext context) {
+    AppScope.select(context, (s) => favorites ? s.favoriteRevision : 0);
     final page = pager, items = pager?.items ?? <MediaItem>[];
     final summary = [
       for (final key in ['Genres', 'Tags', 'Years'])
-        ...string(
-          filters[key],
-        ).split(key == 'Years' ? ',' : '|').where((s) => s.isNotEmpty),
+        ...string(filters[key])
+            .split(key == 'Years' ? ',' : '|')
+            .where((s) => s.isNotEmpty),
       if (favorites) context.tr('仅看收藏'),
     ];
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Ambient(
         image: widget.backdrop,
         child: SafeArea(
           bottom: false,
-          child: Column(
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              GlassHeader(
-                widget.title,
-                actions: [
-                  IconButton(
-                    tooltip: context.tr('刷新'),
-                    onPressed: (facetLoading || page?.refreshing == true)
-                        ? null
-                        : refresh,
-                    icon: const Icon(CupertinoIcons.arrow_clockwise),
-                  ),
-                ],
-              ),
-              if (widget.fetch == null) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 6,
-                    children: [
-                      ActionChip(
-                        label: Text(
-                          '${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}',
-                        ),
-                        onPressed: selectSort,
-                      ),
-                      if (widget.container != null)
-                        ActionChip(
-                          label: Text(context.tr('筛选')),
-                          onPressed: selectFilters,
-                        ),
-                      if (widget.container != null &&
-                          (widget.libraryRoot ||
-                              widget.container?.type == 'CollectionFolder') &&
-                          widget.container?.collectionType != 'music')
-                        ActionChip(
-                          avatar: const Icon(Icons.ios_share, size: 18),
-                          label: Text(context.tr('导出海报长图')),
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => LibraryPosterExportPage(
-                                server: widget.server,
-                                library: widget.container!,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      for (final entry in {
-                        'items': context.tr('全部媒体'),
-                        'favorites': context.tr('收藏'),
-                        if (widget.container != null) ...{
-                          'genres': context.tr('类型与风格'),
-                          'tags': context.tr('标签'),
-                        },
-                      }.entries)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(context.tr(entry.value)),
-                            selected: view == entry.key,
-                            onSelected: (_) => selectView(entry.key),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (summary.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 80),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
+              Column(
+                children: [
+                  SizeTransition(
+                    sizeFactor: _toolbarFade,
+                    alignment: Alignment.topCenter,
+                    child: FadeTransition(
+                      opacity: _toolbarFade,
+                      child: Column(
                         children: [
-                          ...summary.map(
-                            (label) => Chip(
-                              label: Text(
-                                label,
-                                style: const TextStyle(fontSize: 11),
+                          Padding(
+                            padding: EdgeInsetsDirectional.fromSTEB(
+                              canPop
+                                  ? 14 + GlassNavigationButton.diameter + 12
+                                  : 14,
+                              6,
+                              14 + GlassNavigationButton.diameter + 12,
+                              6,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minHeight: GlassNavigationButton.diameter,
                               ),
-                              visualDensity: VisualDensity.compact,
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: GlassHeaderTitle(widget.title),
+                              ),
                             ),
                           ),
-                          TextButton(
-                            onPressed: () => setState(() {
-                              filters = {};
-                              view = 'items';
-                              createPager();
-                            }),
-                            child: Text(context.tr('清除筛选')),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-              if (!facetMode && page?.total != null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
-                    child: Text(
-                      context.tr('{0} 项', [page!.total]),
-                      style: TextStyle(
-                        color: secondaryText(context),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: facetMode
-                    ? facetBody()
-                    : items.isEmpty && page?.loading == true
-                    ? const Center(child: CircularProgressIndicator())
-                    : items.isEmpty
-                    ? FeedbackPane(
-                        title: page?.error != null
-                            ? context.tr('加载失败')
-                            : context.tr('没有符合条件的媒体'),
-                        message: page?.error == null
-                            ? context.tr('试试调整筛选条件')
-                            : readableError(page!.error!, context.strings),
-                        retry: page?.error == null ? null : () => page!.load(),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: () => page.load(refresh: true),
-                        child: CustomScrollView(
-                          controller: scroll,
-                          key: PageStorageKey(
-                            'grid/${widget.server.id}/${widget.title}',
-                          ),
-                          slivers: [
-                            SliverPadding(
-                              padding: const EdgeInsets.all(18),
-                              sliver: SliverGrid.builder(
-                                itemCount: items.length,
-                                gridDelegate: MediaGridDelegate(context),
-                                itemBuilder: (context, i) => MediaCard(
-                                  key: ValueKey(
-                                    '$view/$filters/${items[i].id}',
+                          if (widget.fetch == null) ...[
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 6,
+                                children: [
+                                  ActionChip(
+                                    label: Text(
+                                      '${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}',
+                                    ),
+                                    onPressed: selectSort,
                                   ),
-                                  server: widget.server,
-                                  item: items[i],
-                                  onTap: () => openMedia(
-                                    context,
-                                    widget.server,
-                                    items[i],
+                                  if (widget.container != null)
+                                    ActionChip(
+                                      label: Text(context.tr('筛选')),
+                                      onPressed: selectFilters,
+                                    ),
+                                  if (widget.container != null &&
+                                      (widget.libraryRoot ||
+                                          widget.container?.type ==
+                                              'CollectionFolder') &&
+                                      widget.container?.collectionType !=
+                                          'music')
+                                    ActionChip(
+                                      avatar: const Icon(
+                                        Icons.ios_share,
+                                        size: 18,
+                                      ),
+                                      label: Text(context.tr('导出海报长图')),
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              LibraryPosterExportPage(
+                                                server: widget.server,
+                                                library: widget.container!,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Row(
+                                children: [
+                                  for (final entry in {
+                                    'items': context.tr('全部媒体'),
+                                    'favorites': context.tr('收藏'),
+                                    if (widget.container != null) ...{
+                                      'genres': context.tr('类型与风格'),
+                                      'tags': context.tr('标签'),
+                                    },
+                                  }.entries)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: ChoiceChip(
+                                        label: Text(entry.value),
+                                        selected: view == entry.key,
+                                        onSelected: (_) =>
+                                            selectView(entry.key),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (summary.isNotEmpty)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 80,
+                                ),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    18,
+                                    8,
+                                    18,
+                                    4,
                                   ),
-                                  onLongPress: () => mediaActions(
-                                    context,
-                                    widget.server,
-                                    items[i],
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      ...summary.map(
+                                        (label) => Chip(
+                                          label: Text(
+                                            label,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () => setState(() {
+                                          filters = {};
+                                          view = 'items';
+                                          createPager();
+                                        }),
+                                        child: Text(context.tr('清除筛选')),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                          if (!facetMode && page?.total != null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  22,
+                                  8,
+                                  22,
+                                  8,
+                                ),
+                                child: Text(
+                                  context.tr('{0} 项', [page!.total]),
+                                  style: TextStyle(
+                                    color: secondaryText(context),
+                                    fontSize: 12,
                                   ),
                                 ),
                               ),
                             ),
-                            SliverToBoxAdapter(
-                              child: PagerFooter(pager: page!),
+                          if (facetMode &&
+                              facetError == null &&
+                              (!facetLoading || facets != null)) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                              child: TextField(
+                                key: ValueKey(view),
+                                decoration: InputDecoration(
+                                  hintText: context.tr('搜索类型或标签'),
+                                  prefixIcon: Icon(CupertinoIcons.search),
+                                ),
+                                onChanged: (v) =>
+                                    setState(() => facetSearch = v),
+                              ),
                             ),
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 30),
-                            ),
+                            if (facetLoading) const LinearProgressIndicator(),
                           ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: NotificationListener<UserScrollNotification>(
+                      onNotification: _onBodyScroll,
+                      child: facetMode
+                          ? facetBody()
+                          : items.isEmpty && page?.loading == true
+                          ? const Center(child: CircularProgressIndicator())
+                          : items.isEmpty
+                          ? FeedbackPane(
+                              title: page?.error != null
+                                  ? context.tr('加载失败')
+                                  : context.tr('没有符合条件的媒体'),
+                              message: page?.error == null
+                                  ? context.tr('试试调整筛选条件')
+                                  : readableError(
+                                      page!.error!,
+                                      context.strings,
+                                    ),
+                              retry: page?.error == null
+                                  ? null
+                                  : () => page!.load(),
+                            )
+                          : RefreshIndicator(
+                              onRefresh: () => page.load(refresh: true),
+                              child: CustomScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                controller: scroll,
+                                key: PageStorageKey(
+                                  'grid/${widget.server.id}/${widget.title}',
+                                ),
+                                slivers: [
+                                  SliverPadding(
+                                    padding: const EdgeInsets.all(18),
+                                    sliver: SliverGrid.builder(
+                                      itemCount: items.length,
+                                      gridDelegate: MediaGridDelegate(context),
+                                      itemBuilder: (context, i) => MediaCard(
+                                        key: ValueKey(
+                                          '$view/$filters/${items[i].id}',
+                                        ),
+                                        server: widget.server,
+                                        item: items[i],
+                                        onTap: () => openMedia(
+                                          context,
+                                          widget.server,
+                                          items[i],
+                                        ),
+                                        onLongPress: () => mediaActions(
+                                          context,
+                                          widget.server,
+                                          items[i],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  SliverToBoxAdapter(
+                                    child: PagerFooter(pager: page!),
+                                  ),
+                                  const SliverToBoxAdapter(
+                                    child: SizedBox(height: 30),
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+              PositionedDirectional(
+                start: 14,
+                end: 14,
+                top: 6,
+                child: liquid.GlassBackdropGroup(
+                  enabled:
+                      canPop &&
+                      Theme.of(context).platform == TargetPlatform.android,
+                  child: Row(
+                    children: [
+                      if (canPop) const GlassBackButton(),
+                      const Spacer(),
+                      GlassNavigationButton(
+                        child: IconButton(
+                          tooltip: context.tr('刷新'),
+                          onPressed: facetLoading || page?.refreshing == true
+                              ? null
+                              : refresh,
+                          icon: const Icon(CupertinoIcons.arrow_clockwise),
                         ),
                       ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
@@ -668,16 +785,17 @@ class _FilterSheetState extends State<FilterSheet> {
   void initState() {
     super.initState();
     for (final key in ['Genres', 'Tags', 'Years']) {
-      selected[key] = string(
-        widget.initial[key],
-      ).split(key == 'Years' ? ',' : '|').where((s) => s.isNotEmpty).toSet();
+      selected[key] = string(widget.initial[key])
+          .split(key == 'Years' ? ',' : '|')
+          .where((s) => s.isNotEmpty)
+          .toSet();
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    future ??= AppScope.of(context)
+    future ??= AppScope.read(context)
         .api(widget.server)
         .filters(widget.container.id, libraryTypes(widget.container), scope);
   }
@@ -712,7 +830,7 @@ class _FilterSheetState extends State<FilterSheet> {
                 title: context.tr('筛选加载失败'),
                 message: readableError(snapshot.error!, context.strings),
                 retry: () => setState(
-                  () => future = AppScope.of(context)
+                  () => future = AppScope.read(context)
                       .api(widget.server)
                       .filters(
                         widget.container.id,

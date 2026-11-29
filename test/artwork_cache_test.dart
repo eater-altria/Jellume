@@ -44,6 +44,18 @@ void main() {
     String url, [
     String account = 'account',
   ]) async => cache.load(url, await cache.keyFor(url, account));
+  test('client factory failures release all four download slots', () async {
+    var failures = 0;
+    final cache = ArtworkCache(directory: () async => root, clientFactory: () {
+      if (failures++ < 4) throw StateError('factory');
+      return MockClient((_) async => http.Response.bytes([1],200));
+    });
+    caches.add(cache);
+    for (var i=0;i<4;i++) {
+      await expectLater(load(cache,'https://a.invalid/$i'),throwsFormatException);
+    }
+    expect(await load(cache,'https://a.invalid/ok').timeout(const Duration(seconds:2)),[1]);
+  });
   tearDown(() async {
     for (final cache in caches) {
       try {
@@ -173,7 +185,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
       await cache.clear();
       gate.complete(http.Response.bytes([1], 200));
-      await pending;
+      await expectLater(pending, throwsFormatException);
       expect((await cache.stats()).count, 0);
       respond = (_) async => http.Response.bytes([2], 200);
       expect(await load(cache, 'https://a.invalid/image'), [2]);

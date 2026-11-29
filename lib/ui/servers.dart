@@ -1,7 +1,9 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../l10n/strings.dart';
 import '../core/api.dart';
+import '../core/client_identity.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import 'components.dart';
@@ -12,7 +14,7 @@ class ServersPage extends StatelessWidget {
   const ServersPage({super.key, required this.open});
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => (s.active, s.revision))!;
     return Column(
       children: [
         PageTitle(
@@ -40,9 +42,8 @@ class ServersPage extends StatelessWidget {
                             width: 82,
                             height: 82,
                             decoration: BoxDecoration(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.primary.withValues(alpha: .09),
+                              color: Theme.of(context).colorScheme.primary
+                                  .withValues(alpha: .09),
                               borderRadius: BorderRadius.circular(25),
                             ),
                             child: Icon(
@@ -387,7 +388,7 @@ class _ServerFormState extends State<ServerForm> {
                   ),
                 const SizedBox(height: 16),
                 Text(
-                  context.tr('使用 SenPlayer 6.2.2 连接。密码仅用于本次登录，不会保存。'),
+                  context.tr('使用 {0} {1} 连接。密码仅用于本次登录，不会保存。',[ClientIdentity.name,ClientIdentity.version]),
                   style: TextStyle(
                     color: secondaryText(context),
                     fontSize: 12,

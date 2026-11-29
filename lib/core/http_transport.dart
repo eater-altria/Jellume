@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+
 import 'package:http/http.dart' as http;
 
 class Cancelled implements Exception {
@@ -31,13 +32,15 @@ class ApiException implements Exception {
       : '服务器请求失败（HTTP $status），请重试';
 }
 
-Future<Uint8List> readHttpBytes(http.Client client, Uri uri, {
+Future<Uint8List> readHttpBytes(
+  http.Client client,
+  Uri uri, {
   required int limit,
   required String sizeError,
   required String addressError,
   Duration timeout = const Duration(seconds: 30),
   String method = 'GET',
-  Map<String,String> headers = const {},
+  Map<String, String> headers = const {},
   String? body,
   RequestScope? scope,
   bool redirects = true,
@@ -50,20 +53,30 @@ Future<Uint8List> readHttpBytes(http.Client client, Uri uri, {
   try {
     var target = uri;
     for (var hop = 0; ; hop++) {
-      if (!{'http','https'}.contains(target.scheme) || target.host.isEmpty ||
-          target.userInfo.isNotEmpty) throw FormatException(addressError);
-      final request = http.AbortableRequest(method, target, abortTrigger: abort.future)
-        ..followRedirects = false
-        ..headers.addAll(headers);
+      if (!{'http', 'https'}.contains(target.scheme) ||
+          target.host.isEmpty ||
+          target.userInfo.isNotEmpty) {
+        throw FormatException(addressError);
+      }
+      final request =
+          http.AbortableRequest(method, target, abortTrigger: abort.future)
+            ..followRedirects = false
+            ..headers.addAll(headers);
       if (body != null) request.body = body;
       final response = await client.send(request).timeout(timeout);
-      scope?.check();
-      if (const {301,302,303,307,308}.contains(response.statusCode)) {
+      if (scope?.cancelled == true) {await response.stream.listen(null).cancel(); throw const Cancelled();}
+      if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
         final location = response.headers['location'];
         final next = location == null ? null : target.resolve(location);
-        if (!redirects || method != 'GET' || hop >= 3 || next == null ||
-            next.scheme != target.scheme || next.host != target.host ||
-            next.port != target.port || next.userInfo.isNotEmpty) {
+        if (!redirects ||
+            method != 'GET' ||
+            hop >= 3 ||
+            next == null ||
+            next.scheme != target.scheme ||
+            next.host != target.host ||
+            next.port != target.port ||
+            next.userInfo.isNotEmpty) {
+          await response.stream.listen(null).cancel();
           if (apiRedirectErrors) throw ApiException(response.statusCode);
           throw FormatException(addressError);
         }
@@ -72,13 +85,22 @@ Future<Uint8List> readHttpBytes(http.Client client, Uri uri, {
         target = next;
         continue;
       }
-      if (response.statusCode < 200 || response.statusCode >= 300 ||
-          (requireOk && response.statusCode != 200)) throw ApiException(response.statusCode);
-      if ((response.contentLength ?? 0) > limit) throw FormatException(sizeError);
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          (requireOk && response.statusCode != 200)) {
+        await response.stream.listen(null).cancel();
+        throw ApiException(response.statusCode);
+      }
+      if ((response.contentLength ?? 0) > limit) {
+        await response.stream.listen(null).cancel();
+        throw FormatException(sizeError);
+      }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response.stream.timeout(timeout)) {
         scope?.check();
-        if (bytes.length + chunk.length > limit) throw FormatException(sizeError);
+        if (bytes.length + chunk.length > limit) {
+          throw FormatException(sizeError);
+        }
         bytes.add(chunk);
       }
       scope?.check();

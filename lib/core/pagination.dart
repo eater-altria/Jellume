@@ -1,10 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
 import 'api.dart';
 import 'models.dart';
 
-typedef PageFetcher =
-    Future<MediaPage> Function(int offset, RequestScope scope);
+typedef PageFetcher = Future<MediaPage> Function(
+  int offset,
+  RequestScope scope,
+);
 
 /// Similar/season endpoints support fetching the entire collection. Keep that
 /// full result separate from its bounded grid presentation, and refetch on a
@@ -19,14 +23,19 @@ PageFetcher fullCollectionPages(
     if (offset == 0 || items == null) {
       final page = await fetch(scope);
       scope.check();
-      items = page.items;
+      items = List.of(page.items);
     }
     final current = items!;
-    return MediaPage(
+    return _CollectionPage(
       current.skip(offset).take(batchSize).toList(),
-      current.length,
+      current,
     );
   };
+}
+
+class _CollectionPage extends MediaPage {
+  final List<MediaItem> all;
+  _CollectionPage(List<MediaItem> page, this.all) : super(page, all.length);
 }
 
 /// Keeps the server offset separate from the deduplicated presentation. Pausing
@@ -38,6 +47,7 @@ class MediaPager extends ChangeNotifier {
   int offset = 0;
   int? total;
   bool loading = false, refreshing = false, complete = false, disposed = false;
+  List<MediaItem>? _collection;
   bool _active = true;
   bool? _pendingRefresh;
   Object? error;
@@ -54,7 +64,10 @@ class MediaPager extends ChangeNotifier {
       _pendingRefresh = (_pendingRefresh ?? false) || refresh;
       return Future.value();
     }
-    if (loading) return _job ?? Future.value();
+    if (loading) {
+      if (!refresh || refreshing) return _job ?? Future.value();
+      _cancel();
+    }
     if (complete && !refresh) return Future.value();
     _pendingRefresh = null;
     loading = true;
@@ -71,6 +84,7 @@ class MediaPager extends ChangeNotifier {
       try {
         final page = await fetch(refresh ? 0 : offset, scope);
         if (disposed || generation != _generation || scope.cancelled) return;
+        _collection = page is _CollectionPage ? page.all : null;
         final previous = refresh ? <MediaItem>[] : items;
         final ids = previous.map((i) => i.id).toSet();
         final incoming = page.items.where((i) => ids.add(i.id)).toList();
@@ -108,15 +122,21 @@ class MediaPager extends ChangeNotifier {
   }
 
   void cancel() {
+    if (disposed) return;
+    final changed = loading;
     _pendingRefresh = null;
     _cancel();
+    if (changed) notifyListeners();
   }
 
   void pause() {
     if (!_active || disposed) return;
     _active = false;
-    if (loading) _pendingRefresh = refreshing;
-    _cancel();
+    if (loading) {
+      _pendingRefresh = refreshing;
+      _cancel();
+      notifyListeners();
+    }
   }
 
   Future<void> resume() {
@@ -130,14 +150,21 @@ class MediaPager extends ChangeNotifier {
   /// A server-side filtered item was removed. An in-flight page uses a now
   /// stale offset, so restart that page from the adjusted offset as well.
   void removeWhere(bool Function(MediaItem) predicate) {
+    if (disposed) return;
     final next = items.where((i) => !predicate(i)).toList();
     final removed = items.length - next.length;
-    if (removed == 0) return;
+    final collection = _collection;
+    final oldCount = collection?.length;
+    collection?.removeWhere(predicate);
+    final totalRemoved = oldCount == null
+        ? removed
+        : oldCount - collection!.length;
+    if (totalRemoved == 0 && removed == 0) return;
     final interrupted = loading ? refreshing : _pendingRefresh;
     _cancel();
     items = next;
     offset = (offset - removed).clamp(0, offset);
-    if (total != null) total = (total! - removed).clamp(0, total!);
+    if (total != null) total = (total! - totalRemoved).clamp(0, total!);
     complete = total != null ? offset >= total! : complete;
     _pendingRefresh = interrupted;
     notifyListeners();

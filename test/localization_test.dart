@@ -158,8 +158,8 @@ void main() {
       await restored.load();
       expect(restored.text('language'), 'en');
       // Existing playback preference values remain compatible in every UI locale.
-      expect(restored.text('preferredAudioLanguage'), '默认');
-      expect(restored.text('preferredSubtitleLanguage'), '默认');
+      expect(restored.text('preferredAudioLanguage'), 'auto');
+      expect(restored.text('preferredSubtitleLanguage'), 'auto');
       restored.dispose();
       await tester.tap(dropdown);
       await tester.pumpAndSettle();

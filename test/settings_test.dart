@@ -8,6 +8,22 @@ import 'package:jellume/ui/settings.dart';
 import 'support/fixture_api.dart';
 
 void main() {
+  testWidgets('damaged preferences recover independently of the connection list', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'servers':'{broken'});
+    SharedPreferences.setMockInitialValues({
+      'settings':'{broken',
+      'library/${fixtureServer.id}/${fixtureServer.userId}/view':'[broken',
+    });
+    final app = FixtureApp(await SharedPreferences.getInstance(),FixtureApi());
+    addTearDown(app.dispose);
+    await app.load();
+    expect(app.text('themeMode'),'system');
+    expect(app.libraryPreference(fixtureServer,'view'),isEmpty);
+    await app.setSetting('preferredSubtitleLanguage','unrecognized');
+    await tester.pumpWidget(AppScope(state:app,child: const MaterialApp(home: SettingsDetail(group:'subtitle'))));
+    expect(tester.takeException(),isNull);
+  });
+
   testWidgets('legacy audio boost is removed from persistence and settings', (
     tester,
   ) async {

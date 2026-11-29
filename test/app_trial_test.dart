@@ -344,6 +344,9 @@ void main() {
         ..['requestDate'] = claim
             .subtract(const Duration(seconds: 1))
             .toIso8601String();
+      expect(readTrial(future).active, isTrue);
+      future['requestDate'] =
+          claim.subtract(const Duration(minutes: 1)).toIso8601String();
       expect(readTrial(future).active, isFalse);
     },
   );

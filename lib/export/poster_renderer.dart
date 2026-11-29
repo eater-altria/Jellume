@@ -2,13 +2,15 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
+
 import '../core/api.dart';
 import '../core/library_poster_export.dart';
 import '../core/models.dart';
 import '../core/poster_image_writer.dart';
-import 'poster_compression.dart';
+import 'poster_decoder.dart';
 import '../l10n/strings.dart';
 
 /// A 3-column contact sheet at native export resolution, independent of screen
@@ -127,27 +129,27 @@ class PosterRenderer {
         );
         for (var row = start; row < end; row += 3) {
           scope.check();
-          final covers = <ui.Image?>[];
           final rowItems = items.sublist(row, math.min(row + 3, end));
+          final covers = List<ui.Image?>.filled(rowItems.length, null);
           try {
-            for (final item in rowItems) {
-              ui.Image? cover;
-              try {
-                final bytes = await api.posterBytes(item, scope);
+            await Future.wait(
+              rowItems.asMap().entries.map((entry) async {
+                try {
+                  final bytes = await api.posterBytes(entry.value, scope);
+                  scope.check();
+                  if (bytes != null) {
+                    covers[entry.key] = await decodePoster(bytes, scope);
+                  }
+                } on ApiException catch (error) {
+                  if (error.status == 401 || error.status == 403) rethrow;
+                } catch (_) {
+                  scope.check();
+                }
                 scope.check();
-                if (bytes != null) cover = await _decode(bytes, scope);
-              } on ApiException catch (error) {
-                // Expired credentials must not look like a successful export.
-                if (error.status == 401 || error.status == 403) rethrow;
-              } catch (_) {
-                scope.check();
-              }
-              covers.add(cover);
-              scope.check();
-              if (cover == null) missing++;
-              completed++;
-              onProgress(completed, missing);
-            }
+                if (covers[entry.key] == null) missing++;
+                onProgress(++completed, missing);
+              }),
+            );
             final rgba = await strip(rowHeight, (canvas) {
               for (var column = 0; column < rowItems.length; column++) {
                 final item = rowItems[column], cover = covers[column];
@@ -245,19 +247,9 @@ class PosterRenderer {
       scope.check();
       return PosterExportResult(directory, files, items.length, missing);
     } catch (_) {
-      writer?.dispose();
+      await writer?.dispose();
       await directory.delete(recursive: true);
       rethrow;
-    }
-  }
-
-  Future<ui.Image> _decode(Uint8List bytes, RequestScope scope) async {
-    final compressed = await compressPoster(bytes, scope);
-    final codec = await ui.instantiateImageCodec(compressed.bytes);
-    try {
-      return (await codec.getNextFrame()).image;
-    } finally {
-      codec.dispose();
     }
   }
 

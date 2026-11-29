@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../core/pagination.dart';
 import '../player/player_page.dart';
 import 'browse.dart';
+import 'page_visibility.dart';
 import 'components.dart';
 import 'theme.dart';
 
@@ -19,9 +20,11 @@ class DetailPage extends StatefulWidget {
   State<DetailPage> createState() => _DetailPageState();
 }
 
-class _DetailPageState extends State<DetailPage> {
+class _DetailPageState extends State<DetailPage>
+    with PageVisibility<DetailPage> {
   late MediaItem media = widget.initial;
-  final scope = RequestScope();
+  RequestScope scope = RequestScope();
+  bool detailsPending = false, similarPending = false;
   RequestScope episodeScope = RequestScope();
   bool initialized = false,
       loading = true,
@@ -31,49 +34,73 @@ class _DetailPageState extends State<DetailPage> {
   List<MediaItem> seasons = [], episodes = [], similar = [];
   String? seasonId, sourceId;
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!initialized) {
+  void visibilityChanged(bool active) {
+    if (!active) {
+      scope.cancel();
+      episodeScope.cancel();
+      return;
+    }
+    if (!initialized || detailsPending) {
       initialized = true;
       load();
+    } else {
+      scope = RequestScope();
+      if (episodesLoading) loadEpisodes();
+      if (similarPending) loadSimilar();
     }
   }
 
   Future<void> load() async {
+    scope.cancel();
+    final work = scope = RequestScope();
+    detailsPending = true;
     setState(() {
       loading = true;
       error = null;
     });
-    final api = AppScope.of(context).api(widget.server);
+    final api = AppScope.read(context).api(widget.server);
     try {
-      final item = await api.item(media.id, scope);
-      if (!mounted || scope.cancelled) return;
+      final item = await api.item(media.id, work);
+      if (!mounted || work.cancelled) return;
       setState(() {
         media = item;
         loading = false;
-        sourceId = item.sources.firstOrNull?['Id'];
+        if (!item.sources.any((s) => s['Id'] == sourceId)) {
+          sourceId = item.sources.firstOrNull?['Id'];
+        }
       });
       if (item.isSeries) {
-        final result = await api.seasons(item.id, scope);
-        scope.check();
+        final result = await api.seasons(item.id, work);
+        work.check();
         if (!mounted) return;
         setState(() {
           seasons = result.items;
-          seasonId = seasons.firstOrNull?.id;
+          if (!seasons.any((s) => s.id == seasonId)) {
+            seasonId = seasons.firstOrNull?.id;
+          }
         });
         if (seasonId != null) loadEpisodes();
       }
     } catch (e) {
-      if (mounted && !scope.cancelled) {
+      if (mounted && !work.cancelled) {
         setState(() {
           error = e;
           loading = false;
         });
       }
     }
+    if (work.cancelled || !mounted) return;
+    detailsPending = false;
+    await loadSimilar();
+  }
+
+  Future<void> loadSimilar() async {
+    final api = AppScope.read(context).api(widget.server);
+    final work = scope;
+    similarPending = true;
     try {
-      final result = await api.similar(media.id, scope, limit: 12);
-      scope.check();
+      final result = await api.similar(media.id, work, limit: 12);
+      work.check();
       if (mounted) {
         setState(() {
           similar = result.items;
@@ -81,7 +108,9 @@ class _DetailPageState extends State<DetailPage> {
         });
       }
     } catch (e) {
-      if (mounted && !scope.cancelled) setState(() => similarError = e);
+      if (mounted && !work.cancelled) setState(() => similarError = e);
+    } finally {
+      if (!work.cancelled) similarPending = false;
     }
   }
 
@@ -94,7 +123,7 @@ class _DetailPageState extends State<DetailPage> {
       episodeError = null;
     });
     try {
-      final result = await AppScope.of(context)
+      final result = await AppScope.read(context)
           .api(widget.server)
           .episodes(media.id, seasonId, work);
       work.check();
@@ -121,7 +150,13 @@ class _DetailPageState extends State<DetailPage> {
         toast(context, context.tr('请先选择一季并加载剧集'));
         return;
       }
-      target = episodes.where((i) => !i.played).firstOrNull ?? episodes.first;
+      final app = AppScope.read(context);
+      target =
+          episodes
+              .map((i) => app.current(widget.server, i))
+              .where((i) => !i.played)
+              .firstOrNull ??
+          episodes.first;
     }
     await Navigator.push(
       context,
@@ -147,7 +182,7 @@ class _DetailPageState extends State<DetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => (s.itemPatch(widget.server,media), s.cardSettingsRevision,s.flag('resumeFromLastPosition')))!;
     final api = app.api(widget.server);
     final item = app.current(widget.server, media);
     final backdrop = app.flag('showPreviewImage')
@@ -179,7 +214,10 @@ class _DetailPageState extends State<DetailPage> {
           leadingWidth: 76,
           leading: const Center(child: GlassBackButton()),
           expandedHeight: backdrop != null
-              ? (MediaQuery.sizeOf(context).width < 600 ? 340 : 440)
+              ? (MediaQuery.sizeOf(context).height * .8).clamp(
+                  60.0,
+                  MediaQuery.sizeOf(context).width < 600 ? 340.0 : 440.0,
+                )
               : logo != null
               ? 178
               : null,
@@ -340,30 +378,32 @@ class _DetailPageState extends State<DetailPage> {
                       tooltip: context.tr('更多操作'),
                       onPressed: () => sheet(
                         context,
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SheetHeader(context.tr('媒体操作')),
-                            ListTile(
-                              leading: const Icon(CupertinoIcons.restart),
-                              title: Text(context.tr('从头播放')),
-                              onTap: () {
-                                Navigator.pop(context);
-                                play(restart: true);
-                              },
-                            ),
-                            ListTile(
-                              leading: const Icon(
-                                CupertinoIcons.checkmark_circle,
+                        SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SheetHeader(context.tr('媒体操作')),
+                              ListTile(
+                                leading: const Icon(CupertinoIcons.restart),
+                                title: Text(context.tr('从头播放')),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  play(restart: true);
+                                },
                               ),
-                              title: Text(context.tr('收藏与观看状态')),
-                              onTap: () {
-                                Navigator.pop(context);
-                                mediaActions(context, widget.server, item);
-                              },
-                            ),
-                            const SizedBox(height: 18),
-                          ],
+                              ListTile(
+                                leading: const Icon(
+                                  CupertinoIcons.checkmark_circle,
+                                ),
+                                title: Text(context.tr('收藏与观看状态')),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  mediaActions(context, widget.server, item);
+                                },
+                              ),
+                              const SizedBox(height: 18),
+                            ],
+                          ),
                         ),
                       ),
                       icon: const Icon(CupertinoIcons.ellipsis),
@@ -506,7 +546,7 @@ class _DetailPageState extends State<DetailPage> {
                                   builder: (_) => BrowsePage(
                                     server: widget.server,
                                     title:
-                                        '${item.localizedName(context.strings)} · ${seasons.where((s) => s.id == seasonId).firstOrNull?.name ?? context.tr('剧集')}',
+                                        '${item.localizedName(context.strings)} · ${seasons.where((s) => s.id == seasonId).firstOrNull?.localizedName(context.strings) ?? context.tr('剧集')}',
                                     backdrop: backdrop,
                                     fetch: fullCollectionPages(
                                       (scope) => api.episodes(
@@ -621,7 +661,7 @@ class _DetailPageState extends State<DetailPage> {
         if (similarError != null)
           SliverToBoxAdapter(
             child: TextButton(
-              onPressed: load,
+              onPressed: loadSimilar,
               child: Text(context.tr('类似作品加载失败，重试')),
             ),
           ),
@@ -706,7 +746,7 @@ class PersonCard extends StatelessWidget {
   const PersonCard({super.key, required this.person, required this.server});
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
     return GestureDetector(
       onTap: () => Navigator.push(
         context,

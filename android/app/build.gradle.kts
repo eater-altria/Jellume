@@ -27,12 +27,6 @@ android {
 
     defaultConfig {
         applicationId = "app.altriayu.jellume"
-        // Opt-in isolated install for native benchmarks on a personal device.
-        // Use tool/run_android_test.py: it verifies the built APK and disables
-        // flutter drive's automatic cleanup of potentially stale package IDs.
-        if (providers.gradleProperty("performanceTest").orNull == "true") {
-            applicationIdSuffix = ".performance"
-        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -57,7 +51,7 @@ android {
 
     signingConfigs {
         create("release") {
-            if (releaseSigningFile.exists()) {
+            if (listOf("storeFile","storePassword","keyAlias","keyPassword").all { !releaseSigning.getProperty(it).isNullOrBlank() }) {
                 storeFile = rootProject.file(releaseSigning.getProperty("storeFile"))
                 storePassword = releaseSigning.getProperty("storePassword")
                 keyAlias = releaseSigning.getProperty("keyAlias")
@@ -67,6 +61,11 @@ android {
     }
 
     buildTypes {
+        matching { it.name == "debug" || it.name == "profile" }.configureEach {
+            if (providers.gradleProperty("performanceTest").orNull == "true") {
+                applicationIdSuffix = ".performance"
+            }
+        }
         release {
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
@@ -82,11 +81,13 @@ androidComponents {
         // Flutter adds multiple default ABI filters, and --target-platform only
         // limits its AOT output. Also exclude other ABIs from plugin JNI libs.
         // Scope this to release so debug/profile can still run on emulators.
-        variant.packaging.jniLibs.excludes.addAll(
-            "**/armeabi-v7a/**",
-            "**/x86/**",
-            "**/x86_64/**",
-        )
+        val requested = providers.gradleProperty("target-platform").orNull?.split(",").orEmpty()
+        val abis = mapOf("android-arm" to "armeabi-v7a", "android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+        if (requested.isNotEmpty()) {
+            for ((platform, abi) in abis) {
+                if (platform !in requested) variant.packaging.jniLibs.excludes.add("**/$abi/**")
+            }
+        }
     }
 }
 

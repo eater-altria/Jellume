@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../core/distribution.dart';
 import '../core/subscription/controller.dart';
 import '../l10n/strings.dart';
@@ -22,10 +23,11 @@ class DistributionGate extends StatelessWidget {
     if (policy.allowsUnsubscribedAccess) return child(context);
     final subscription = controller;
     if (policy.requiresSubscription && subscription != null) {
-      return ListenableBuilder(
-        listenable: subscription,
-        builder: (context, _) => subscription.hasAccess
-            ? child(context)
+      return ValueListenableBuilder<bool>(
+        valueListenable: subscription.access,
+        child: Builder(builder: child),
+        builder: (context, allowed, navigator) => allowed
+            ? navigator!
             : SubscriptionPage(controller: subscription),
       );
     }

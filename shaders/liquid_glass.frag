@@ -2,6 +2,7 @@
 #include <flutter/runtime_effect.glsl>
 uniform vec2 u_size;
 uniform float u_radius;
+uniform float u_pixelRatio;
 uniform sampler2D u_input;
 out vec4 frag_color;
 
@@ -16,17 +17,24 @@ void main() {
   vec2 local = p - halfSize;
   float distance = roundedBox(local, halfSize, radius);
   vec2 uv = p / u_size;
+#ifdef IMPELLER_TARGET_OPENGLES
+  uv.y = 1.0 - uv.y;
+#endif
   vec4 center = texture(u_input, clamp(uv, 0.001, 0.999));
   frag_color = center;
-  if (distance >= -28.0) {
+  if (distance >= -28.0 * u_pixelRatio) {
     vec2 normal = normalize(vec2(
       roundedBox(local + vec2(0.5, 0), halfSize, radius) - roundedBox(local - vec2(0.5, 0), halfSize, radius),
       roundedBox(local + vec2(0, 0.5), halfSize, radius) - roundedBox(local - vec2(0, 0.5), halfSize, radius)) + vec2(0.00001));
-    float edge = pow(1.0 - smoothstep(0.0, 28.0, -distance), 2.0);
-    vec2 shift = normal * edge * 9.0 / u_size;
-    vec3 rgb = vec3(texture(u_input, clamp(uv + shift, 0.001, 0.999)).r,
-      texture(u_input, clamp(uv + shift * 0.9, 0.001, 0.999)).g,
-      texture(u_input, clamp(uv + shift * 0.8, 0.001, 0.999)).b);
-    frag_color = vec4(rgb, center.a);
+    float edge = 1.0 - smoothstep(0.0, 28.0 * u_pixelRatio, -distance);
+    vec2 shift = normal * edge * edge * 9.0 * u_pixelRatio / u_size;
+#ifdef IMPELLER_TARGET_OPENGLES
+    shift.y = -shift.y;
+#endif
+    vec4 r = texture(u_input, clamp(uv + shift, 0.001, 0.999));
+    vec4 g = texture(u_input, clamp(uv + shift * 0.9, 0.001, 0.999));
+    vec4 b = texture(u_input, clamp(uv + shift * 0.8, 0.001, 0.999));
+    vec3 rgb = vec3(r.r, g.g, b.b) / max(vec3(r.a, g.a, b.a), vec3(0.00001));
+    frag_color = vec4(rgb * center.a, center.a);
   }
 }

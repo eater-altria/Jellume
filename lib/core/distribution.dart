@@ -18,7 +18,7 @@ class DistributionPolicy {
   static final current = resolve(
     platform: defaultTargetPlatform,
     flavor: appFlavor,
-    release: kReleaseMode,
+    release: !kDebugMode,
     web: kIsWeb,
     storeDevelopment: const bool.fromEnvironment('RC_ENABLE_IN_DEBUG'),
   );

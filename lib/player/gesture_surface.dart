@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
+
 import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../ui/components.dart';
@@ -178,8 +180,6 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
   }
 
   Timer? hide;
-  double? pendingVolume;
-  bool writingVolume = false;
 
   Future<void> start(DragStartDetails details, Size size) async {
     if (topEdgeOrigin ||
@@ -190,7 +190,6 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
     hide?.cancel();
     scrubbing = null;
     final left = details.localPosition.dx < size.width / 2;
-    pendingVolume = null;
     final current = _LevelDrag(left, size);
     setState(() => gesture = current);
     widget.onStart();
@@ -216,37 +215,12 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
     if (current.brightness) {
       widget.brightness.set(value).catchError((Object e) => failed(current, e));
     } else {
-      pendingVolume = value;
-      writeVolume(current);
-    }
-  }
-
-  Future<void> writeVolume(_LevelDrag current) async {
-    if (writingVolume) return;
-    writingVolume = true;
-    try {
-      while (mounted && identical(gesture, current) && pendingVolume != null) {
-        final value = pendingVolume!;
-        pendingVolume = null;
-        await widget.setVolume(value);
-        final actual = await widget.readVolume();
-        if (mounted && identical(gesture, current) && pendingVolume == null) {
-          setState(() => current.value = actual.clamp(0.0, 100.0));
-        }
-      }
-    } catch (e) {
-      failed(current, e);
-    } finally {
-      writingVolume = false;
-      if (mounted && pendingVolume != null && gesture != null) {
-        unawaited(writeVolume(gesture!));
-      }
+      widget.setVolume(value).catchError((Object e) => failed(current, e));
     }
   }
 
   void failed(_LevelDrag current, Object error) {
     if (!mounted || !identical(gesture, current)) return;
-    pendingVolume = null;
     setState(() => gesture = null);
     if (!current.ended) widget.onEnd();
     widget.onError(error);
@@ -267,7 +241,6 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
   }
 
   void cancelLevel() {
-    pendingVolume = null;
     final current = gesture;
     if (current == null) return;
     hide?.cancel();
@@ -280,7 +253,6 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
     WidgetsBinding.instance.removeObserver(this);
     scrubbing?.work.cancel();
     hide?.cancel();
-    pendingVolume = null;
     super.dispose();
   }
 
@@ -337,7 +309,6 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
       final current = scrubbing;
       final level = gesture;
       if (level != null && level.size != constraints.biggest) {
-        pendingVolume = null;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && identical(gesture, level)) cancelLevel();
         });

@@ -1,5 +1,6 @@
 package app.altriayu.jellume
 
+import java.io.File
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.PictureInPictureUiState
@@ -15,12 +16,16 @@ import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Rational
+import androidx.core.content.ContextCompat
+import android.view.View
 import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var exportResult: MethodChannel.Result? = null
+    private var exportFile: File? = null
     private var playbackChannel: MethodChannel? = null
     private var active = false
     private var playing = false
@@ -29,7 +34,9 @@ class MainActivity : FlutterActivity() {
     private var sequence = 0
     private var aspect = Rational(16, 9)
     private var receiverRegistered = false
-    private val refreshRate = HighRefreshRate(this)
+    private val layoutListener = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if (active && (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom)) updatePipParams()
+    }
     private val toggleAction get() = "$packageName.PIP_TOGGLE"
     private val toggleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -59,6 +66,30 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.altriayu.jellume/poster_export")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "save") {
+                    result.notImplemented()
+                } else if (exportResult != null) {
+                    result.error("busy", null, null)
+                } else {
+                    try {
+                        val file = File(requireNotNull(call.argument<String>("path")))
+                        require(file.isFile)
+                        exportFile = file
+                        exportResult = result
+                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = call.argument<String>("mime")
+                            putExtra(Intent.EXTRA_TITLE, file.name)
+                        }, POSTER_EXPORT)
+                    } catch (_: Exception) {
+                        exportFile = null
+                        exportResult = null
+                        result.error("export", null, null)
+                    }
+                }
+            }
         playbackChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "app.altriayu.jellume/playback_window",
@@ -89,16 +120,38 @@ class MainActivity : FlutterActivity() {
             }
         }
         val filter = IntentFilter(toggleAction)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(toggleReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(toggleReceiver, filter)
-        }
+        ContextCompat.registerReceiver(this, toggleReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
-        window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updatePipParams()
+        window.decorView.addOnLayoutChangeListener(layoutListener)
+    }
+
+    private companion object { const val POSTER_EXPORT = 4711 }
+
+    @Deprecated("Activity result forwarded from FlutterActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != POSTER_EXPORT) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
         }
+        val result = exportResult ?: return
+        val file = exportFile
+        val destination = data?.data
+        exportResult = null
+        exportFile = null
+        if (resultCode != RESULT_OK || destination == null || file == null) {
+            result.success(false)
+            return
+        }
+        Thread {
+            try {
+                requireNotNull(contentResolver.openOutputStream(destination, "wt")).use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                }
+                runOnUiThread { result.success(true) }
+            } catch (_: Exception) {
+                runOnUiThread { result.error("export", null, null) }
+            }
+        }.start()
     }
 
     private fun pipParams(): PictureInPictureParams {
@@ -122,7 +175,7 @@ class MainActivity : FlutterActivity() {
                 this, 0, Intent(toggleAction).setPackage(packageName),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val title = if (playing) "暂停" else "播放"
+            val title = getString(if (playing) R.string.pip_pause else R.string.pip_play)
             builder.setActions(listOf(RemoteAction(
                 Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play),
                 title, title, intent,
@@ -175,14 +228,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onStart() {
         super.onStart()
-        refreshRate.start()
         stopped = false
         notifyState()
         updatePipParams()
     }
 
     override fun onStop() {
-        refreshRate.stop()
         stopped = true
         transitioning = false
         notifyState()
@@ -205,6 +256,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        window.decorView.removeOnLayoutChangeListener(layoutListener)
         if (receiverRegistered) unregisterReceiver(toggleReceiver)
         playbackChannel?.setMethodCallHandler(null)
         playbackChannel = null

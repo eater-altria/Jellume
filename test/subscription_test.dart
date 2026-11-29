@@ -44,29 +44,45 @@ SubscriptionController controller(
 );
 
 void main() {
+  test('purchase beats an equal-time cached event and sleep expires access', () async {
+    var now = epoch;
+    final gateway = FixtureBillingGateway(snapshot());
+    final c = SubscriptionController(policy:playPolicy, config:fixtureSubscriptionConfig,
+      gateway:gateway,now:() => now);
+    addTearDown(c.dispose);
+    await c.start();
+    final pending = Completer<SubscriptionSnapshot>();
+    gateway.onPurchase = () => pending.future;
+    final buying = c.purchase(r'$rc_lifetime');
+    gateway.emit(snapshot());
+    pending.complete(snapshot(active:true,lifetime:true));
+    await buying;
+    expect(c.hasAccess,isTrue);
+    now = now.add(const Duration(days:2));
+    expect(c.hasAccess,isFalse);
+    c.setForeground(true);
+    expect(c.access.value,isFalse);
+  });
+
   testWidgets(
     'subscription plans from any gateway cannot be displayed or purchased',
     (tester) async {
       final gateway = FixtureBillingGateway(snapshot());
       gateway.availablePlans = [
-        const SubscriptionPlan(
+        const SubscriptionPlan.unavailable(
           id: 'custom-monthly',
           title: 'Old monthly',
           price: '¥12.00',
-          period: BillingPeriod(1, 'M'),
         ),
-        const SubscriptionPlan(
+        const SubscriptionPlan.unavailable(
           id: 'annual',
           title: 'Old annual',
           price: '¥100.00',
-          period: BillingPeriod(1, 'Y'),
-          trial: BillingPeriod(1, 'W'),
         ),
-        const SubscriptionPlan(
+        const SubscriptionPlan.unavailable(
           id: 'annual-12-months',
           title: 'Old annual alias',
           price: '¥100.00',
-          period: BillingPeriod(12, 'M'),
         ),
         ...gateway.availablePlans,
       ];
@@ -230,11 +246,7 @@ void main() {
         expect(SubscriptionConfig.legalUri(url), isNull);
       }
       expect(fixtureSubscriptionConfig.hasLegalLinks, isTrue);
-      expect(BillingPeriod.parse('P7D')?.count, 7);
-      expect(BillingPeriod.parse('P1W')?.unit, 'W');
-      for (final period in ['P0M', 'P-1Y', 'P1M2D', 'bad', null]) {
-        expect(BillingPeriod.parse(period), isNull);
-      }
+
     },
   );
 

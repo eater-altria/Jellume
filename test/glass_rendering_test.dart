@@ -13,6 +13,9 @@ void main() {
     'media card refracts the artwork rim and leaves its centre clear',
     (tester) async {
       final capture = GlobalKey();
+      bool usesCardRefraction() => Glass.shadersReady &&
+          ui.ImageFilter.isShaderFilterSupported &&
+          Theme.of(tester.element(find.byType(MediaArtworkFrame))).platform != TargetPlatform.android;
       Future<Uint8List> scene({required bool contrast}) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -48,10 +51,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(BackdropFilter), findsNothing);
-        final refraction =
-            !contrast &&
-            Glass.shadersReady &&
-            ui.ImageFilter.isShaderFilterSupported;
+        final refraction = !contrast && usesCardRefraction();
         expect(
           find.byType(ImageFiltered),
           refraction ? findsOneWidget : findsNothing,
@@ -78,7 +78,7 @@ void main() {
       }
 
       expect(pixel(glass, 75), orderedEquals(pixel(solid, 75)));
-      if (Glass.shadersReady && ui.ImageFilter.isShaderFilterSupported) {
+      if (usesCardRefraction()) {
         expect(pixel(glass, 4), isNot(orderedEquals(pixel(solid, 4))));
       } else {
         expect(pixel(glass, 4), orderedEquals(pixel(solid, 4)));

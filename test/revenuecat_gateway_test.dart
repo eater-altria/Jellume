@@ -318,8 +318,7 @@ void main() {
         final permanent = plans.singleWhere((p) => p.lifetime);
         expect(permanent.id, r'$rc_lifetime');
         expect(permanent.price, '¥298.00');
-        expect(permanent.period, isNull);
-        expect(permanent.trial, isNull);
+        expect(permanent.appTrial, isFalse);
         expect((await gateway.purchase(permanent.id)).lifetime, isTrue);
         final purchase = calls.singleWhere(
           (c) => c.method == 'purchasePackage',
@@ -489,7 +488,7 @@ void main() {
       );
       final plans = await gateway.plans();
       expect(plans.single.lifetime, isTrue);
-      expect(plans.single.trial, isNull);
+      expect(plans.single.appTrial, isFalse);
       expect(
         calls.where(
           (c) => c.method == 'checkTrialOrIntroductoryPriceEligibility',

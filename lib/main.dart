@@ -221,7 +221,7 @@ class _MobileShellState extends State<MobileShell> {
     super.didChangeDependencies();
     if (!initialized) {
       initialized = true;
-      final app = AppScope.of(context);
+      final app = AppScope.select(context, (s) => s.active)!;
       tab = app.active == null
           ? 1
           : app.value('defaultModule').round().clamp(0, 4);
@@ -318,7 +318,7 @@ class _MobileShellState extends State<MobileShell> {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(context, (s) => s.active)!;
     final server = app.active;
     final pages = [
       HomePage(

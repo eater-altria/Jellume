@@ -22,9 +22,9 @@ class QueueApi extends FixtureApi {
   RequestScope? scope;
   Future<MediaPage> Function()? fetch;
   @override
-  Future<MediaPage> episodes(String id, String? season, RequestScope work) {
+  Future<MediaPage> queueEpisodes(String id, int offset, RequestScope work) {
     expect(id, 'series');
-    expect(season, isNull);
+    expect(offset, 0);
     requests++;
     scope = work;
     return fetch?.call() ??

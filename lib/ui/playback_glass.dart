@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
+
 import 'theme.dart';
 
 // Playback uses the controls and colours that preceded the browsing redesign.
@@ -90,7 +92,9 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
       // changes require a new filter; the live backdrop is never snapshotted.
       if (_refraction == null || _physicalRadius != radius) {
         _physicalRadius = radius;
-        shader!.setFloat(2, radius);
+        shader!
+          ..setFloat(2, radius)
+          ..setFloat(3, MediaQuery.devicePixelRatioOf(context));
         _refraction = ui.ImageFilter.compose(
           outer: ui.ImageFilter.shader(shader!),
           inner: _prominentBlur,
@@ -103,9 +107,8 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
         borderRadius: BorderRadius.circular(widget.radius),
         boxShadow: [
           BoxShadow(
-            color: const Color(
-              0xff4f668b,
-            ).withValues(alpha: widget.dark ? .08 : .09),
+            color: const Color(0xff4f668b)
+                .withValues(alpha: widget.dark ? .08 : .09),
             blurRadius: 28,
             offset: const Offset(0, 10),
           ),
@@ -123,9 +126,13 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
               dark: widget.dark,
               prominent: widget.prominent,
             ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Padding(padding: widget.padding, child: widget.child),
+            child: glassForeground(
+              context,
+              widget.dark,
+              Material(
+                type: MaterialType.transparency,
+                child: Padding(padding: widget.padding, child: widget.child),
+              ),
             ),
           ),
         ),

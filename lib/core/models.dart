@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import '../l10n/strings.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -90,13 +91,13 @@ class MediaItem {
   String get parentId => string(data['ParentId']);
   int get year => number(data['ProductionYear']).toInt();
   double get rating => number(data['CommunityRating']);
-  int get ticks => number(
-    data['RunTimeTicks'],
-    number(sources.firstOrNull?['RunTimeTicks']),
-  ).toInt();
+  int get ticks =>
+      _mediaIndex(data['RunTimeTicks']) ??
+      _mediaIndex(sources.firstOrNull?['RunTimeTicks']) ??
+      0;
   Duration get duration => Duration(microseconds: ticks ~/ 10);
-  Json get userData => object(data['UserData']);
-  int get positionTicks => number(userData['PlaybackPositionTicks']).toInt();
+  late final Json userData = Map.unmodifiable(object(data['UserData']));
+  int get positionTicks => _mediaIndex(userData['PlaybackPositionTicks']) ?? 0;
   bool get favorite => userData['IsFavorite'] == true;
   bool get played => userData['Played'] == true;
   double get progress =>
@@ -105,9 +106,18 @@ class MediaItem {
         ticks > 0 ? positionTicks / ticks * 100 : 0,
       ).clamp(0, 100) /
       100;
-  List<Json> get sources => objects(data['MediaSources']);
-  List<Json> get people => objects(data['People']);
-  List<Json> get chapters => objects(data['Chapters']);
+  late final List<Json> sources = List.unmodifiable(
+    objects(data['MediaSources'])
+        .map((row) => Map<String, dynamic>.unmodifiable(row)),
+  );
+  late final List<Json> people = List.unmodifiable(
+    objects(data['People'])
+        .map((row) => Map<String, dynamic>.unmodifiable(row)),
+  );
+  late final List<Json> chapters = List.unmodifiable(
+    objects(data['Chapters'])
+        .map((row) => Map<String, dynamic>.unmodifiable(row)),
+  );
   List<String> get genres => (data['Genres'] is List)
       ? (data['Genres'] as List).whereType<String>().toList()
       : [];

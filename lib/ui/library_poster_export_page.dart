@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../core/api.dart';
 import '../core/library_poster_export.dart';
 import '../core/models.dart';
@@ -11,7 +12,7 @@ import '../core/state.dart';
 import '../core/presentation.dart';
 import '../l10n/strings.dart';
 import 'page_visibility.dart';
-import 'poster_renderer.dart';
+import '../export/poster_renderer.dart';
 import 'components.dart';
 
 class LibraryPosterExportPage extends StatefulWidget {
@@ -33,6 +34,7 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
   PosterExportResult? _result;
   AppState? _app;
   bool _busy = false, _sharing = false, _shared = false, _validAccount = true;
+  PosterExportResult? _inUse;
   bool _reading = false, _countKnown = false;
   final _count = TextEditingController(
     text: '${PosterRenderer.defaultItemsPerFile}',
@@ -87,7 +89,9 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     // Native recipients may still read files after the share sheet closes.
     // Shared exports live in the OS temporary directory; never delete them
     // while another application might still be copying them.
-    if (old != null && !_shared) unawaited(old.delete().catchError((_) {}));
+    if (old != null && !_shared && !identical(old, _inUse)) {
+      unawaited(old.delete().catchError((_) {}));
+    }
     _shared = false;
   }
 
@@ -162,15 +166,11 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     if (_sharing || !_validAccount) return;
     final box = anchor.findRenderObject() as RenderBox;
     final origin = box.localToGlobal(Offset.zero) & box.size;
-    setState(() {
-      _sharing = true;
-      _shared = true;
-    });
+    final result = _inUse = _result;
+    var retain = _shared;
+    setState(() => _sharing = true);
     try {
-      await File(
-        '${files.first.file.parent.path}/.shared',
-      ).writeAsBytes(const []);
-      await SharePlus.instance.share(
+      final response = await SharePlus.instance.share(
         ShareParams(
           files: files
               .map(
@@ -181,29 +181,43 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
           sharePositionOrigin: origin,
         ),
       );
+      if (response.status != ShareResultStatus.dismissed) {
+        retain = true;
+        if (identical(_result, result)) _shared = true;
+        await File('${files.first.file.parent.path}/.shared')
+            .writeAsBytes(const []);
+      }
     } catch (_) {
       if (mounted) _message(context.tr('无法打开分享，请尝试保存图片'));
     } finally {
+      _inUse = null;
+      if (!retain && result != null && !identical(result, _result)) {
+        await result.delete();
+      }
       if (mounted) setState(() => _sharing = false);
     }
   }
 
   Future<void> _save(PosterExportFile entry) async {
     if (_sharing || !_validAccount) return;
+    final result = _inUse = _result;
+    final retain = _shared;
     setState(() => _sharing = true);
     try {
-      final bytes = await entry.file.readAsBytes();
-      if (!mounted || !_validAccount) return;
-      final path = await FilePicker.platform.saveFile(
-        fileName: entry.file.uri.pathSegments.last,
-        type: FileType.custom,
-        allowedExtensions: [entry.format.extension],
-        bytes: bytes,
-      );
-      if (mounted && path != null) _message(context.tr('图片已保存'));
+      final saved =
+          await const MethodChannel('app.altriayu.jellume/poster_export')
+              .invokeMethod<bool>('save', {
+                'path': entry.file.path,
+                'mime': entry.format.mimeType,
+              });
+      if (mounted && saved == true) _message(context.tr('图片已保存'));
     } catch (_) {
       if (mounted) _message(context.tr('保存失败，请检查剩余存储空间后重试'));
     } finally {
+      _inUse = null;
+      if (!retain && result != null && !identical(_result, result)) {
+        await result.delete();
+      }
       if (mounted) setState(() => _sharing = false);
     }
   }
@@ -258,7 +272,7 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
                     const SizedBox(height: 8),
                     Text(context.tr('清晰度取决于服务器原图。图片较大，分享时建议选择原图。')),
                     const SizedBox(height: 12),
-                    Text(context.tr('客户端将海报压缩到不超过 720 像素宽，JPEG 质量 90。')),
+                    Text(context.tr('海报按比例缩放至最多 720 像素宽。')),
                     Wrap(
                       spacing: 8,
                       runSpacing: 4,

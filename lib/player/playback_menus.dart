@@ -1,0 +1,301 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+
+import '../core/api.dart';
+import '../core/models.dart';
+import '../l10n/strings.dart';
+import '../ui/components.dart';
+import 'session.dart';
+
+class PlaybackMenus {
+  final BuildContext context;
+  final PlaybackSession session;
+  final Future<void> Function(String, List<Widget>) menu;
+  final bool Function() isCurrent;
+  MediaItem get item => session.item;
+  PlaybackMenus(this.context, this.session, this.menu, this.isCurrent);
+  void speeds() => menu(context.tr('播放速度'), [
+    for (final rate in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
+      ListTile(
+        title: Text('$rate×'),
+        trailing: session.player.state.rate == rate
+            ? const Icon(CupertinoIcons.checkmark)
+            : null,
+        onTap: () {
+          session.player.setRate(rate);
+          Navigator.pop(context);
+        },
+      ),
+  ]);
+  void audio() => menu(
+    context.tr('音轨'),
+    session.player.state.tracks.audio
+        .map(
+          (track) => ListTile(
+            title: Text(
+              track.id == 'auto'
+                  ? context.tr('自动选择')
+                  : track.id == 'no'
+                  ? context.tr('关闭音频')
+                  : track.title ??
+                        track.language ??
+                        context.tr('音轨 {0}', [track.id]),
+            ),
+            subtitle: track.language == null ? null : Text(track.language!),
+            trailing: session.player.state.track.audio.id == track.id
+                ? const Icon(CupertinoIcons.checkmark)
+                : null,
+            onTap: () {
+              session.player.setAudioTrack(track);
+              if (session.app.flag('rememberAudioTrack')) {
+                session.app.preferences.setString(
+                  'audio/${session.server.id}/${session.source?['Id']}',
+                  track.id,
+                );
+              }
+              Navigator.pop(context);
+            },
+          ),
+        )
+        .toList(),
+  );
+  void subtitles() {
+    final s = session;
+    final streams = s.externalSubtitles;
+    subtitleError = null;
+    menu(context.tr('字幕'), [
+      StatefulBuilder(
+        builder: (sheetContext, updateSheet) => Column(
+          children: [
+            if (subtitleLoading) const LinearProgressIndicator(),
+            if (subtitleError != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    readableError(subtitleError!, context.strings),
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                ),
+              ),
+            ...s.player.state.tracks.subtitle
+                .where(
+                  (track) => !s.serverSubtitleIndices.containsKey(track.id),
+                )
+                .map(
+                  (track) => ListTile(
+                    title: Text(
+                      track.id == 'auto'
+                          ? context.tr('自动选择')
+                          : track.id == 'no'
+                          ? context.tr('关闭字幕')
+                          : track.title ??
+                                track.language ??
+                                context.tr('字幕 {0}', [track.id]),
+                    ),
+                    subtitle: track.language == null
+                        ? null
+                        : Text(track.language!),
+                    trailing: s.player.state.track.subtitle.id == track.id
+                        ? const Icon(CupertinoIcons.checkmark)
+                        : null,
+                    onTap: subtitleLoading
+                        ? null
+                        : () => chooseSubtitle(
+                            sheetContext,
+                            updateSheet,
+                            s,
+                            () => s.selectSubtitle(track),
+                          ),
+                  ),
+                ),
+            for (final stream in streams)
+              ListTile(
+                title: Text(
+                  stream.title.isEmpty ? context.tr('外挂字幕') : stream.title,
+                ),
+                subtitle: Text(context.tr('服务器外挂字幕')),
+                trailing:
+                    s.selectedServerSubtitle != null &&
+                        s.selectedServerSubtitle == stream.index
+                    ? const Icon(CupertinoIcons.checkmark)
+                    : null,
+                onTap: subtitleLoading
+                    ? null
+                    : () => chooseSubtitle(
+                        sheetContext,
+                        updateSheet,
+                        s,
+                        () => s.selectServerSubtitle(stream),
+                      ),
+              ),
+            ListTile(
+              title: Text(context.tr('导入字幕文件')),
+              leading: const Icon(CupertinoIcons.folder),
+              onTap: subtitleLoading
+                  ? null
+                  : () async {
+                      final file = await FilePicker.platform.pickFiles(
+                        type: FileType.custom,
+                        allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
+                      );
+                      if (file == null ||
+                          !sheetContext.mounted ||
+                          s.closed ||
+                          ModalRoute.of(sheetContext)?.isCurrent != true) {
+                        return;
+                      }
+                      final picked = file.files.single;
+                      if (picked.path == null) return;
+                      await chooseSubtitle(
+                        sheetContext,
+                        updateSheet,
+                        s,
+                        () => s.selectSubtitle(
+                          SubtitleTrack.uri(
+                            Uri.file(picked.path!).toString(),
+                            title: picked.name,
+                          ),
+                        ),
+                      );
+                    },
+            ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  bool subtitleLoading = false;
+  Object? subtitleError;
+  Future<void> chooseSubtitle(
+    BuildContext sheetContext,
+    StateSetter updateSheet,
+    PlaybackSession s,
+    Future<void> Function() select,
+  ) async {
+    if (subtitleLoading || s.closed || !isCurrent()) return;
+    updateSheet(() {
+      subtitleLoading = true;
+      subtitleError = null;
+    });
+    // Keep the exact sheet route: a late response must never pop the player or
+    // a newer menu if the user already dismissed the subtitle list.
+    final navigator = Navigator.of(sheetContext);
+    final route = ModalRoute.of(sheetContext);
+    try {
+      await select();
+      if (context.mounted &&
+          isCurrent() &&
+          !s.closed &&
+          route?.isCurrent == true) {
+        navigator.pop();
+      }
+    } catch (error) {
+      if (context.mounted && isCurrent() && !s.closed) {
+        if (sheetContext.mounted && route?.isCurrent == true) {
+          updateSheet(() => subtitleError = error);
+        } else {
+          toast(context, readableError(error, context.strings));
+        }
+      }
+    } finally {
+      subtitleLoading = false;
+      if (sheetContext.mounted) updateSheet(() {});
+    }
+  }
+
+  void chapters() => menu(context.tr('章节'), [
+    for (final chapter in item.chapters)
+      ListTile(
+        leading: SizedBox(
+          width: 88,
+          height: 50,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Artwork(
+              url: chapter['ImageTag'] != null
+                  ? session.app
+                        .api(session.server)
+                        .image(
+                          item.id,
+                          'Chapter',
+                          index: item.chapters.indexOf(chapter),
+                          tag: chapter['ImageTag'],
+                          width: 180,
+                        )
+                  : session.app.api(session.server).artwork(item, 'Thumb'),
+            ),
+          ),
+        ),
+        title: Text(
+          string(
+            chapter['Name'],
+            context.tr('章节 {0}', [item.chapters.indexOf(chapter) + 1]),
+          ),
+        ),
+        subtitle: Text(
+          clockTime(
+            Duration(
+              microseconds:
+                  (chapter['StartPositionTicks'] as num? ?? 0).toInt() ~/ 10,
+            ),
+          ),
+        ),
+        onTap: () {
+          session.seek(
+            Duration(
+              microseconds:
+                  (chapter['StartPositionTicks'] as num? ?? 0).toInt() ~/ 10,
+            ),
+          );
+          Navigator.pop(context);
+        },
+      ),
+  ]);
+  void versions() => menu(context.tr('媒体版本与码率'), [
+    for (final source in item.sources)
+      ListTile(
+        title: Text(string(source['Name'], context.tr('原始版本'))),
+        trailing: source['Id'] == session.source?['Id']
+            ? const Icon(CupertinoIcons.checkmark)
+            : null,
+        onTap: () {
+          final position = session.player.state.position;
+          session.open(sourceId: string(source['Id']), position: position);
+          Navigator.pop(context);
+        },
+      ),
+    const Divider(),
+    for (final rate in [
+      null,
+      80000000,
+      40000000,
+      20000000,
+      10000000,
+      5000000,
+      2000000,
+    ])
+      ListTile(
+        title: Text(
+          rate == null
+              ? context.tr('原画 · 直接播放')
+              : context.tr('{0} Mbps · 服务器转码', [rate ~/ 1000000]),
+        ),
+        trailing: session.bitrate == rate
+            ? const Icon(CupertinoIcons.checkmark)
+            : null,
+        onTap: () {
+          session.open(
+            maxBitrate: rate,
+            sourceId: session.source?['Id'] as String?,
+            position: session.player.state.position,
+          );
+          Navigator.pop(context);
+        },
+      ),
+  ]);
+}

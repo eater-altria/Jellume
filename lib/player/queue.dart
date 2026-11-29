@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import '../core/api.dart';
 import '../core/models.dart';
 
@@ -43,13 +44,26 @@ class PlaybackQueue extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final result = await api.episodes(initial.seriesId, null, work);
-      work.check();
-      if (_disposed) return;
       final ids = <String>{};
-      final incoming = result.items
-          .where((item) => item.id.isNotEmpty && ids.add(item.id))
-          .toList();
+      final incoming = <MediaItem>[];
+      var offset = 0;
+      while (true) {
+        final result = await api.queueEpisodes(initial.seriesId, offset, work);
+        work.check();
+        if (_disposed) return;
+        final before = ids.length;
+        incoming.addAll(
+          result.items.where((item) => item.id.isNotEmpty && ids.add(item.id)),
+        );
+        offset += result.rawCount;
+        if (result.rawCount == 0 ||
+            (result.total != null
+                ? offset >= result.total!
+                : result.rawCount < 100)) {
+          break;
+        }
+        if (ids.length == before) throw const FormatException('服务器返回的媒体列表无效');
+      }
       if (!incoming.any((item) => item.id == currentId)) {
         throw const FormatException('剧集列表未包含当前视频');
       }

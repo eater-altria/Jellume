@@ -18,7 +18,12 @@ class ApplicationBrightnessDevice implements BrightnessDevice {
   Future<void> set(double value) async {
     // The plugin's one-second animation lags behind continuous drags and can
     // leave a brightness read reporting the previous frame during restoration.
-    await (_immediate ??= ScreenBrightness.instance.setAnimate(false));
+    try {
+      await (_immediate ??= ScreenBrightness.instance.setAnimate(false));
+    } catch (_) {
+      _immediate = null;
+      rethrow;
+    }
     await ScreenBrightness.instance.setApplicationScreenBrightness(value);
   }
 

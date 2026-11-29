@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+
 import '../distribution.dart';
 import 'config.dart';
 import 'models.dart';
@@ -70,11 +71,15 @@ class RevenueCatGateway implements BillingGateway {
     final access = info.entitlements.all[entitlement];
     final failed =
         info.entitlements.verification == VerificationResult.failed ||
-        access?.verification == VerificationResult.failed;
+        access?.verification == VerificationResult.failed ||
+        (trialEntitlement.isNotEmpty &&
+            info.entitlements.all[trialEntitlement]?.verification ==
+                VerificationResult.failed);
     final checkedAt = DateTime.tryParse(info.requestDate);
     if (checkedAt == null) {
       throw const BillingFailure(BillingProblem.unavailable);
     }
+    final latestReceipt = checkedAt.add(const Duration(seconds: 5));
     final expiration = access?.expirationDate;
     var expiresAt = expiration == null ? null : DateTime.tryParse(expiration);
     final subscription = info.subscriptionsByProductIdentifier.values
@@ -105,7 +110,7 @@ class RevenueCatGateway implements BillingGateway {
               .where((t) => t.productIdentifier == trialProduct)
               .map((t) => DateTime.tryParse(t.purchaseDate))
               .whereType<DateTime>()
-              .where((d) => !d.isAfter(checkedAt))
+              .where((d) => !d.isAfter(latestReceipt))
               .toList()
             ..sort();
       if (dates.isNotEmpty) trialStart = dates.first;
@@ -115,7 +120,7 @@ class RevenueCatGateway implements BillingGateway {
       );
       if (trialStart != null &&
           original != null &&
-          !original.isAfter(checkedAt)) {
+          !original.isAfter(latestReceipt)) {
         if (original.isBefore(trialStart)) trialStart = original;
         trialActive =
             !failed &&

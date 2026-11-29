@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
@@ -13,6 +14,13 @@ class DanmakuTextCache {
   final _images = <(String, int), ui.Image>{};
   double? _fontSize, _opacity;
   double _pixelRatio = 1;
+  var _lastFrame = <(String, int)>{}, _frame = <(String, int)>{};
+  void beginFrame() {
+    final reused = _lastFrame;
+    _lastFrame = _frame;
+    _frame = reused..clear();
+  }
+
   int _rasterBytes = 0;
   int get rasterBytes => _rasterBytes;
   int get length => _entries.length;
@@ -33,6 +41,15 @@ class DanmakuTextCache {
     _fontSize = fontSize;
     _opacity = opacity;
     _pixelRatio = pixelRatio;
+  }
+
+  final _widths = <(String, int), double>{};
+  double widthOf(String text, int color) {
+    final key = (text, color);
+    final width = _widths[key];
+    if (width != null) return width;
+    if (_widths.length >= 50000) _widths.remove(_widths.keys.first);
+    return _widths[key] = resolve(text, color).width;
   }
 
   TextPainter resolve(String text, int color) {
@@ -87,8 +104,20 @@ class DanmakuTextCache {
       return;
     }
     final key = (text, color);
+    _frame.add(key);
     var image = _images.remove(key);
     if (image == null) {
+      while (_rasterBytes + bytes > maxRasterBytes && _images.isNotEmpty) {
+        final oldest = _images.keys.first;
+        if (_frame.contains(oldest) || _lastFrame.contains(oldest)) break;
+        final stale = _images.remove(oldest)!;
+        _rasterBytes -= stale.width * stale.height * 4;
+        stale.dispose();
+      }
+      if (_rasterBytes + bytes > maxRasterBytes) {
+        painter.paint(canvas, offset);
+        return;
+      }
       final recorder = ui.PictureRecorder();
       final recording = Canvas(recorder)..scale(_pixelRatio);
       painter.paint(recording, const Offset(padding, padding));
@@ -100,11 +129,6 @@ class DanmakuTextCache {
         return;
       } finally {
         picture.dispose();
-      }
-      while (_images.isNotEmpty && _rasterBytes + bytes > maxRasterBytes) {
-        final oldest = _images.remove(_images.keys.first)!;
-        _rasterBytes -= oldest.width * oldest.height * 4;
-        oldest.dispose();
       }
       _rasterBytes += bytes;
     }
@@ -127,6 +151,8 @@ class DanmakuTextCache {
       image.dispose();
     }
     _images.clear();
+    _lastFrame.clear();
+    _frame.clear();
     _rasterBytes = 0;
   }
 
@@ -135,6 +161,7 @@ class DanmakuTextCache {
       painter.dispose();
     }
     _entries.clear();
+    _widths.clear();
     _clearImages();
   }
 }

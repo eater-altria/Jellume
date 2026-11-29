@@ -58,7 +58,7 @@ class _ArtworkCacheSettingsState extends State<ArtworkCacheSettings> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Text(
           context.tr(
-            '海报、背景、演员头像、章节图和 LOGO 按需缓存。上限 512 MB；30 天未使用自动清理，超限优先淘汰较少使用且较久未看的图片。',
+            '海报、背景、演员头像、章节图和 LOGO 按需缓存。上限 {0} MB；{1} 天未使用自动清理，超限优先淘汰较少使用且较久未看的图片。',[cache.maxBytes ~/ (1024 * 1024),cache.unusedAge.inDays],
           ),
           style: const TextStyle(fontSize: 12, height: 1.6),
         ),

@@ -16,11 +16,64 @@ import 'media_artwork_frame.dart';
 import 'theme.dart';
 import 'playback_glass.dart';
 
-class AppScope extends InheritedNotifier<AppState> {
-  const AppScope({super.key, required AppState state, required super.child})
-    : super(notifier: state);
+class AppScope extends StatelessWidget {
+  final AppState state;
+  final Widget child;
+  const AppScope({super.key, required this.state, required this.child});
+
   static AppState of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+      context.dependOnInheritedWidgetOfExactType<_AppSnapshot>()!.state;
+
+  static AppState read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_AppSnapshot>()!.state;
+
+  static AppState? select(
+    BuildContext context,
+    Object? Function(AppState) select,
+  ) => context
+      .dependOnInheritedWidgetOfExactType<_AppSnapshot>(aspect: select)
+      ?.state;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: state,
+    child: child,
+    builder: (_, child) => _AppSnapshot(state: state, child: child!),
+  );
+}
+
+class _AppSnapshot extends InheritedWidget {
+  final AppState state;
+  const _AppSnapshot({required this.state, required super.child});
+  @override
+  bool updateShouldNotify(_AppSnapshot oldWidget) => true;
+  @override
+  InheritedElement createElement() => _AppElement(this);
+}
+
+class _AppElement extends InheritedElement {
+  _AppElement(_AppSnapshot super.widget);
+  AppState get state => (widget as _AppSnapshot).state;
+  @override
+  void updateDependencies(Element dependent, Object? aspect) {
+    if (getDependencies(dependent) == true) return;
+    if (aspect is Object? Function(AppState)) {
+      setDependencies(dependent, (aspect, aspect(state)));
+    } else {
+      setDependencies(dependent, true);
+    }
+  }
+
+  @override
+  void notifyDependent(_AppSnapshot oldWidget, Element dependent) {
+    final selected = getDependencies(dependent);
+    if (identical(oldWidget.state, state) &&
+        selected is (Object? Function(AppState), Object?) &&
+        selected.$1(state) == selected.$2) {
+      return;
+    }
+    super.notifyDependent(oldWidget, dependent);
+  }
 }
 
 /// On Android, scrolling cards reuse the ambient backdrop; overlays above
@@ -114,9 +167,13 @@ class Glass extends StatelessWidget {
       _ => effect,
     };
     final shape = liquid.LiquidRoundedSuperellipse(borderRadius: radius);
-    final content = Material(
-      type: MaterialType.transparency,
-      child: Padding(padding: padding, child: child),
+    final content = glassForeground(
+      context,
+      dark,
+      Material(
+        type: MaterialType.transparency,
+        child: Padding(padding: padding, child: child),
+      ),
     );
     // The outer glass already sampled this backdrop. In particular, the
     // package's minimal renderer otherwise starts another backdrop filter.
@@ -211,7 +268,10 @@ class Ambient extends StatelessWidget {
       if (!contentBackground)
         CustomPaint(painter: _ProjectionLight(isDark(context))),
       if (image != null &&
-          AppScope.of(context).flag('showPreviewImage') &&
+          AppScope.select(
+            context,
+            (s) => s.flag('showPreviewImage'),
+          )!.flag('showPreviewImage') &&
           !(contentBackground && MediaQuery.highContrastOf(context)))
         Positioned.fill(
           child: RepaintBoundary(
@@ -223,7 +283,11 @@ class Ambient extends StatelessWidget {
                   : (isDark(context) ? .16 : .24),
               child: ImageFiltered(
                 imageFilter: ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35),
-                child: Artwork(url: image, fit: BoxFit.cover),
+                child: Artwork(
+                  url: image,
+                  fit: BoxFit.cover,
+                  retainFrame: true,
+                ),
               ),
             ),
           ),
@@ -275,11 +339,13 @@ class _ProjectionLight extends CustomPainter {
 }
 
 class Artwork extends StatelessWidget {
+  final bool retainFrame;
   final String? url;
   final BoxFit fit;
   final AlignmentGeometry alignment;
   final Widget? fallback;
   const Artwork({
+    this.retainFrame = false,
     super.key,
     this.url,
     this.fit = BoxFit.cover,
@@ -310,19 +376,20 @@ class Artwork extends StatelessWidget {
         );
     if (url == null) return empty;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final server = context
-        .dependOnInheritedWidgetOfExactType<AppScope>()
-        ?.notifier
-        ?.active;
-    final account = server == null
-        ? ''
-        : '${server.id}/${server.userId}/${server.token}';
+    final app = AppScope.select(context, (s) => s.active);
+    final server = app?.active;
+    final api = server == null ? null : app!.api(server);
+    final account = api?.artworkAccount ?? '';
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
-        final provider = CachedArtworkImage(url!, account: account);
+        final provider = CachedArtworkImage(
+          url!,
+          account: account,
+          headers: api?.resourceHeaders(Uri.parse(url!)) ?? const {},
+        );
         return Image(
-          key: ValueKey(provider),
+          key: retainFrame ? ValueKey(account) : ValueKey(provider.identity),
           image: size.isFinite && !size.isEmpty
               ? ArtworkImage(
                   provider,
@@ -396,15 +463,42 @@ class PageTitle extends StatelessWidget {
   );
 }
 
+class GlassNavigationButton extends StatelessWidget {
+  static const diameter = 48.0;
+  final Widget child;
+  const GlassNavigationButton({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Glass(
+    radius: diameter / 2,
+    effect: GlassEffect.navigation,
+    padding: EdgeInsets.zero,
+    child: SizedBox.square(dimension: diameter, child: child),
+  );
+}
+
 class GlassBackButton extends StatelessWidget {
   const GlassBackButton({super.key});
 
   @override
-  Widget build(BuildContext context) => const Glass(
-    radius: 24,
-    effect: GlassEffect.navigation,
-    padding: EdgeInsets.zero,
-    child: SizedBox.square(dimension: 48, child: BackButton()),
+  Widget build(BuildContext context) =>
+      const GlassNavigationButton(child: BackButton());
+}
+
+class GlassHeaderTitle extends StatelessWidget {
+  final String title;
+  const GlassHeaderTitle(this.title, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.titleLarge
+          ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.5),
+    ),
   );
 }
 
@@ -415,42 +509,33 @@ class GlassHeader extends StatelessWidget {
   const GlassHeader(this.title, {super.key, this.actions = const []});
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-    child: liquid.GlassBackdropGroup(
-      enabled:
-          Theme.of(context).platform == TargetPlatform.android &&
-          actions.isNotEmpty &&
-          ModalRoute.of(context)?.impliesAppBarDismissal == true,
-      child: Row(
-        children: [
-          if (ModalRoute.of(context)?.impliesAppBarDismissal == true) ...[
-            const GlassBackButton(),
-            const SizedBox(width: 12),
-          ],
-          Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.5),
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+      child: liquid.GlassBackdropGroup(
+        enabled:
+            Theme.of(context).platform == TargetPlatform.android &&
+            actions.isNotEmpty &&
+            ModalRoute.of(context)?.impliesAppBarDismissal == true,
+        child: Row(
+          children: [
+            if (ModalRoute.of(context)?.impliesAppBarDismissal == true) ...[
+              const GlassBackButton(),
+              const SizedBox(width: 12),
+            ],
+            Expanded(child: GlassHeaderTitle(title)),
+            if (actions.isNotEmpty)
+              Glass(
+                radius: 24,
+                effect: GlassEffect.soft,
+                padding: EdgeInsets.zero,
+                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
               ),
-            ),
-          ),
-          if (actions.isNotEmpty)
-            Glass(
-              radius: 24,
-              effect: GlassEffect.soft,
-              padding: EdgeInsets.zero,
-              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-            ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class GlassRoutePage extends StatelessWidget {
@@ -527,49 +612,51 @@ class FeedbackPane extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(28),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 410),
-        child: Glass(
-          effect: effect,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 46,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 20),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w600,
+    child: SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 410),
+          child: Glass(
+            effect: effect,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 46,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
-              ),
-              if (message != null) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 20),
                 Text(
-                  message!,
+                  title,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: effect == GlassEffect.playback
-                        ? (isDark(context)
-                              ? const Color(0xffb7c4d8)
-                              : const Color(0xff65738a))
-                        : secondaryText(context),
-                    height: 1.6,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                if (message != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    message!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: effect == GlassEffect.playback
+                          ? (isDark(context)
+                                ? const Color(0xffb7c4d8)
+                                : const Color(0xff65738a))
+                          : secondaryText(context),
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+                if (retry != null) ...[
+                  const SizedBox(height: 20),
+                  FilledButton(onPressed: retry, child: Text(context.tr('重试'))),
+                ],
               ],
-              if (retry != null) ...[
-                const SizedBox(height: 20),
-                FilledButton(onPressed: retry, child: Text(context.tr('重试'))),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -703,7 +790,10 @@ class MediaCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.select(
+      context,
+      (s) => (s.cardSettingsRevision, s.itemPatch(server, item)),
+    )!;
     final media = app.current(server, item);
     final previews = previewUrls(app.api(server), media, app, landscape);
     final metadata = listMetadata(media, app, context.strings);
@@ -731,13 +821,6 @@ class MediaCard extends StatelessWidget {
                       offset: Offset(0, 5),
                     ),
                   ],
-                ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: .32),
-                    width: .7,
-                  ),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Stack(

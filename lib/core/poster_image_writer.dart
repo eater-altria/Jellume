@@ -3,17 +3,18 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
+
 import 'library_poster_export.dart';
 import 'poster_jpeg.dart';
 
 /// Encodes strips on a worker, with one acknowledged strip in flight. Neither
 /// the full bitmap nor the compressed PNG is retained in the UI isolate.
 class PosterImageWriter {
-  final Isolate _worker;
+  final Future<void> _exited;
   final ReceivePort _port;
   final StreamIterator<dynamic> _replies;
   final SendPort _commands;
-  PosterImageWriter._(this._worker, this._port, this._replies, this._commands);
+  PosterImageWriter._(this._exited, this._port, this._replies, this._commands);
 
   static Future<PosterImageWriter> open(
     String path,
@@ -23,24 +24,40 @@ class PosterImageWriter {
   }) async {
     final port = ReceivePort();
     final replies = StreamIterator<dynamic>(port);
-    final worker = await Isolate.spawn(_encode, (
-      port.sendPort,
-      path,
-      width,
-      height,
-      format,
-    ));
-    if (!await replies.moveNext() || replies.current is! SendPort) {
-      worker.kill(priority: Isolate.immediate);
+    final exitPort = ReceivePort();
+    final done = Completer<void>();
+    exitPort.listen((_) {
+      port.sendPort.send(null);
+      done.complete();
+      exitPort.close();
+    });
+    try {
+      await Isolate.spawn(
+        _encode,
+        (port.sendPort, path, width, height, format),
+        onExit: exitPort.sendPort,
+        onError: port.sendPort,
+      );
+      if (!await replies.moveNext() || replies.current is! SendPort) {
+        _throwFailure(replies.current);
+      }
+      return PosterImageWriter._(
+        done.future,
+        port,
+        replies,
+        replies.current as SendPort,
+      );
+    } catch (_) {
+      exitPort.close();
       port.close();
-      throw const FileSystemException('Cannot create poster');
+      await replies.cancel();
+      rethrow;
     }
-    return PosterImageWriter._(
-      worker,
-      port,
-      replies,
-      replies.current as SendPort,
-    );
+  }
+
+  static Never _throwFailure(Object? failure) {
+    if (failure is FileSystemException) throw failure;
+    throw const FormatException('长图生成失败');
   }
 
   Future<void> add(Uint8List rgba) async {
@@ -50,7 +67,7 @@ class PosterImageWriter {
 
   Future<void> _acknowledge() async {
     if (!await _replies.moveNext() || _replies.current != true) {
-      throw const FileSystemException('Cannot write poster');
+      _throwFailure(_replies.current);
     }
   }
 
@@ -59,14 +76,15 @@ class PosterImageWriter {
       _commands.send(null);
       await _acknowledge();
     } finally {
-      dispose();
+      await dispose();
     }
   }
 
-  void dispose() {
-    _worker.kill(priority: Isolate.immediate);
+  Future<void> dispose() async {
+    _commands.send(false);
+    await _exited;
     _port.close();
-    unawaited(_replies.cancel());
+    await _replies.cancel();
   }
 }
 
@@ -98,6 +116,7 @@ Future<void> _encode(
     var rows = 0;
     reply.send(commands.sendPort);
     await for (final command in commands) {
+      if (command == false) break;
       if (command == null) {
         if (rows != height) throw const FormatException('Incomplete poster');
         if (jpeg != null) {
@@ -131,8 +150,10 @@ Future<void> _encode(
       }
       reply.send(true);
     }
-  } catch (_) {
-    reply.send(false);
+  } catch (error) {
+    reply.send(
+      error is FileSystemException ? error : const FormatException('长图生成失败'),
+    );
   } finally {
     file?.closeSync();
     commands.close();

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -114,7 +115,9 @@ class _SyncPageState extends State<SyncPage> {
         ),
       );
       if (confirm != true || !mounted || work.closed) {
-        if (mounted) setState(() => status = '已取消同步');
+        if (mounted && identical(client, work)) {
+          setState(() => status = '已取消同步');
+        }
         return;
       }
       if (revision != app.revision) {
@@ -124,6 +127,9 @@ class _SyncPageState extends State<SyncPage> {
         setState(() => status = '正在加密并上传…');
         final encrypted = await encryptSnapshot(local, passphrase.text);
         if (!mounted || work.closed) return;
+        if (revision != app.revision) {
+          throw const FormatException('本机服务器列表已改变，请重新预览');
+        }
         await work.write(
           uri,
           user.text,

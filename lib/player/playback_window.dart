@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/widgets.dart';
 /// Losing focus to the notification shade is not backgrounding. On Android,
 /// onStop distinguishes a hidden activity from a visible picture-in-picture.
 class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
+  static PlaybackWindow? _owner;
   static const channel = MethodChannel('app.altriayu.jellume/playback_window');
   final TargetPlatform platform;
   final VoidCallback onTogglePlayback;
@@ -29,6 +31,7 @@ class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
     );
     if (platform != TargetPlatform.android) return;
+    _owner = this;
     channel.setMethodCallHandler((call) async {
       if (_disposed) return;
       if (call.method == 'state') _receive(call.arguments);
@@ -76,7 +79,7 @@ class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
     int? width,
     int? height,
   }) async {
-    if (_disposed || !_nativeReady) return;
+    if (_disposed || !_nativeReady || _owner != this) return;
     final values = {
       'active': active,
       'playing': playing,
@@ -94,13 +97,13 @@ class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<bool> enter() async {
-    if (!supported || _disposed || _entering) return false;
+    if (_owner != this || !supported || _disposed || _entering) return false;
     _entering = true;
     notifyListeners();
     try {
       // Remove controls before Android captures the PiP transition.
       await WidgetsBinding.instance.endOfFrame;
-      if (_disposed) return false;
+      if (_disposed || _owner != this) return false;
       return await channel.invokeMethod<bool>('enter') ?? false;
     } on PlatformException catch (_) {
       return false;
@@ -116,7 +119,8 @@ class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    if (platform == TargetPlatform.android) {
+    if (_owner == this) {
+      _owner = null;
       channel.setMethodCallHandler(null);
       unawaited(
         channel

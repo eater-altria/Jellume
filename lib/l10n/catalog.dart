@@ -1,6 +1,8 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  '恢复默认设置': ['Reset settings','恢復預設設定','設定をリセット'],
+  '将恢复显示、播放和弹幕等设置。': ['Restore display, playback and comment settings to their defaults.','將恢復顯示、播放和彈幕等設定。','表示、再生、コメントなどの設定を初期値に戻します。'],
   "字幕加载失败，请重试": [
     "Could not load subtitles. Please retry",
     "字幕載入失敗，請重試",
@@ -8,10 +10,10 @@ const messageCatalog = <String, List<String>>{
   ],
   "字幕文件过大": ["Subtitle file is too large", "字幕檔案過大", "字幕ファイルが大きすぎます"],
   "字幕文件为空": ["Subtitle file is empty", "字幕檔案為空", "字幕ファイルが空です"],
-  "客户端将海报压缩到不超过 720 像素宽，JPEG 质量 90。": [
-    "Posters are compressed on your device to at most 720 pixels wide at JPEG quality 90.",
-    "用戶端會將海報壓縮至不超過 720 像素寬，JPEG 品質 90。",
-    "端末上でポスターを幅720ピクセル以下、JPEG品質90に圧縮します。",
+  "海报按比例缩放至最多 720 像素宽。": [
+    "Posters are scaled proportionally to at most 720 pixels wide.",
+    "海報按比例縮放至最多 720 像素寬。",
+    "ポスターは縦横比を保ち、幅720ピクセル以下に縮小します。",
   ],
   "JPEG（推荐）": ["JPEG (recommended)", "JPEG（建議）", "JPEG（推奨）"],
   "PNG（较大）": ["PNG (larger files)", "PNG（較大）", "PNG（大きいファイル）"],
@@ -258,74 +260,25 @@ const messageCatalog = <String, List<String>>{
     '購入サービスを利用できません。後でもう一度お試しください。',
   ],
   '刷新购买状态': ['Refresh purchase status', '重新整理購買狀態', '購入状況を更新'],
-  '订阅': ['Subscription', '訂閱', 'サブスクリプション'],
-  '立即订阅': ['Subscribe now', '立即訂閱', '今すぐ購読'],
-  '1 天': ['1 day', '1 天', '1 日'],
-  '1 周': ['1 week', '1 週', '1 週間'],
-  '1 个月': ['1 month', '1 個月', '1 か月'],
-  '1 年': ['1 year', '1 年', '1 年'],
-  '订阅 Jellume': ['Subscribe to Jellume', '訂閱 Jellume', 'Jellume を購読'],
   '试用中': ['Free trial active', '試用中', '無料体験中'],
   '订阅有效': ['Subscription active', '訂閱有效', 'サブスクリプション有効'],
-  '订阅解锁客户端的媒体浏览与播放功能。媒体内容和服务器需要自行提供。': [
-    'Subscribe to unlock media browsing and playback in this client. You need to provide your own media and server.',
-    '訂閱解鎖用戶端的媒體瀏覽與播放功能。媒體內容和伺服器需要自行提供。',
-    '購読するとメディアの閲覧と再生が利用できます。メディアとサーバーはご自身で用意してください。',
-  ],
   '有效期至 {0}': ['Access until {0}', '有效期至 {0}', '有効期限：{0}'],
   '可在商店管理或取消订阅。取消续费后，可使用至当前有效期结束。': [
     'Manage or cancel your subscription in the store. After cancelling renewal, access continues until the current period ends.',
     '可在商店管理或取消訂閱。取消續費後，可使用至目前有效期結束。',
     'ストアで購読を管理・解約できます。更新を停止しても、現在の有効期限までは利用できます。',
   ],
-  '{0} 天': ['{0} days', '{0} 天', '{0} 日'],
-  '{0} 周': ['{0} weeks', '{0} 週', '{0} 週間'],
-  '{0} 个月': ['{0} months', '{0} 個月', '{0} か月'],
-  '{0} 年': ['{0} years', '{0} 年', '{0} 年'],
-  '{0} / {1}': ['{0} / {1}', '{0} / {1}', '{0} / {1}'],
-  '免费试用 {0}，之后按上述价格自动续费。': [
-    'Free for {0}, then renews automatically at the price above.',
-    '免費試用 {0}，之後按上述價格自動續費。',
-    '{0} 無料体験後、上記の料金で自動更新されます。',
-  ],
   '暂无可用套餐，请稍后重试。': [
     'No plans available. Please try again later.',
     '暫無可用方案，請稍後重試。',
     '利用できるプランがありません。後でもう一度お試しください。',
-  ],
-  '暂时无法订阅，请稍后重试。': [
-    'Subscriptions are temporarily unavailable. Please try again later.',
-    '暫時無法訂閱，請稍後重試。',
-    '現在購読できません。後でもう一度お試しください。',
-  ],
-  '开始试用并订阅': ['Start trial and subscribe', '開始試用並訂閱', '無料体験を開始して購読'],
-  '订阅将自动续费，除非在商店取消。免费试用资格与最终价格以商店确认页为准。': [
-    'Subscriptions renew automatically unless cancelled in the store. Trial eligibility and the final price are confirmed by the store.',
-    '訂閱將自動續費，除非在商店取消。免費試用資格與最終價格以商店確認頁為準。',
-    'ストアで解約しない限り自動更新されます。無料体験の対象資格と最終料金はストアの確認画面でご確認ください。',
-  ],
-  '无法验证订阅，请检查网络后重试。': [
-    'Could not verify your subscription. Check your connection and try again.',
-    '無法驗證訂閱，請檢查網路後重試。',
-    '購読を確認できません。接続を確認して再度お試しください。',
   ],
   '付款正在等待确认，确认后将自动解锁。': [
     'Payment is pending. Access will unlock once confirmed.',
     '付款正在等待確認，確認後將自動解鎖。',
     'お支払いは確認待ちです。確認後に利用できるようになります。',
   ],
-  '未找到有效订阅，请确认当前商店账号。': [
-    'No active subscription found. Check your store account.',
-    '未找到有效訂閱，請確認目前商店帳號。',
-    '有効な購読が見つかりません。ストアのアカウントをご確認ください。',
-  ],
-  '订阅服务暂不可用，请稍后重试。': [
-    'Subscription service unavailable. Please try again later.',
-    '訂閱服務暫不可用，請稍後重試。',
-    '購読サービスを利用できません。後でもう一度お試しください。',
-  ],
   '恢复购买': ['Restore purchases', '恢復購買', '購入を復元'],
-  '刷新订阅': ['Refresh subscription', '重新整理訂閱', '購読情報を更新'],
   '管理订阅': ['Manage subscription', '管理訂閱', '購読を管理'],
   '隐私政策': ['Privacy policy', '隱私權政策', 'プライバシーポリシー'],
   '使用条款': ['Terms of use', '使用條款', '利用規約'],
@@ -374,10 +327,10 @@ const messageCatalog = <String, List<String>>{
   ],
   '清空图片缓存': ['Clear image cache', '清空圖片快取', '画像キャッシュを削除'],
   '正在清理…': ['Clearing…', '正在清理…', '削除中…'],
-  '海报、背景、演员头像、章节图和 LOGO 按需缓存。上限 512 MB；30 天未使用自动清理，超限优先淘汰较少使用且较久未看的图片。': [
-    'Posters, backdrops, cast photos, chapter images and logos are cached as viewed. Limit: 512 MB. Images unused for 30 days are removed; older, less used images are removed first when full.',
-    '海報、背景、演員頭像、章節圖和 LOGO 按需快取。上限 512 MB；30 天未使用自動清理，超限優先淘汰較少使用且較久未看的圖片。',
-    'ポスター、背景、出演者の写真、チャプター画像、ロゴを表示時に保存します。上限 512 MB、30 日間未使用の画像は自動削除。容量超過時は使用頻度が低く、長く見ていない画像から削除します。',
+  '海报、背景、演员头像、章节图和 LOGO 按需缓存。上限 {0} MB；{1} 天未使用自动清理，超限优先淘汰较少使用且较久未看的图片。': [
+    'Posters, backdrops, cast photos, chapter images and logos are cached as viewed. Limit: {0} MB. Images unused for {1} days are removed; older, less used images are removed first when full.',
+    '海報、背景、演員頭像、章節圖和 LOGO 按需快取。上限 {0} MB；{1} 天未使用自動清理，超限優先淘汰較少使用且較久未看的圖片。',
+    'ポスター、背景、出演者の写真、チャプター画像、ロゴを表示時に保存します。上限 {0} MB、{1} 日間未使用の画像は自動削除。容量超過時は使用頻度が低く、長く見ていない画像から削除します。',
   ],
   '新': ['New', '新', '新着'],
   '首页': ['Home', '首頁', 'ホーム'],
@@ -543,10 +496,10 @@ const messageCatalog = <String, List<String>>{
     '重新登記此伺服器的登入裝置',
     'このサーバーのログインデバイスを再登録',
   ],
-  '使用 SenPlayer 6.2.2 连接。密码仅用于本次登录，不会保存。': [
-    'Connects as SenPlayer 6.2.2. Your password is used only for this login and is never saved.',
-    '使用 SenPlayer 6.2.2 連線。密碼僅用於本次登入，不會儲存。',
-    'SenPlayer 6.2.2 として接続します。パスワードは今回のログインのみに使用し、保存しません。',
+  '使用 {0} {1} 连接。密码仅用于本次登录，不会保存。': [
+    'Connects as {0} {1}. Your password is used only for this login and is never saved.',
+    '使用 {0} {1} 連線。密碼僅用於本次登入，不會儲存。',
+    '{0} {1} として接続します。パスワードは今回のログインのみに使用し、保存しません。',
   ],
   '连接服务器': ['Connect to server', '連線伺服器', 'サーバーに接続'],
   '重新登录并保存': ['Sign in again and save', '重新登入並儲存', '再ログインして保存'],
@@ -729,10 +682,10 @@ const messageCatalog = <String, List<String>>{
   ],
   '设备之间': ['Across devices', '裝置之間', 'デバイス間'],
   '关于与更新': ['About and updates', '關於與更新', 'アプリ情報と更新'],
-  '1.0.0 · Flutter 移动版': [
-    '1.0.0 · Flutter mobile',
-    '1.0.0 · Flutter 行動版',
-    '1.0.0 · Flutter モバイル版',
+  '{0} · Flutter 移动版': [
+    '{0} · Flutter mobile',
+    '{0} · Flutter 行動版',
+    '{0} · Flutter モバイル版',
   ],
   '正在检查…': ['Checking…', '正在檢查…', '確認中…'],
   '检查参考项目更新': ['Check reference project updates', '檢查參考專案更新', '参照プロジェクトの更新を確認'],

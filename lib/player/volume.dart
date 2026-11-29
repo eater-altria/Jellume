@@ -83,7 +83,7 @@ class PlaybackVolume extends ChangeNotifier with WidgetsBindingObserver {
       final next = await device.read();
       if (!next.isFinite) throw StateError('Invalid system volume');
       if (!_closed && revision == _revision) _publish(next);
-      return value ?? next.clamp(0.0, 100.0);
+      return next.clamp(0.0, 100.0);
     } catch (failure) {
       if (!_closed && revision == _revision) {
         error = failure;

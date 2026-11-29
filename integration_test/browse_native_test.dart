@@ -12,8 +12,11 @@ import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
 
+import '../test/browse_header_test.dart' as header_regression;
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  header_regression.main();
   const protocol = String.fromEnvironment(
     'TEST_PROTOCOL',
     defaultValue: 'jellyfin',

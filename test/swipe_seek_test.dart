@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +10,7 @@ import 'package:jellume/player/gesture_surface.dart';
 import 'package:jellume/player/swipe_seek.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/settings.dart';
+
 import 'player_controls_test.dart' show FakeBrightness;
 
 void main() {
@@ -181,6 +183,8 @@ void main() {
     expect(app.value('swipeSeekSecondsPerScreen'), 120);
     final slider = tester.widget<Slider>(find.byType(Slider));
     slider.onChanged!(240);
+    expect(app.value('swipeSeekSecondsPerScreen'), 120);
+    slider.onChangeEnd!(240);
     await tester.pumpAndSettle();
     expect(app.value('swipeSeekSecondsPerScreen'), 240);
     // Loading settings should retain the chosen value without reading accounts.

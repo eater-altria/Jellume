@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
+
 import '../core/api.dart';
 import '../core/models.dart';
 import 'danmaku_text_cache.dart';
@@ -13,13 +17,24 @@ class DanmakuComment {
   const DanmakuComment(this.time, this.mode, this.color, this.text);
 }
 
+Future<List<DanmakuComment>> parseBoundedDanmaku(String input) =>
+    Isolate.run(() => _parseDanmaku(input));
+
+Future<List<DanmakuComment>> parseDanmakuFile(Uint8List bytes) {
+  if (bytes.length > 16 * 1024 * 1024) throw const FormatException('弹幕文件不能超过 16 MB');
+  return Isolate.run(() => _parseDanmaku(utf8.decode(bytes)));
+}
+
 List<DanmakuComment> parseDanmaku(String input) {
-  if (utf8.encode(input).length > 16 * 1024 * 1024) {
+  const limit = 16 * 1024 * 1024;
+  if (input.length > limit ||
+      (input.length > limit ~/ 3 && utf8.encode(input).length > limit)) {
     throw const FormatException('弹幕文件不能超过 16 MB');
   }
-  if (RegExp(r'<!\s*(DOCTYPE|ENTITY)', caseSensitive: false).hasMatch(input)) {
-    throw const FormatException('弹幕文件包含不支持的文档声明');
-  }
+  return _parseDanmaku(input);
+}
+
+List<DanmakuComment> _parseDanmaku(String input) {
   final rows = <DanmakuComment>[];
   void add(String p, String text, bool json) {
     final fields = p.split(',');
@@ -47,6 +62,9 @@ List<DanmakuComment> parseDanmaku(String input) {
 
   if (input.trimLeft().startsWith('<')) {
     final doc = XmlDocument.parse(input);
+    if (doc.doctypeElement != null) {
+      throw const FormatException('弹幕文件包含不支持的文档声明');
+    }
     for (final node in doc.findAllElements('d')) {
       add(node.getAttribute('p') ?? '', node.innerText, false);
     }
@@ -137,7 +155,7 @@ class DanmakuService {
       return null;
     }
     final name =
-        '${item.seriesName.isEmpty ? item.name : item.seriesName}${item.year > 0 ? ' (${item.year})' : ''}${item.isEpisode ? ' S${number(item.data['ParentIndexNumber']).toInt().toString().padLeft(2, '0')}E${number(item.data['IndexNumber']).toInt().toString().padLeft(2, '0')}' : ''}';
+        '${item.seriesName.isEmpty ? string(item.data['Name']) : item.seriesName}${item.year > 0 ? ' (${item.year})' : ''}${item.isEpisode ? ' S${number(item.data['ParentIndexNumber']).toInt().toString().padLeft(2, '0')}E${number(item.data['IndexNumber']).toInt().toString().padLeft(2, '0')}' : ''}';
     Json data;
     try {
       data = object(
@@ -171,7 +189,7 @@ class DanmakuService {
   }
 
   Future<List<DanmakuComment>> load(String base, String id) async =>
-      parseDanmaku(
+      parseBoundedDanmaku(
         await request(
           api(base, 'comment/${Uri.encodeComponent(id)}', {'format': 'xml'}),
         ),
@@ -255,10 +273,14 @@ class _DanmakuPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (duration <= 0 || size.isEmpty) return;
+    textCache.beginFrame();
     final laneHeight = fontSize * 1.5;
     final lanes = (size.height * area / laneHeight).floor().clamp(1, 40);
-    final occupied = List<double>.filled(lanes, -99999);
-    final previous = List<(double, double, int)?>.filled(lanes, null);
+    final fixed = List.generate(2, (_) => List<double>.filled(lanes, -99999));
+    final rolling = List.generate(
+      2,
+      (_) => List<(double, double, int)?>.filled(lanes, null),
+    );
     // Replay lane assignments over two durations so seeking produces the same
     // visible layout as continuous playback. Text uses media time, never wall time.
     var lo = 0, hi = comments.length;
@@ -272,8 +294,10 @@ class _DanmakuPainter extends CustomPainter {
     }
     for (var i = lo; i < comments.length && comments[i].time <= time; i++) {
       final comment = comments[i];
-      final painter = textCache.resolve(comment.text, comment.color);
-      final speed = (size.width + painter.width) / duration;
+      final previous = rolling[comment.mode == 6 ? 1 : 0];
+      final occupied = fixed[comment.mode == 4 ? 1 : 0];
+      final width = textCache.widthOf(comment.text, comment.color);
+      final speed = (size.width + width) / duration;
       var lane = -1;
       for (var l = 0; l < lanes; l++) {
         if (comment.mode == 4 || comment.mode == 5) {
@@ -288,7 +312,7 @@ class _DanmakuPainter extends CustomPainter {
           lane = l;
           break;
         }
-        if (p.$3 != comment.mode) continue;
+
         final previousSpeed = (size.width + p.$2) / duration;
         final gap = previousSpeed * (comment.time - p.$1) - p.$2;
         if (gap >= 20 &&
@@ -303,16 +327,19 @@ class _DanmakuPainter extends CustomPainter {
       if (lane < 0) {
         continue;
       }
-      occupied[lane] = comment.time + duration;
-      previous[lane] = (comment.time, painter.width, comment.mode);
+      if (comment.mode == 4 || comment.mode == 5) {
+        occupied[lane] = comment.time + duration;
+      } else {
+        previous[lane] = (comment.time, width, comment.mode);
+      }
       final elapsed = time - comment.time;
       if (elapsed > duration) {
         continue;
       }
       final x = comment.mode == 4 || comment.mode == 5
-          ? (size.width - painter.width) / 2
+          ? (size.width - width) / 2
           : comment.mode == 6
-          ? -painter.width + speed * elapsed
+          ? -width + speed * elapsed
           : size.width - speed * elapsed;
       final y = comment.mode == 4
           ? size.height - (lane + 1) * laneHeight
@@ -321,7 +348,7 @@ class _DanmakuPainter extends CustomPainter {
         canvas,
         comment.text,
         comment.color,
-        painter,
+        textCache.resolve(comment.text, comment.color),
         Offset(x, y),
       );
     }

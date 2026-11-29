@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:cryptography/dart.dart';
 import 'package:http/http.dart' as http;
+
 import 'client_identity.dart';
 import '../l10n/strings.dart';
 import 'models.dart';
@@ -61,15 +64,35 @@ Uri normalizeAddress(
 class MediaApi {
   final Server server;
   MediaApi(this.server);
+  late final String artworkAccount = base64Url.encode(
+    const DartSha256()
+        .hashSync(
+          utf8.encode(
+            jsonEncode([
+              server.address,
+              server.id,
+              server.userId,
+              server.token,
+            ]),
+          ),
+        )
+        .bytes,
+  );
   http.Client? _client;
   http.Client get client => _client ??= http.Client();
   void close() {
     _client?.close();
     _client = null;
   }
-  Map<String,String> resourceHeaders(Uri target) =>
-      target.hasAuthority && target.scheme == base.scheme && target.host == base.host &&
-      target.port == base.port && target.userInfo.isEmpty ? headers : const {};
+
+  Map<String, String> resourceHeaders(Uri target) =>
+      target.hasAuthority &&
+          target.scheme == base.scheme &&
+          target.host == base.host &&
+          target.port == base.port &&
+          target.userInfo.isEmpty
+      ? headers
+      : const {};
   Uri get base => Uri.parse(server.address);
   String get uid => Uri.encodeComponent(server.userId);
   static const fields =
@@ -120,10 +143,21 @@ class MediaApi {
     bool redirects = true,
     int maxBytes = 32 * 1024 * 1024,
   }) async {
-    return utf8.decode(await readHttpBytes(client, url(path, params),
-      method: method, body: body == null ? null : jsonEncode(body), headers: headers,
-      scope: scope, redirects: redirects, limit: maxBytes, sizeError: '服务器响应过大',
-      addressError: '服务器重定向过多', apiRedirectErrors: true));
+    return utf8.decode(
+      await readHttpBytes(
+        client,
+        url(path, params),
+        method: method,
+        body: body == null ? null : jsonEncode(body),
+        headers: headers,
+        scope: scope,
+        redirects: redirects,
+        limit: maxBytes,
+        sizeError: '服务器响应过大',
+        addressError: '服务器重定向过多',
+        apiRedirectErrors: true,
+      ),
+    );
   }
 
   Future<Object?> get(
@@ -245,6 +279,25 @@ class MediaApi {
       scope: scope,
     ),
   );
+  Future<MediaPage> queueEpisodes(
+    String id,
+    int offset,
+    RequestScope scope,
+  ) async => MediaPage.parse(
+    await get(
+      '/Shows/${Uri.encodeComponent(id)}/Episodes',
+      params: {
+        'UserId': server.userId,
+        'StartIndex': offset,
+        'Limit': 100,
+        'EnableTotalRecordCount': true,
+        'Fields': 'SeriesName',
+        'EnableImages': false,
+      },
+      scope: scope,
+    ),
+  );
+
   Future<MediaPage> similar(
     String id,
     RequestScope scope, {
@@ -352,11 +405,7 @@ class MediaApi {
     int? index,
   }) => url(
     '/Items/${Uri.encodeComponent(id)}/Images/$type${index == null ? '' : '/$index'}',
-    {
-      'maxWidth': width,
-      'quality': 90,
-      'tag': tag,
-    },
+    {'maxWidth': width, 'quality': 90, 'tag': tag},
   ).toString();
   String? artwork(MediaItem item, [String type = 'Primary', int width = 600]) {
     final tags = object(item.data['ImageTags']);
@@ -394,15 +443,22 @@ class MediaApi {
     return null;
   }
 
-  /// Export bytes bypass the thumbnail cache. Only artwork's own URL is used;
-  /// no API headers are attached and credentials cannot cross an origin.
+  /// Export pixels bypass the thumbnail cache and use same-origin authentication.
   Future<Uint8List?> posterBytes(MediaItem item, RequestScope scope) async {
     final address = artwork(item, 'Primary', 720);
     if (address == null) return null;
     final target = Uri.parse(address);
-    return readHttpBytes(client, target, scope: scope, headers: resourceHeaders(target),
-      limit: 20 * 1024 * 1024, sizeError: '海报下载失败', addressError: '海报下载失败',
-      requireOk: true, timeout: const Duration(seconds: 20));
+    return readHttpBytes(
+      client,
+      target,
+      scope: scope,
+      headers: resourceHeaders(target),
+      limit: 20 * 1024 * 1024,
+      sizeError: '海报下载失败',
+      addressError: '海报下载失败',
+      requireOk: true,
+      timeout: const Duration(seconds: 20),
+    );
   }
 
   List<ServerSubtitle> externalSubtitles(
@@ -461,9 +517,16 @@ class MediaApi {
   /// Fetch subtitles through our cancellable HTTP client, rather than mpv's
   /// media connection (which may carry unrelated RequiredHttpHeaders).
   Future<Uint8List> subtitleBytes(Uri address, RequestScope scope) async {
-    return readHttpBytes(client, address, scope: scope, headers: resourceHeaders(address),
-      limit: 16 * 1024 * 1024, sizeError: '字幕文件过大', addressError: '字幕加载失败，请重试',
-      requireOk: true);
+    return readHttpBytes(
+      client,
+      address,
+      scope: scope,
+      headers: resourceHeaders(address),
+      limit: 16 * 1024 * 1024,
+      sizeError: '字幕文件过大',
+      addressError: '字幕加载失败，请重试',
+      requireOk: true,
+    );
   }
 
   /// Only same-server URLs may receive this server's token. External URLs retain

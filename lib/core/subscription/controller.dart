@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
 import '../distribution.dart';
 import 'config.dart';
 import 'models.dart';
@@ -15,7 +17,7 @@ class SubscriptionController extends ChangeNotifier {
   static const operationTimeout = Duration(seconds: 30);
   bool busy = false, initialized = false, loaded = false, _disposed = false;
   bool _refreshPending = false, _leaseExpired = true;
-  int _events = 0;
+
   BillingProblem? problem;
   List<SubscriptionPlan> plans = const [];
   SubscriptionSnapshot? snapshot;
@@ -57,8 +59,21 @@ class SubscriptionController extends ChangeNotifier {
       policy.allowsUnsubscribedAccess ||
       (policy.requiresSubscription &&
           snapshot?.active == true &&
+          snapshot!.verified &&
+          now().isBefore(snapshot!.checkedAt.add(offlineLimit)) &&
+          (snapshot!.expiresAt == null ||
+              now().isBefore(snapshot!.expiresAt!)) &&
           !_leaseExpired &&
           _leaseAge.elapsed < _leaseBudget);
+  late final _access = ValueNotifier<bool>(hasAccess);
+  ValueListenable<bool> get access => _access;
+
+  @override
+  void notifyListeners() {
+    _access.value = hasAccess;
+    super.notifyListeners();
+  }
+
   bool get canPurchase =>
       configured &&
       initialized &&
@@ -90,34 +105,14 @@ class SubscriptionController extends ChangeNotifier {
     problem = null;
     notifyListeners();
     try {
-      if (!initialized) {
-        await gateway!.initialize().timeout(operationTimeout);
-        if (_disposed) return;
-        initialized = true;
-        _schedulePolling();
-        gateway!.setListener((info) {
-          if (!_disposed) _accept(info);
-        });
-      }
-      final version = _events;
+      await _initialize();
+      if (_disposed) return;
       final info = await gateway!
           .customerInfo(force: force)
           .timeout(operationTimeout);
       if (_disposed) return;
-      if (version == _events) _accept(info);
-      try {
-        final result = await gateway!
-            .plans(force: force)
-            .timeout(operationTimeout);
-        if (_disposed) return;
-        plans = List.unmodifiable(
-          result.where(
-            (p) => p.availableForPurchase && (!p.appTrial || supportsAppTrial),
-          ),
-        );
-      } catch (_) {
-        if (!_disposed) problem = BillingProblem.unavailable;
-      }
+      _accept(info, authoritative: force);
+      await _loadPlans(force);
     } catch (e) {
       if (!_disposed) problem = _problem(e);
     } finally {
@@ -126,6 +121,22 @@ class SubscriptionController extends ChangeNotifier {
         notifyListeners();
         _drainRefresh();
       }
+    }
+  }
+
+  Future<void> _loadPlans(bool force) async {
+    try {
+      final result = await gateway!
+          .plans(force: force)
+          .timeout(operationTimeout);
+      if (_disposed) return;
+      plans = List.unmodifiable(
+        result.where(
+          (p) => p.availableForPurchase && (!p.appTrial || supportsAppTrial),
+        ),
+      );
+    } catch (_) {
+      if (!_disposed) problem = BillingProblem.unavailable;
     }
   }
 
@@ -146,9 +157,23 @@ class SubscriptionController extends ChangeNotifier {
 
   Future<void> restore() async {
     if (_disposed || busy || !configured) return;
-    if (!initialized) await refresh();
-    if (_disposed || busy || !initialized) return;
-    await _transaction(gateway!.restore, restoring: true);
+    await _transaction(() async {
+      final first = !initialized;
+      await _initialize();
+      if (_disposed) throw const BillingFailure(BillingProblem.unavailable);
+      final restored = await gateway!.restore();
+      if (first && !_disposed) await _loadPlans(true);
+      return restored;
+    }, restoring: true);
+  }
+
+  Future<void> _initialize() async {
+    if (initialized) return;
+    await gateway!.initialize().timeout(operationTimeout);
+    if (_disposed) return;
+    initialized = true;
+    _schedulePolling();
+    gateway!.setListener((info) => _accept(info));
   }
 
   Future<void> _transaction(
@@ -160,13 +185,13 @@ class SubscriptionController extends ChangeNotifier {
     busy = true;
     problem = null;
     notifyListeners();
-    final version = _events;
+
     try {
       // A store sheet may legitimately remain open for longer than a network
       // timeout. Keep the transaction serialized until the SDK resolves it.
       final info = await action();
       if (_disposed) return;
-      if (version == _events) _accept(info);
+      _accept(info, authoritative: true);
       if ((appTrialPurchase || restoring) &&
           appTrialExpired &&
           snapshot?.verified == true &&
@@ -209,6 +234,7 @@ class SubscriptionController extends ChangeNotifier {
 
   void setForeground(bool value) {
     _foreground = value;
+    if (value && !_disposed && _access.value != hasAccess) notifyListeners();
     _schedulePolling();
   }
 
@@ -226,17 +252,18 @@ class SubscriptionController extends ChangeNotifier {
     unawaited(refresh());
   }
 
-  void _accept(SubscriptionSnapshot info) {
+  void _accept(SubscriptionSnapshot info, {bool authoritative = false}) {
     if (_disposed) return;
     final previous = snapshot;
     if (previous != null && info.checkedAt.isBefore(previous.checkedAt)) return;
     if (previous != null &&
         previous.checkedAt == info.checkedAt &&
+        !authoritative &&
         !previous.active &&
         info.active) {
       return;
     }
-    _events++;
+
     loaded = true;
     _leaseTimer?.cancel();
     var age = now().toUtc().difference(info.checkedAt.toUtc());
@@ -290,6 +317,7 @@ class SubscriptionController extends ChangeNotifier {
     _pollTimer?.cancel();
     _leaseAge.stop();
     gateway?.dispose();
+    _access.dispose();
     super.dispose();
   }
 }

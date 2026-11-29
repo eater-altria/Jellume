@@ -6,7 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/library_poster_export.dart';
 import 'package:jellume/core/poster_image_writer.dart';
-import 'package:jellume/ui/poster_compression.dart';
+import 'package:jellume/export/poster_decoder.dart';
 
 // Fine detail and gradients exercise actual compression, not a flat-color PNG.
 img.Image detailedImage(int width, int height) {
@@ -27,18 +27,14 @@ img.Image detailedImage(int width, int height) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'unresized server artwork is locally resized and JPEG compressed',
+    'oversized server artwork decodes at composition resolution',
     (tester) async {
       await tester.runAsync(() async {
         final original = img.encodePng(detailedImage(1440, 2160));
-        final compressed = await compressPoster(original, RequestScope());
-        expect(compressed.width, 720);
-        expect(compressed.height, 1080);
-        final decoded = img.decodeJpg(compressed.bytes)!;
+        final decoded = await decodePoster(original, RequestScope());
         expect(decoded.width, 720);
         expect(decoded.height, 1080);
-        expect(compressed.bytes.length, lessThan(original.length ~/ 3));
-        expect(decoded.exif.isEmpty, true);
+        decoded.dispose();
       });
     },
   );
@@ -53,32 +49,31 @@ void main() {
           (100, 10000, 21, 2160),
         ]) {
           final original = img.Image(width: w, height: h, numChannels: 4);
-          final compressed = await compressPoster(
+          final decoded = await decodePoster(
             img.encodePng(original),
             RequestScope(),
           );
-          expect((compressed.width, compressed.height), (expectedW, expectedH));
-          final decoded = img.decodeJpg(compressed.bytes)!;
-          final pixel = decoded.getPixel(0, 0);
-          expect(pixel.r, closeTo(36, 3));
-          expect(pixel.g, closeTo(51, 3));
-          expect(pixel.b, closeTo(66, 3));
+          expect((decoded.width, decoded.height), (expectedW, expectedH));
+          final pixels = await decoded.toByteData();
+          expect(pixels!.getUint8(3), 0);
+          decoded.dispose();
         }
         await expectLater(
-          compressPoster(Uint8List.fromList([0, 1, 2]), RequestScope()),
+          decodePoster(Uint8List.fromList([0, 1, 2]), RequestScope()),
           throwsA(anything),
         );
         final rotated = img.Image(width: 1440, height: 2160);
         rotated.exif.imageIfd.orientation = 6;
-        final oriented = await compressPoster(
+        final oriented = await decodePoster(
           img.encodeJpg(rotated),
           RequestScope(),
         );
         expect(oriented.width, lessThanOrEqualTo(720));
         expect(oriented.height, lessThanOrEqualTo(2160));
+        oriented.dispose();
         final cancelled = RequestScope()..cancel();
         await expectLater(
-          compressPoster(Uint8List(0), cancelled),
+          decodePoster(Uint8List(0), cancelled),
           throwsA(isA<Cancelled>()),
         );
       });
@@ -100,8 +95,8 @@ void main() {
           format: PosterExportFormat.jpeg,
         );
         final rgba = original.getBytes(order: img.ChannelOrder.rgba);
-        for (var row = 0; row < height; row += 64) {
-          final end = row + 64 < height ? row + 64 : height;
+        for (var row = 0; row < height; row += 61) {
+          final end = row + 61 < height ? row + 61 : height;
           await writer.add(
             Uint8List.sublistView(rgba, row * width * 4, end * width * 4),
           );

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:image/image.dart' as img;
 
 /// Streaming baseline JPEG: each 8-pixel block-row is an independent restart
@@ -11,6 +12,9 @@ class PosterJpegEncoder {
   final int width, height;
   final img.JpegEncoder _encoder = img.JpegEncoder(quality: 90);
   int _rows = 0, _restart = 0;
+  Uint8List? _header;
+  late final _pending = Uint8List(width * 4 * 8);
+  int _buffered = 0;
   bool _started = false;
   PosterJpegEncoder(this.file, this.width, this.height) {
     if (width < 1 || width > 65535 || height < 1 || height > 65535) {
@@ -23,25 +27,43 @@ class PosterJpegEncoder {
     if (rgba.length % stride != 0) {
       throw const FormatException('Invalid JPEG strip');
     }
-    final rows = rgba.length ~/ stride;
-    if (_rows + rows > height || (rows % 8 != 0 && _rows + rows != height)) {
-      throw const FormatException('Unaligned JPEG strip');
+    if (_rows + (_buffered + rgba.length) ~/ stride > height) {
+      throw const FormatException('Excess JPEG rows');
     }
-    for (var y = 0; y < rows; y += 8) {
-      final blockHeight = rows - y < 8 ? rows - y : 8;
+    var offset = 0;
+    while (offset < rgba.length) {
+      final length = (rgba.length - offset).clamp(
+        0,
+        _pending.length - _buffered,
+      );
+      _pending.setRange(_buffered, _buffered + length, rgba, offset);
+      offset += length;
+      _buffered += length;
+      if (_buffered != _pending.length && _rows + _buffered ~/ stride != height) {
+        continue;
+      }
+      final blockHeight = _buffered ~/ stride;
       final block = img.Image.fromBytes(
         width: width,
         height: blockHeight,
-        bytes: rgba.buffer,
-        bytesOffset: rgba.offsetInBytes + y * stride,
+        bytes: _pending.buffer,
         numChannels: 4,
       );
       final jpeg = _encoder.encode(block, chroma: img.JpegChroma.yuv444);
       final (header, scan) = _headers(jpeg);
       if (!_started) {
+        _header = header;
         file.writeFromSync(header);
         _started = true;
       } else {
+        if (header.length != _header!.length) {
+          throw const FormatException('JPEG header changed');
+        }
+        for (var i = 0; i < header.length; i++) {
+          if (header[i] != _header![i]) {
+            throw const FormatException('JPEG table changed');
+          }
+        }
         file.writeFromSync([0xff, 0xd0 + _restart]);
         _restart = (_restart + 1) % 8;
       }
@@ -49,10 +71,18 @@ class PosterJpegEncoder {
       // Omit its SOI/header/EOI; the final image has just one frame and scan.
       file.writeFromSync(jpeg, scan, jpeg.length - 2);
       _rows += blockHeight;
+      _buffered = 0;
     }
   }
 
   (Uint8List, int) _headers(Uint8List jpeg) {
+    if (jpeg.length < 4 ||
+        jpeg[0] != 255 ||
+        jpeg[1] != 216 ||
+        jpeg[jpeg.length - 2] != 255 ||
+        jpeg.last != 217) {
+      throw const FormatException('Invalid JPEG markers');
+    }
     final output = BytesBuilder(copy: false)..add([0xff, 0xd8]);
     var offset = 2;
     var frame = false;

@@ -19,6 +19,36 @@ const server = Server(
   deviceId: 'device',
 );
 void main() {
+  test('refresh supersedes an in-flight append and pause publishes idle', () async {
+    final requests = <int>[];
+    final latePage = Completer<MediaPage>();
+    final item = MediaItem({'Id':'1'});
+    final pager = MediaPager((offset,scope) async {
+      requests.add(offset);
+      if (offset == 1) return latePage.future;
+      return MediaPage([item],3);
+    });
+    addTearDown(pager.dispose);
+    await pager.load();
+    final append = pager.load();
+    await pager.load(refresh:true);
+    expect(requests,[0,1,0]);
+    latePage.complete(MediaPage([MediaItem({'Id':'old'})],3));
+    await append;
+    expect(pager.items,[item]);
+    final events = <bool>[];
+    pager.addListener(() => events.add(pager.loading));
+    final next = pager.load();
+    pager.pause();
+    expect(events,[true,false]);
+    await next;
+  });
+
+  test('declaration-like comment text survives JSON and XML CDATA', () {
+    expect(parseDanmaku('[{"p":"1,1,1","m":"<!DOCTYPE example>"}]').single.text,'<!DOCTYPE example>');
+    expect(parseDanmaku('<i><d p="1,1,24,1"><![CDATA[<!ENTITY example>]]></d></i>').single.text,'<!ENTITY example>');
+  });
+
   test(
     'WebDAV performs conditional round trips, rejects stale writes and cancels slow reads',
     () async {

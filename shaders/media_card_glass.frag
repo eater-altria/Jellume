@@ -18,7 +18,7 @@ void main() {
 
   // A convex rim displaces pixels towards the centre of the artwork.
   float bend = 1.0 - smoothstep(0.0, 9.0 * u_pixelRatio, -distance);
-  vec2 normal = sign(local) * normalize(outward + vec2(0.0001));
+  vec2 normal = sign(local) * (dot(outward, outward) > 0.0 ? normalize(outward) : (corner.x > corner.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)));
   vec2 uv = (position - normal * bend * bend * 6.0 * u_pixelRatio) / u_size;
 #ifdef IMPELLER_TARGET_OPENGLES
   uv.y = 1.0 - uv.y;

@@ -34,6 +34,15 @@ Pod::PICKER_MEDIA = false
 Pod::PICKER_AUDIO = false
 Pod::PICKER_DOCUMENT = true
 
+# Flutter's iOS registrant currently includes dev dependencies for all modes.
+# Keep the test channel available to the native debug/profile harnesses.
+def pod(name, *args)
+  if name == 'integration_test'
+    args.last[:configurations] = ['Debug', 'Profile']
+  end
+  super(name, *args)
+end
+
 target 'Runner' do
   use_frameworks!
 

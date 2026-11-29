@@ -1,7 +1,10 @@
+import 'dart:isolate';
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
+
 import '../core/api.dart';
 import '../core/models.dart';
 
@@ -77,7 +80,10 @@ Future<SecretKey> _key(String passphrase, List<int> salt) {
   ).deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
 }
 
-Future<String> encryptSnapshot(List<Server> servers, String passphrase) async {
+Future<String> encryptSnapshot(List<Server> servers, String passphrase) =>
+    Isolate.run(() => _encryptSnapshot(servers, passphrase));
+
+Future<String> _encryptSnapshot(List<Server> servers, String passphrase) async {
   validateServers(servers.map((s) => s.toJson()).toList());
   final payload = utf8.encode(
     jsonEncode({
@@ -107,7 +113,10 @@ Future<String> encryptSnapshot(List<Server> servers, String passphrase) async {
   });
 }
 
-Future<List<Server>> decryptSnapshot(String input, String passphrase) async {
+Future<List<Server>> decryptSnapshot(String input, String passphrase) =>
+    Isolate.run(() => _decryptSnapshot(input, passphrase));
+
+Future<List<Server>> _decryptSnapshot(String input, String passphrase) async {
   if (utf8.encode(input).length > syncLimit) {
     throw const FormatException('同步配置过大');
   }
