@@ -72,7 +72,8 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
         title: context.tr('故事，从连接开始'),
         message: context.tr('连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。'),
         icon: CupertinoIcons.play_rectangle,
-        retry: null,
+        actionLabel: context.tr('添加服务器'),
+        onAction: () => ServerForm.show(context),
       );
     }
     final app = AppScope.select(
@@ -82,7 +83,9 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final api = app.api(server);
     final heroes = controller?.heroes ?? <MediaItem>[];
     final hero = controller?.hero;
-    final sections = controller?.sections.toList() ?? [];
+    final sections =
+        controller?.sections.where((entry) => entry.key != 'resume').toList() ??
+        [];
     return Ambient(
       contentBackground: true,
       image: hero == null ? null : api.artwork(hero, 'Backdrop', 480),
@@ -161,6 +164,17 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                   ),
                 ),
               ),
+            if (rows['resume'] case final resume?)
+              SliverToBoxAdapter(
+                child: MediaSection(
+                  key: ValueKey(resume),
+                  active: isPageActive,
+                  server: server,
+                  title: context.tr('继续观看'),
+                  pager: resume,
+                  landscape: true,
+                ),
+              ),
             if (libraries.isNotEmpty)
               SliverToBoxAdapter(
                 child: Column(
@@ -222,9 +236,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                     key: ValueKey(entry.key),
                     active: isPageActive,
                     server: server,
-                    title: entry.key == 'resume'
-                        ? context.tr('继续观看')
-                        : entry.key == 'next'
+                    title: entry.key == 'next'
                         ? context.tr('接下来')
                         : context.tr('最新{0}', [
                             libraries
@@ -234,7 +246,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                                 '',
                           ]),
                     pager: entry.value,
-                    landscape: ['resume', 'next'].contains(entry.key),
+                    landscape: entry.key == 'next',
                   );
                 },
               ),
@@ -330,7 +342,9 @@ class _HeroCarouselState extends State<HeroCarousel> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) => SizedBox(
       height:
-          (c.maxWidth < 600 ? 390 : 420) +
+          (c.maxWidth < 600
+              ? (MediaQuery.sizeOf(context).height * .36).clamp(260.0, 340.0)
+              : 420.0) +
           (MediaQuery.textScalerOf(context).scale(29) - 29).clamp(0, 160) * 5,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(30),
@@ -345,7 +359,10 @@ class _HeroCarouselState extends State<HeroCarousel> {
               },
               itemBuilder: (context, i) {
                 final item = widget.items[i];
-                final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
+                final app = AppScope.select(
+                  context,
+                  (s) => s.flag('showPreviewImage'),
+                )!;
                 final api = app.api(widget.server);
                 return GestureDetector(
                   onTap: () => openMedia(context, widget.server, item),
@@ -414,31 +431,28 @@ class _HeroCarouselState extends State<HeroCarousel> {
                               ),
                             ),
                             const SizedBox(height: 18),
-                            Glass(
-                              effect: GlassEffect.soft,
-                              dark: true,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 19,
-                                vertical: 12,
-                              ),
-                              radius: 24,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    CupertinoIcons.play_fill,
-                                    color: Colors.white,
-                                    size: 17,
+                            ArtworkControlGlass(
+                              child: TextButton.icon(
+                                onPressed: () =>
+                                    openMedia(context, widget.server, item),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: ArtworkControlGlass.foreground,
+                                  minimumSize: const Size(48, 48),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 10,
                                   ),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    context.tr('查看详情'),
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w500,
-                                    ),
+                                ),
+                                icon: const Icon(
+                                  CupertinoIcons.play_fill,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  context.tr('查看详情'),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                ],
+                                ),
                               ),
                             ),
                           ],
@@ -452,11 +466,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
             Positioned(
               right: 12,
               top: 12,
-              child: Glass(
-                effect: GlassEffect.soft,
-                dark: true,
-                padding: EdgeInsets.zero,
-                radius: 24,
+              child: ArtworkControlGlass(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -465,13 +475,23 @@ class _HeroCarouselState extends State<HeroCarousel> {
                       onPressed: widget.items.length < 2
                           ? null
                           : () => move(-1),
-                      color: Colors.white,
+                      color: ArtworkControlGlass.foreground,
+                      disabledColor: const Color(0x6617191c),
                       icon: const Icon(CupertinoIcons.chevron_left, size: 18),
+                    ),
+                    const SizedBox(
+                      height: 18,
+                      child: VerticalDivider(
+                        width: 1,
+                        thickness: .7,
+                        color: Color(0x3817191c),
+                      ),
                     ),
                     IconButton(
                       tooltip: context.tr('下一张'),
                       onPressed: widget.items.length < 2 ? null : () => move(1),
-                      color: Colors.white,
+                      color: ArtworkControlGlass.foreground,
+                      disabledColor: const Color(0x6617191c),
                       icon: const Icon(CupertinoIcons.chevron_right, size: 18),
                     ),
                   ],
@@ -650,7 +670,14 @@ class LibraryTile extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.select(context, (s) => (s.flag('showPreviewImage'),s.libraryCoverSource,s.flag('thumbnailFill')))!;
+    final app = AppScope.select(
+      context,
+      (s) => (
+        s.flag('showPreviewImage'),
+        s.libraryCoverSource,
+        s.flag('thumbnailFill'),
+      ),
+    )!;
     final preview = app.flag('showPreviewImage');
     final useServerCover =
         preview && app.libraryCoverSource == 'server' && cover != null;
@@ -697,7 +724,7 @@ class LibraryTile extends StatelessWidget {
       label: library.localizedName(context.strings),
       excludeSemantics: true,
       onTap: onTap,
-      child: GestureDetector(
+      child: PressableCard(
         onTap: onTap,
         child: SizedBox(
           width: 188,

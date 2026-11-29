@@ -23,7 +23,7 @@ class ServersPage extends StatelessWidget {
           actions: [
             IconButton(
               tooltip: context.tr('添加服务器'),
-              onPressed: () => sheet(context, const ServerForm()),
+              onPressed: () => ServerForm.show(context),
               icon: const Icon(CupertinoIcons.plus_circle),
             ),
           ],
@@ -42,7 +42,7 @@ class ServersPage extends StatelessWidget {
                             width: 82,
                             height: 82,
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.primary
+                              color: Theme.of(context).colorScheme.surfaceTint
                                   .withValues(alpha: .09),
                               borderRadius: BorderRadius.circular(25),
                             ),
@@ -73,7 +73,7 @@ class ServersPage extends StatelessWidget {
                           ),
                           const SizedBox(height: 28),
                           FilledButton.icon(
-                            onPressed: () => sheet(context, const ServerForm()),
+                            onPressed: () => ServerForm.show(context),
                             icon: const Icon(CupertinoIcons.plus, size: 18),
                             label: Text(context.tr('添加服务器')),
                           ),
@@ -186,7 +186,7 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
             title: Text(context.tr('编辑服务器')),
             onTap: () {
               Navigator.pop(context);
-              sheet(context, ServerForm(existing: server));
+              ServerForm.show(context, existing: server);
             },
           ),
           ListTile(
@@ -238,6 +238,9 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
 
 class ServerForm extends StatefulWidget {
   final Server? existing;
+  static Future<void> show(BuildContext context, {Server? existing}) =>
+      sheet(context, ServerForm(existing: existing), effect: GlassEffect.panel);
+
   const ServerForm({super.key, this.existing});
   @override
   State<ServerForm> createState() => _ServerFormState();
@@ -306,24 +309,34 @@ class _ServerFormState extends State<ServerForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Row(
+                  children: [
+                    for (final entry in const {
+                      'jellyfin': 'Jellyfin',
+                      'emby': 'Emby',
+                    }.entries) ...[
+                      if (entry.key == 'emby') const SizedBox(width: 8),
+                      Expanded(
+                        child: GlassOptionButton(
+                          entry.value,
+                          selected: protocol == entry.key,
+                          onPressed: busy
+                              ? null
+                              : () => setState(() => protocol = entry.key),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 18),
                 TextFormField(
                   controller: name,
                   enabled: !busy,
                   decoration: InputDecoration(
+                    prefixIcon: const Icon(CupertinoIcons.tag, size: 19),
                     labelText: context.tr('名称'),
                     hintText: context.tr('我的媒体服务器'),
                   ),
-                ),
-                const SizedBox(height: 18),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'jellyfin', label: Text('Jellyfin')),
-                    ButtonSegment(value: 'emby', label: Text('Emby')),
-                  ],
-                  selected: {protocol},
-                  onSelectionChanged: busy
-                      ? null
-                      : (set) => setState(() => protocol = set.first),
                 ),
                 const SizedBox(height: 18),
                 TextFormField(
@@ -333,6 +346,7 @@ class _ServerFormState extends State<ServerForm> {
                   autocorrect: false,
                   textCapitalization: TextCapitalization.none,
                   decoration: InputDecoration(
+                    prefixIcon: const Icon(CupertinoIcons.link, size: 19),
                     labelText: context.tr('服务器地址'),
                     hintText: 'https://media.example.com',
                   ),
@@ -350,7 +364,10 @@ class _ServerFormState extends State<ServerForm> {
                   controller: username,
                   enabled: !busy,
                   autocorrect: false,
-                  decoration: InputDecoration(labelText: context.tr('用户名')),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(CupertinoIcons.person, size: 19),
+                    labelText: context.tr('用户名'),
+                  ),
                   validator: (s) => s == null || s.trim().isEmpty
                       ? context.tr('请输入用户名')
                       : null,
@@ -361,6 +378,7 @@ class _ServerFormState extends State<ServerForm> {
                   enabled: !busy,
                   obscureText: obscure,
                   decoration: InputDecoration(
+                    prefixIcon: const Icon(CupertinoIcons.lock, size: 19),
                     labelText: context.tr('密码'),
                     suffixIcon: IconButton(
                       tooltip: obscure
@@ -388,7 +406,10 @@ class _ServerFormState extends State<ServerForm> {
                   ),
                 const SizedBox(height: 16),
                 Text(
-                  context.tr('使用 {0} {1} 连接。密码仅用于本次登录，不会保存。',[ClientIdentity.name,ClientIdentity.version]),
+                  context.tr('使用 {0} {1} 连接。密码仅用于本次登录，不会保存。', [
+                    ClientIdentity.name,
+                    ClientIdentity.version,
+                  ]),
                   style: TextStyle(
                     color: secondaryText(context),
                     fontSize: 12,

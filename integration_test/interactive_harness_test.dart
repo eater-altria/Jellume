@@ -45,7 +45,7 @@ void main() {
       app.dispose();
     });
     await tester.pumpWidget(JellumeApp(app: app));
-    for (var i = 0; i < 200 && find.byType(LibraryTile).evaluate().isEmpty; i++) {
+    for (var i = 0; i < 200 && find.byType(HeroCarousel).evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     debugPrintSynchronously('HARNESS_READY');

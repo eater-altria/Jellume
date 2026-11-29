@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,6 +11,7 @@ import 'package:jellume/main.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/settings.dart';
 import 'package:jellume/ui/theme.dart';
+
 import 'episode_number_test.dart' show EpisodeFixtureApi;
 import 'support/fixture_api.dart';
 
@@ -54,10 +56,7 @@ void main() {
         find.byType(AnnotatedRegion<SystemUiOverlayStyle>).first,
       );
       expect(overlay.value.statusBarIconBrightness, Brightness.light);
-      final appearance = find.descendant(
-        of: find.byKey(const ValueKey('setting/themeMode')),
-        matching: find.byType(DropdownButton<Object>),
-      );
+      final appearance = find.byKey(const ValueKey('setting/themeMode'));
       await tester.tap(appearance);
       await tester.pumpAndSettle();
       await tester.tap(find.text('浅色').last);

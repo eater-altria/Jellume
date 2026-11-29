@@ -1,11 +1,13 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../core/pagination.dart';
+import '../core/presentation.dart';
 import '../player/player_page.dart';
 import 'browse.dart';
 import 'page_visibility.dart';
@@ -182,7 +184,14 @@ class _DetailPageState extends State<DetailPage>
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.select(context, (s) => (s.itemPatch(widget.server,media), s.cardSettingsRevision,s.flag('resumeFromLastPosition')))!;
+    final app = AppScope.select(
+      context,
+      (s) => (
+        s.itemPatch(widget.server, media),
+        s.cardSettingsRevision,
+        s.flag('resumeFromLastPosition'),
+      ),
+    )!;
     final api = app.api(widget.server);
     final item = app.current(widget.server, media);
     final backdrop = app.flag('showPreviewImage')
@@ -211,8 +220,7 @@ class _DetailPageState extends State<DetailPage>
           elevation: 0,
           scrolledUnderElevation: 0,
           toolbarHeight: 60,
-          leadingWidth: 76,
-          leading: const Center(child: GlassBackButton()),
+          automaticallyImplyLeading: false,
           expandedHeight: backdrop != null
               ? (MediaQuery.sizeOf(context).height * .8).clamp(
                   60.0,
@@ -416,13 +424,10 @@ class _DetailPageState extends State<DetailPage>
                     child: LinearProgressIndicator(),
                   ),
                 if (error != null)
-                  TextButton(
-                    onPressed: load,
-                    child: Text(
-                      context.tr('{0} · 重试', [
-                        readableError(error!, context.strings),
-                      ]),
-                    ),
+                  InlineStatus(
+                    StatusKind.error,
+                    readableError(error!, context.strings),
+                    retry: load,
                   ),
                 if (item.sources.length > 1)
                   Padding(
@@ -518,23 +523,23 @@ class _DetailPageState extends State<DetailPage>
                   Row(
                     children: [
                       Expanded(
-                        child: DropdownButton<String>(
-                          value: seasonId,
-                          isExpanded: true,
-                          underline: const SizedBox.shrink(),
-                          hint: Text(context.tr('选择季')),
-                          items: seasons
-                              .map(
-                                (s) => DropdownMenuItem(
-                                  value: s.id,
-                                  child: Text(s.localizedName(context.strings)),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: GlassPicker<String>(
+                            title: context.tr('选择季'),
+                            showTitle: false,
+                            value: seasonId,
+                            options: {
+                              for (final season in seasons)
+                                season.id: season.localizedName(
+                                  context.strings,
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (s) {
-                            setState(() => seasonId = s);
-                            loadEpisodes();
-                          },
+                            },
+                            onChanged: (id) {
+                              setState(() => seasonId = id);
+                              loadEpisodes();
+                            },
+                          ),
                         ),
                       ),
                       TextButton(
@@ -562,15 +567,17 @@ class _DetailPageState extends State<DetailPage>
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
                   if (episodesLoading)
                     const Padding(
                       padding: EdgeInsets.all(32),
                       child: Center(child: CircularProgressIndicator()),
                     ),
                   if (episodeError != null)
-                    TextButton(
-                      onPressed: loadEpisodes,
-                      child: Text(context.tr('剧集加载失败，重试')),
+                    InlineStatus(
+                      StatusKind.error,
+                      readableError(episodeError!, context.strings),
+                      retry: loadEpisodes,
                     ),
                   if (!episodesLoading &&
                       episodes.isEmpty &&
@@ -660,12 +667,18 @@ class _DetailPageState extends State<DetailPage>
           ),
         if (similarError != null)
           SliverToBoxAdapter(
-            child: TextButton(
-              onPressed: loadSimilar,
-              child: Text(context.tr('类似作品加载失败，重试')),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: InlineStatus(
+                StatusKind.error,
+                readableError(similarError!, context.strings),
+                retry: loadSimilar,
+              ),
             ),
           ),
-        if (item.sources.isNotEmpty)
+        if (item.sources.isNotEmpty ||
+            objects(item.data['MediaStreams']).isNotEmpty ||
+            number(item.data['Size']) > 0)
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -677,9 +690,20 @@ class _DetailPageState extends State<DetailPage>
                     style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 10),
-                  ...item.sources.map(
-                    (source) => SourceInformation(source: source),
-                  ),
+                  if (item.sources.isEmpty)
+                    SourceInformation(source: item.data, expanded: true)
+                  else
+                    for (final source in item.sources)
+                      SourceInformation(
+                        key: ValueKey(source['Id'] ?? source),
+                        source: source,
+                        fallback: item.sources.length == 1
+                            ? item.data
+                            : const {},
+                        expanded:
+                            item.sources.length == 1 ||
+                            sourceId != null && source['Id'] == sourceId,
+                      ),
                 ],
               ),
             ),
@@ -692,7 +716,27 @@ class _DetailPageState extends State<DetailPage>
     return Scaffold(
       body: Ambient.detail(
         image: backdrop,
-        child: SafeArea(top: false, bottom: false, child: content),
+        child: SafeArea(
+          top: false,
+          bottom: false,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              content,
+              // Match the library toolbar: sample the composited page from a
+              // stationary overlay, outside the collapsing sliver's transform.
+              PositionedDirectional(
+                start: 14,
+                end: 14,
+                top: MediaQuery.paddingOf(context).top + 6,
+                child: liquid.GlassBackdropGroup(
+                  enabled: Theme.of(context).platform == TargetPlatform.android,
+                  child: const Row(children: [GlassBackButton(), Spacer()]),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -747,7 +791,7 @@ class PersonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
-    return GestureDetector(
+    return PressableCard(
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(
@@ -841,89 +885,115 @@ void showPeople(BuildContext context, List<Json> people, Server server) =>
     );
 
 class SourceInformation extends StatelessWidget {
-  final Json source;
-  const SourceInformation({super.key, required this.source});
+  final Json source, fallback;
+  final bool expanded;
+  const SourceInformation({
+    super.key,
+    required this.source,
+    this.fallback = const {},
+    this.expanded = false,
+  });
+
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    title: Text(
-      string(source['Name'], context.tr('媒体文件')),
-      style: const TextStyle(fontSize: 14),
-    ),
-    children: [
-      for (final key in ['Path', 'Container', 'Size', 'Bitrate', 'Protocol'])
-        if (source[key] != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 64,
-                  child: Text(
-                    {
-                      'Path': context.tr('路径'),
-                      'Container': context.tr('封装'),
-                      'Size': context.tr('大小'),
-                      'Bitrate': context.tr('码率'),
-                      'Protocol': context.tr('协议'),
-                    }[key]!,
-                    style: TextStyle(
-                      color: secondaryText(context),
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: SelectableText(
-                    key == 'Size'
-                        ? '${(number(source[key]) / 1073741824).toStringAsFixed(2)} GB'
-                        : '${source[key]}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    final sourceStreams = objects(source['MediaStreams']);
+    final streams = sourceStreams.isEmpty
+        ? objects(fallback['MediaStreams'])
+        : sourceStreams;
+    final video = streams.where((s) => s['Type'] == 'Video').firstOrNull ?? {};
+    final bitrate = number(source['Bitrate'], number(video['BitRate']));
+    String tracks(String type) => streams
+        .where((s) => s['Type'] == type)
+        .map(
+          (s) => string(
+            s['DisplayTitle'],
+            string(s['Language'], string(s['Codec'])),
           ),
-      ...objects(source['MediaStreams']).map(
-        (stream) => ExpansionTile(
+        )
+        .where((s) => s.isNotEmpty)
+        .join(' · ');
+    final summary = {
+      context.tr('分辨率'): resolution(video, false),
+      context.tr('编码'): string(video['Codec']).toUpperCase(),
+      context.tr('码率'): bitrate > 0
+          ? '${(bitrate / 1000000).toStringAsFixed(2)} Mbps'
+          : '',
+      context.tr('大小'): formatSize(
+        number(source['Size'], number(fallback['Size'])),
+      ),
+      context.tr('音轨'): tracks('Audio'),
+      context.tr('字幕'): tracks('Subtitle'),
+    };
+    final fps = number(
+      video['RealFrameRate'],
+      number(video['AverageFrameRate']),
+    );
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      initiallyExpanded: expanded,
+      title: Text(string(source['Name'], context.tr('媒体文件'))),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final entry in summary.entries)
+          if (entry.value.isNotEmpty) _MediaField(entry.key, entry.value),
+        ExpansionTile(
           tilePadding: EdgeInsets.zero,
-          title: Text(
-            '${{'Video': context.tr('视频'), 'Audio': context.tr('音频'), 'Subtitle': context.tr('字幕')}[stream['Type']] ?? stream['Type']} · ${string(stream['DisplayTitle'], string(stream['Codec']))}',
-            style: const TextStyle(fontSize: 12),
-          ),
+          title: Text(context.tr('高级技术信息')),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final entry in stream.entries)
-              if (entry.value != null &&
-                  entry.value is! Map &&
-                  entry.value is! List)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 110,
-                        child: Text(
-                          entry.key,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: secondaryText(context),
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: SelectableText(
-                          '${entry.value}',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ],
-                  ),
+            if (fps > 0)
+              _MediaField(
+                context.tr('帧率'),
+                '${double.parse(fps.toStringAsFixed(3))} fps',
+              ),
+            for (final key in [
+              'Path',
+              'Container',
+              'Size',
+              'Bitrate',
+              'Protocol',
+            ])
+              if (source[key] != null) _MediaField(key, '${source[key]}'),
+            for (final stream in streams)
+              ExpansionTile(
+                title: Text(
+                  string(stream['DisplayTitle'], string(stream['Type'])),
                 ),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final entry in stream.entries)
+                    if (entry.value != null &&
+                        entry.value is! Map &&
+                        entry.value is! List)
+                      _MediaField(entry.key, '${entry.value}'),
+                ],
+              ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+class _MediaField extends StatelessWidget {
+  final String label, value;
+  const _MediaField(this.label, this.value);
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: SelectableText.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: '$label  ',
+            style: TextStyle(
+              color: secondaryText(context),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          TextSpan(text: value),
+        ],
       ),
-    ],
+    ),
   );
 }

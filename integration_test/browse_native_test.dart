@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -95,9 +96,8 @@ void main() {
       await tester.pumpWidget(JellumeApp(app: app));
       await waitFor(find.byType(HeroCarousel));
       await frames(10);
-      final width = MediaQuery.sizeOf(
-        tester.element(find.byType(MobileShell)),
-      ).width;
+      final width = MediaQuery.sizeOf(tester.element(find.byType(MobileShell)))
+          .width;
       final suffix = '${width >= 700 ? 'ipad' : 'iphone'}-$protocol';
       Future<void> capture(String name) async {
         await frames();
@@ -149,7 +149,7 @@ void main() {
       );
       await frames(2);
       expect(find.byType(HeroCarousel), findsOneWidget);
-      expect(find.byType(LibraryTile), findsWidgets);
+      expect(find.text('继续观看'), findsOneWidget);
       expect(
         (await events())
             .where(
@@ -180,6 +180,10 @@ void main() {
             .length,
         initialViews + 2,
       );
+      await tester.ensureVisible(
+        find.byType(LibraryTile, skipOffstage: false).first,
+      );
+      await frames();
       await tester.drag(find.byType(LibraryTile).first, const Offset(-600, 0));
       await frames();
       await waitFor(find.text('无封面媒体库'));
@@ -187,7 +191,11 @@ void main() {
       await tester.tap(find.text('无封面媒体库').first);
       await waitFor(find.byType(BrowsePage));
       await frames(10);
-      await tester.tap(find.text('类型与风格').last);
+      await tester.tap(find.byTooltip('视图'));
+      await frames(10);
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, '类型与风格'),
+      );
       await waitFor(find.text('科幻'));
       await capture('15-genres');
       await tester.tap(find.text('科幻').first);
@@ -197,7 +205,9 @@ void main() {
       await frames();
       await tester.tap(find.text('收藏').last);
       await frames(10);
-      await tester.tap(find.text('收藏').last);
+      await tester.tap(find.byTooltip('视图'));
+      await frames(10);
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '收藏'));
       await frames(10);
       expect(find.byType(MediaCard), findsOneWidget);
       await capture('16-favorites-filter');
@@ -208,7 +218,11 @@ void main() {
       await tester.tap(find.text('取消收藏'));
       await frames(10);
       expect(find.byType(MediaCard), findsNothing);
-      await tester.tap(find.text('全部媒体').last);
+      await tester.tap(find.byTooltip('视图'));
+      await frames(10);
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, '全部媒体'),
+      );
       await frames(10);
       await tester.tap(find.text('筛选'));
       await frames(10);

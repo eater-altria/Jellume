@@ -50,7 +50,7 @@ void main() {
       expect(finder, findsWidgets);
     }
 
-    await waitFor(find.byType(LibraryTile));
+    await waitFor(find.byType(HeroCarousel));
     await tester.pumpAndSettle(const Duration(milliseconds: 16));
     binding.reportData ??= {};
     binding.reportData!['environment'] = {
@@ -90,7 +90,7 @@ void main() {
       }
 
       await measureFlings('home_fling', home);
-      await tester.ensureVisible(find.byType(LibraryTile).first);
+      await tester.ensureVisible(find.byType(LibraryTile, skipOffstage: false).first);
       await tester.pumpAndSettle();
       await tester.tap(find.byType(LibraryTile).first);
       await waitFor(find.byType(BrowsePage));
@@ -154,6 +154,8 @@ void main() {
     if (const bool.fromEnvironment('TRACE_SCROLL')) {
       await binding.traceAction(() => scroll(home), reportKey: 'home_timeline');
     }
+    await tester.ensureVisible(find.byType(LibraryTile, skipOffstage: false).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(LibraryTile).first);
     await waitFor(find.byType(BrowsePage));
     await waitFor(find.byType(MediaCard));

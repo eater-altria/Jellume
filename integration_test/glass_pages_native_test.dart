@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +23,26 @@ import '../test/support/subscription_fixture.dart';
 
 class _GlassFixtureApi extends FixtureApi {
   @override
-  Future<MediaItem> item(String id, RequestScope scope) async => media(id);
+  Future<MediaPage> resume(int start, RequestScope scope) async =>
+      MediaPage([media('Continue fixture')], 1);
+
+  @override
+  Future<MediaItem> item(String id, RequestScope scope) async => id == 'series'
+      ? MediaItem({'Id': id, 'Type': 'Series', 'Name': '合成剧集'})
+      : media(id);
+
+  @override
+  Future<MediaPage> seasons(String id, RequestScope scope) async => MediaPage([
+    for (final n in [1, 2])
+      MediaItem({'Id': 's$n', 'Name': '第 $n 季', 'Type': 'Season'}),
+  ], 2);
+
+  @override
+  Future<MediaPage> episodes(
+    String id,
+    String? season,
+    RequestScope scope,
+  ) async => MediaPage([media('Episode $season')], 1);
 
   @override
   Future<MediaPage> similar(
@@ -48,10 +68,20 @@ void main() {
     addTearDown(app.dispose);
     await tester.pumpWidget(JellumeApp(app: app));
     await tester.pumpAndSettle();
+    if (Platform.isAndroid) {
+      await binding.convertFlutterSurfaceToImage();
+      await tester.pumpAndSettle();
+    }
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
 
     Future<void> capture(String name) async {
       await tester.pumpAndSettle();
+      // Allow the platform compositor to present the settled route before
+      // reading its surface (the sheet's entrance animation may still be visible).
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 400)),
+      );
+      await tester.pump();
       expect(tester.takeException(), isNull);
       await binding.takeScreenshot('liquid-$name');
     }
@@ -63,9 +93,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    final resume = find.text('继续观看');
+    expect(resume.hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopLeft(resume).dy,
+      lessThan(tester.getTopLeft(find.text('我的媒体', skipOffstage: false)).dy),
+    );
+    await capture('home-resume');
     final tabBar = find.byType(liquid.GlassTabBar);
     expect(tester.widget<liquid.GlassTabBar>(tabBar).selectedIndex, 0);
     final bar = tester.getRect(tabBar);
+    expect(
+      tester.getBottomLeft(find.text('Continue fixture')).dy,
+      lessThan(bar.top),
+    );
     final gesture = await tester.startGesture(
       Offset(bar.left + bar.width * .1, bar.center.dy),
     );
@@ -96,6 +137,27 @@ void main() {
     await tester.tap(find.byTooltip('添加服务器'));
     await capture('server-form');
     expect(find.byType(ServerForm), findsOneWidget);
+    final view = tester.view;
+    expect(
+      tester.getBottomLeft(find.text('连接服务器')).dy,
+      lessThan(
+        (view.physicalSize.height - view.viewPadding.bottom) /
+            view.devicePixelRatio,
+      ),
+    );
+    await tester.tap(find.text('Emby'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<GlassOptionButton>(
+            find.widgetWithText(GlassOptionButton, 'Emby'),
+          )
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.text('连接服务器'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入有效的服务器地址'), findsOneWidget);
     navigator.pop();
     await tester.pumpAndSettle();
     expect(find.byType(ServerForm), findsNothing);
@@ -121,22 +183,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(liquid.GlassSwitch), findsNothing);
 
+    final series = await app.fixture.item('series', RequestScope());
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => DetailPage(server: fixtureServer, initial: series),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final picker = find.byType(GlassPicker<String>);
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await capture('season-picker');
+    await tester.tap(find.text('第 2 季'));
+    await tester.pumpAndSettle();
+    expect(find.text('Episode s2'), findsWidgets);
+    navigator.pop();
+    await tester.pumpAndSettle();
+
+    await app.setSetting('themeMode', 'dark');
+    await tester.pumpAndSettle();
+    for (final key in settingGroups.keys) {
+      await route(SettingsDetail(group: key), 'settings-$key-dark');
+    }
+    await app.setSetting('themeMode', 'light');
+    await tester.pumpAndSettle();
     await route(const SyncPage(), 'sync');
     await route(
       LibraryPosterExportPage(server: fixtureServer, library: library),
       'export',
     );
-    await route(const ComingSoonPage(iptv: true), 'iptv');
-    unawaited(
-      navigator.push(
-        MaterialPageRoute<void>(builder: (_) => const ComingSoonPage()),
-      ),
-    );
-    await capture('files');
-    await tester.tap(find.text('网络链接'));
-    await capture('links');
-    navigator.pop();
-    await tester.pumpAndSettle();
+    expect(find.text('IPTV'), findsNothing);
+    expect(find.text('文件'), findsNothing);
 
     final store = controller(FixtureBillingGateway(snapshot()));
     addTearDown(store.dispose);

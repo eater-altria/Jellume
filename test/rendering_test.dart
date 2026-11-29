@@ -31,6 +31,64 @@ class _SynopsisApi extends FixtureApi {
 }
 
 void main() {
+  testWidgets(
+    'source summary keeps raw stream fields behind advanced details',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                const SourceInformation(
+                  expanded: true,
+                  source: {'Name': 'Edition', 'Bitrate': 5000000},
+                  fallback: {
+                    'Size': 1073741824,
+                    'MediaStreams': [
+                      {
+                        'Type': 'Video',
+                        'Codec': 'hevc',
+                        'Width': 1920,
+                        'Height': 1080,
+                        'RealFrameRate': 24,
+                      },
+                      {'Type': 'Audio', 'DisplayTitle': 'English stereo'},
+                      {'Type': 'Subtitle', 'Language': 'ja'},
+                    ],
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final text in [
+        '1920 × 1080',
+        'HEVC',
+        '5.00 Mbps',
+        '1.0 GB',
+        'English stereo',
+        'ja',
+      ]) {
+        expect(find.textContaining(text, findRichText: true), findsOneWidget);
+      }
+      expect(find.textContaining('24.0 fps', findRichText: true), findsNothing);
+      await tester.tap(find.text('高级技术信息'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('24.0 fps', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('RealFrameRate', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('synopsis disclosure follows available width and text size', (
     tester,
   ) async {

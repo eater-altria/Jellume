@@ -184,6 +184,8 @@ void main() {
       await tester.tap(find.byType(LibraryTile));
       await tester.pumpAndSettle();
       await capture(tester, 'poster-export-library-entry');
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('导出海报长图'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -192,11 +194,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('poster-count')), '30');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await Scrollable.ensureVisible(
-        tester.element(find.text('开始导出')),
-        alignment: .5,
-      );
-      await tester.pumpAndSettle();
+      expect(find.text('开始导出').hitTestable(), findsOneWidget);
       await tester.tap(find.text('开始导出'));
       for (var i = 0; i < 300 && find.text('分享全部').evaluate().isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 200));

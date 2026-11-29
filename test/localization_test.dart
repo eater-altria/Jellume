@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,96 +12,93 @@ import 'package:jellume/l10n/catalog.dart';
 import 'package:jellume/l10n/strings.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/player/transport_controls.dart';
+import 'package:jellume/ui/settings_material.dart';
 import 'package:jellume/ui/settings.dart';
 import 'package:jellume/ui/browse.dart';
+
 import 'support/fixture_api.dart';
+
 import 'package:jellume/ui/servers.dart';
 import 'package:jellume/ui/sync_page.dart';
 
 void main() {
-  test(
-    'system matching honors scripts, regions, preference order and English fallback',
-    () {
-      final cases = <List<Locale>, String>{
-        [const Locale('zh', 'CN')]: 'zh-Hans',
-        [const Locale('zh', 'SG')]: 'zh-Hans',
-        [const Locale('zh')]: 'zh-Hans',
-        [const Locale('zh', 'TW')]: 'zh-Hant',
-        [const Locale('zh', 'HK')]: 'zh-Hant',
-        [const Locale('zh', 'MO')]: 'zh-Hant',
-        [
-          const Locale.fromSubtags(
-            languageCode: 'zh',
-            scriptCode: 'Hans',
-            countryCode: 'TW',
-          ),
-        ]: 'zh-Hans',
-        [
-          const Locale.fromSubtags(
-            languageCode: 'zh',
-            scriptCode: 'Hant',
-            countryCode: 'CN',
-          ),
-        ]: 'zh-Hant',
-        [const Locale('ja', 'JP')]: 'ja',
-        [const Locale('en', 'GB')]: 'en',
-        [const Locale('fr'), const Locale('ja')]: 'ja',
-        [const Locale('fr'), const Locale('de')]: 'en',
-        []: 'en',
-      };
-      for (final entry in cases.entries) {
+  test('system matching honors scripts, regions, preference order and English fallback', () {
+    final cases = <List<Locale>, String>{
+      [const Locale('zh', 'CN')]: 'zh-Hans',
+      [const Locale('zh', 'SG')]: 'zh-Hans',
+      [const Locale('zh')]: 'zh-Hans',
+      [const Locale('zh', 'TW')]: 'zh-Hant',
+      [const Locale('zh', 'HK')]: 'zh-Hant',
+      [const Locale('zh', 'MO')]: 'zh-Hant',
+      [
+        const Locale.fromSubtags(
+          languageCode: 'zh',
+          scriptCode: 'Hans',
+          countryCode: 'TW',
+        ),
+      ]: 'zh-Hans',
+      [
+        const Locale.fromSubtags(
+          languageCode: 'zh',
+          scriptCode: 'Hant',
+          countryCode: 'CN',
+        ),
+      ]: 'zh-Hant',
+      [const Locale('ja', 'JP')]: 'ja',
+      [const Locale('en', 'GB')]: 'en',
+      [const Locale('fr'), const Locale('ja')]: 'ja',
+      [const Locale('fr'), const Locale('de')]: 'en',
+      []: 'en',
+    };
+    for (final entry in cases.entries) {
+      expect(
+        resolveAppLocale(entry.key, appSupportedLocales).toLanguageTag(),
+        entry.value,
+      );
+    }
+    expect(resolveAppLocale(null, appSupportedLocales), const Locale('en'));
+    expect(appLocale('unknown'), isNull);
+  });
+
+  test('every catalog translation is complete and preserves placeholder identities', () {
+    final pattern = RegExp(r'\{\d+\}');
+    Set<String> parameters(String value) =>
+        pattern.allMatches(value).map((m) => m[0]!).toSet();
+    expect(messageCatalog.length, greaterThan(350));
+    for (final entry in messageCatalog.entries) {
+      expect(entry.value, hasLength(3), reason: entry.key);
+      for (final translation in entry.value) {
+        expect(translation.trim(), isNotEmpty, reason: entry.key);
         expect(
-          resolveAppLocale(entry.key, appSupportedLocales).toLanguageTag(),
-          entry.value,
+          parameters(translation),
+          parameters(entry.key),
+          reason: entry.key,
         );
       }
-      expect(resolveAppLocale(null, appSupportedLocales), const Locale('en'));
-      expect(appLocale('unknown'), isNull);
-    },
-  );
-
-  test(
-    'every catalog translation is complete and preserves placeholder identities',
-    () {
-      final pattern = RegExp(r'\{\d+\}');
-      Set<String> parameters(String value) =>
-          pattern.allMatches(value).map((m) => m[0]!).toSet();
-      expect(messageCatalog.length, greaterThan(350));
-      for (final entry in messageCatalog.entries) {
-        expect(entry.value, hasLength(3), reason: entry.key);
-        for (final translation in entry.value) {
-          expect(translation.trim(), isNotEmpty, reason: entry.key);
-          expect(
-            parameters(translation),
-            parameters(entry.key),
-            reason: entry.key,
-          );
-        }
-      }
-      const en = AppStrings(Locale('en'));
-      expect(
-        en.text('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', ['{1}', 3]),
-        'Replace 3 cloud connections with {1} local connections.',
-      );
-      expect(
-        readableError(const ApiException(401), en),
-        contains('Sign in again (HTTP 401)'),
-      );
-      expect(
-        readableError(const FormatException('云端配置已改变，请重新预览后再同步'), en),
-        'Cloud configuration changed. Preview again before syncing',
-      );
-      final media = MediaItem({
-        'Name': '原文の名前 {0}',
-        'Type': 'Episode',
-        'IndexNumber': 0,
-        'RunTimeTicks': 600000000,
-      });
-      expect(media.localizedName(en), '原文の名前 {0}');
-      expect(media.localizedEpisodeSummary(en), 'Episode 0');
-      expect(media.localizedSubtitle(en), 'Episode 0 · 1 min');
-    },
-  );
+    }
+    const en = AppStrings(Locale('en'));
+    expect(
+      en.text('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', ['{1}', 3]),
+      'Replace 3 cloud connections with {1} local connections.',
+    );
+    expect(
+      readableError(const ApiException(401), en),
+      contains('Sign in again (HTTP 401)'),
+    );
+    expect(
+      readableError(const FormatException('云端配置已改变，请重新预览后再同步'), en),
+      'Cloud configuration changed. Preview again before syncing',
+    );
+    final media = MediaItem({
+      'Name': '原文の名前 {0}',
+      'Type': 'Episode',
+      'IndexNumber': 0,
+      'RunTimeTicks': 600000000,
+    });
+    expect(media.localizedName(en), '原文の名前 {0}');
+    expect(media.localizedEpisodeSummary(en), 'Episode 0');
+    expect(media.localizedSubtitle(en), 'Episode 0 · 1 min');
+  });
 
   testWidgets(
     'language selection updates the current route, persists, follows system and resets',
@@ -126,10 +124,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final dropdown = find.descendant(
-        of: find.byKey(const ValueKey('setting/language')),
-        matching: find.byType(DropdownButton<Object>),
-      );
+      final dropdown = find.byKey(const ValueKey('setting/language'));
       for (final (value, label, title) in [
         ('zh-Hant', '繁體中文', '一般'),
         ('ja', '日本語', '一般'),
@@ -261,9 +256,8 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
             navigator.push(
               MaterialPageRoute<void>(
                 builder: (context) => MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(1.5)),
                   child: page,
                 ),
               ),
@@ -275,6 +269,13 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
 
         for (final group in settingGroups.keys) {
           await show(SettingsDetail(group: group));
+          expect(
+            find.descendant(
+              of: find.byType(SettingsDetail),
+              matching: find.byType(SettingsGroup),
+            ),
+            findsWidgets,
+          );
           expect(
             find.text(strings.text(settingGroups[group]!.$1)),
             findsWidgets,
@@ -300,7 +301,16 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
         await tester.pumpAndSettle();
         await show(const SyncPage());
         // Invalid input must produce a localized error, not a network request.
-        await tester.ensureVisible(find.text(strings.text('预览并上传')));
+        await tester.scrollUntilVisible(
+          find.text(strings.text('预览并上传')),
+          200,
+          scrollable: find.descendant(
+            of: find.byType(SyncPage),
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
+          ).first,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text(strings.text('预览并上传')));
         await tester.pumpAndSettle();

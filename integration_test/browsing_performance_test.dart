@@ -57,7 +57,7 @@ void main() {
       expect(finder, findsWidgets);
     }
 
-    await waitFor(find.byType(LibraryTile));
+    await waitFor(find.byType(HeroCarousel));
     await tester.pumpAndSettle(const Duration(milliseconds: 16));
     binding.reportData ??= {};
     binding.reportData!['environment'] = {
@@ -157,7 +157,7 @@ void main() {
       matching: find.byType(CustomScrollView),
     );
     await scroll('home_scroll', home);
-    await tester.ensureVisible(find.byType(LibraryTile).first);
+    await tester.ensureVisible(find.byType(LibraryTile, skipOffstage: false).first);
     await tester.pumpAndSettle(const Duration(milliseconds: 16));
     await tap(find.byType(LibraryTile).first);
     await waitFor(find.byType(BrowsePage));

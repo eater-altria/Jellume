@@ -59,7 +59,7 @@ void main() {
       expect(ready(), isTrue);
     }
 
-    await waitFor(() => find.byType(LibraryTile).evaluate().isNotEmpty);
+    await waitFor(() => find.byType(HeroCarousel).evaluate().isNotEmpty);
     binding.reportData ??= {};
     binding.reportData!['environment'] = {
       'refresh_rate_hz': tester.view.display.refreshRate,

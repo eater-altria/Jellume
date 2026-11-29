@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../sync/server_sync.dart';
 import 'components.dart';
+import 'settings_material.dart';
 import 'theme.dart';
 
 class SyncPage extends StatefulWidget {
@@ -20,7 +21,7 @@ class _SyncPageState extends State<SyncPage> {
       passphrase = TextEditingController();
   WebDav client = WebDav();
   bool initialized = false, busy = false;
-  String? status;
+  (StatusKind, String)? status;
   Object? error;
   @override
   void didChangeDependencies() {
@@ -41,7 +42,7 @@ class _SyncPageState extends State<SyncPage> {
     final local = [...app.servers];
     setState(() {
       busy = true;
-      status = '正在读取云端配置…';
+      status = (StatusKind.loading, '正在读取云端配置…');
       error = null;
     });
     try {
@@ -63,7 +64,7 @@ class _SyncPageState extends State<SyncPage> {
       if (!upload && remote.body == null) {
         throw const FormatException('云端尚无同步文件，请先从其他客户端上传');
       }
-      setState(() => status = '配置已读取，请确认预览');
+      setState(() => status = (StatusKind.info, '配置已读取，请确认预览'));
       final confirm = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -116,7 +117,7 @@ class _SyncPageState extends State<SyncPage> {
       );
       if (confirm != true || !mounted || work.closed) {
         if (mounted && identical(client, work)) {
-          setState(() => status = '已取消同步');
+          setState(() => status = (StatusKind.info, '已取消同步'));
         }
         return;
       }
@@ -124,7 +125,7 @@ class _SyncPageState extends State<SyncPage> {
         throw const FormatException('本机服务器列表已改变，请重新预览');
       }
       if (upload) {
-        setState(() => status = '正在加密并上传…');
+        setState(() => status = (StatusKind.loading, '正在加密并上传…'));
         final encrypted = await encryptSnapshot(local, passphrase.text);
         if (!mounted || work.closed) return;
         if (revision != app.revision) {
@@ -142,7 +143,12 @@ class _SyncPageState extends State<SyncPage> {
         await app.saveServers(plan.servers);
       }
       if (mounted && !work.closed) {
-        setState(() => status = upload ? '加密配置已上传' : '服务器连接已恢复，可直接浏览媒体');
+        setState(
+          () => status = (
+            StatusKind.success,
+            upload ? '加密配置已上传' : '服务器连接已恢复，可直接浏览媒体',
+          ),
+        );
       }
     } catch (e) {
       if (mounted && !work.closed) {
@@ -166,128 +172,102 @@ class _SyncPageState extends State<SyncPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.transparent,
-    body: Ambient(
-      child: SafeArea(
-        child: Column(
+  Widget build(BuildContext context) => GlassRoutePage(
+    title: context.tr('WebDAV 服务器同步'),
+    settingsBackground: true,
+    child: ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Text(
+          context.tr('在设备之间，接续你的媒体世界'),
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          context.tr('与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'),
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.7,
+            color: secondaryText(context),
+          ),
+        ),
+        const SizedBox(height: 20),
+        SettingsGroup(
+          padding: const EdgeInsets.all(16),
           children: [
-            GlassHeader(context.tr('WebDAV 服务器同步')),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Glass(
-                    effect: GlassEffect.scrolling,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          context.tr('在设备之间，接续你的媒体世界'),
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          context.tr(
-                            '与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。',
-                          ),
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.7,
-                            color: secondaryText(context),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        TextField(
-                          controller: directory,
-                          enabled: !busy,
-                          decoration: InputDecoration(
-                            labelText: context.tr('WebDAV 目录'),
-                            hintText: 'https://dav.example.com/folder',
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: user,
-                          enabled: !busy,
-                          decoration: InputDecoration(
-                            labelText: context.tr('WebDAV 账号'),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: password,
-                          enabled: !busy,
-                          obscureText: true,
-                          decoration: InputDecoration(
-                            labelText: context.tr('WebDAV 密码'),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: passphrase,
-                          enabled: !busy,
-                          obscureText: true,
-                          decoration: InputDecoration(
-                            labelText: context.tr('加密口令（至少 10 字符）'),
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 10,
-                          children: [
-                            FilledButton(
-                              onPressed: busy ? null : () => sync(true),
-                              child: Text(context.tr('预览并上传')),
-                            ),
-                            OutlinedButton(
-                              onPressed: busy ? null : () => sync(false),
-                              child: Text(context.tr('预览并恢复')),
-                            ),
-                          ],
-                        ),
-                        if (busy) ...[
-                          const SizedBox(height: 16),
-                          const LinearProgressIndicator(),
-                          TextButton(
-                            onPressed: () {
-                              client.close();
-                              client = WebDav();
-                              setState(() {
-                                busy = false;
-                                status = '已取消同步';
-                                error = null;
-                              });
-                            },
-                            child: Text(context.tr('取消')),
-                          ),
-                        ],
-                        if (status != null || error != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 18),
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                error != null
-                                    ? readableError(error!, context.strings)
-                                    : context.tr(status!),
-                                style: const TextStyle(height: 1.6),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
+            TextField(
+              controller: directory,
+              enabled: !busy,
+              decoration: InputDecoration(
+                labelText: context.tr('WebDAV 目录'),
+                hintText: 'https://dav.example.com/folder',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: user,
+              enabled: !busy,
+              decoration: InputDecoration(labelText: context.tr('WebDAV 账号')),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: password,
+              enabled: !busy,
+              obscureText: true,
+              decoration: InputDecoration(labelText: context.tr('WebDAV 密码')),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: passphrase,
+              enabled: !busy,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: context.tr('加密口令（至少 10 字符）'),
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 22),
+        Wrap(
+          spacing: 12,
+          runSpacing: 10,
+          children: [
+            FilledButton(
+              onPressed: busy ? null : () => sync(true),
+              child: Text(context.tr('预览并上传')),
+            ),
+            OutlinedButton(
+              onPressed: busy ? null : () => sync(false),
+              child: Text(context.tr('预览并恢复')),
+            ),
+          ],
+        ),
+        if (busy) ...[
+          const SizedBox(height: 16),
+          TextButton(
+            onPressed: () {
+              client.close();
+              client = WebDav();
+              setState(() {
+                busy = false;
+                status = (StatusKind.info, '已取消同步');
+                error = null;
+              });
+            },
+            child: Text(context.tr('取消')),
+          ),
+        ],
+        if (status != null || error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 18),
+            child: InlineStatus(
+              error != null ? StatusKind.error : status!.$1,
+              error != null
+                  ? readableError(error!, context.strings)
+                  : context.tr(status!.$2),
+            ),
+          ),
+      ],
     ),
   );
 }

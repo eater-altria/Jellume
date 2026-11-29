@@ -390,14 +390,15 @@ class _BrowsePageState extends State<BrowsePage>
         : GridView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(18),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 200,
-              mainAxisExtent: 88,
+              mainAxisExtent:
+                  40 + MediaQuery.textScalerOf(context).scale(16) * 3,
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
             ),
             itemCount: values.length,
-            itemBuilder: (context, index) => GestureDetector(
+            itemBuilder: (context, index) => PressableCard(
               onTap: () => setState(() {
                 filters = {
                   ...filters,
@@ -437,6 +438,19 @@ class _BrowsePageState extends State<BrowsePage>
             .where((s) => s.isNotEmpty),
       if (favorites) context.tr('仅看收藏'),
     ];
+    final canExport =
+        widget.fetch == null &&
+        widget.container != null &&
+        (widget.libraryRoot || widget.container!.type == 'CollectionFolder') &&
+        widget.container!.collectionType != 'music';
+    final views = {
+      'items': context.tr('全部媒体'),
+      'favorites': context.tr('收藏'),
+      if (widget.container != null) ...{
+        'genres': context.tr('类型与风格'),
+        'tags': context.tr('标签'),
+      },
+    };
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -462,7 +476,12 @@ class _BrowsePageState extends State<BrowsePage>
                                   ? 14 + GlassNavigationButton.diameter + 12
                                   : 14,
                               6,
-                              14 + GlassNavigationButton.diameter + 12,
+                              14 +
+                                  GlassNavigationButton.diameter +
+                                  12 +
+                                  (canExport
+                                      ? GlassNavigationButton.diameter + 8
+                                      : 0),
                               6,
                             ),
                             child: ConstrainedBox(
@@ -476,76 +495,49 @@ class _BrowsePageState extends State<BrowsePage>
                             ),
                           ),
                           if (widget.fetch == null) ...[
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              child: Wrap(
-                                spacing: 10,
-                                runSpacing: 6,
-                                children: [
-                                  ActionChip(
-                                    label: Text(
-                                      '${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}',
-                                    ),
-                                    onPressed: selectSort,
-                                  ),
-                                  if (widget.container != null)
-                                    ActionChip(
-                                      label: Text(context.tr('筛选')),
-                                      onPressed: selectFilters,
-                                    ),
-                                  if (widget.container != null &&
-                                      (widget.libraryRoot ||
-                                          widget.container?.type ==
-                                              'CollectionFolder') &&
-                                      widget.container?.collectionType !=
-                                          'music')
-                                    ActionChip(
-                                      avatar: const Icon(
-                                        Icons.ios_share,
-                                        size: 18,
-                                      ),
-                                      label: Text(context.tr('导出海报长图')),
-                                      onPressed: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) =>
-                                              LibraryPosterExportPage(
-                                                server: widget.server,
-                                                library: widget.container!,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
                             SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
+                                vertical: 6,
                               ),
                               child: Row(
                                 children: [
-                                  for (final entry in {
-                                    'items': context.tr('全部媒体'),
-                                    'favorites': context.tr('收藏'),
-                                    if (widget.container != null) ...{
-                                      'genres': context.tr('类型与风格'),
-                                      'tags': context.tr('标签'),
-                                    },
-                                  }.entries)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 8),
-                                      child: ChoiceChip(
-                                        label: Text(entry.value),
-                                        selected: view == entry.key,
-                                        onSelected: (_) =>
-                                            selectView(entry.key),
+                                  ActionChip(
+                                    tooltip: context.tr('排序方式'),
+                                    label: Text(
+                                      "${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}",
+                                    ),
+                                    onPressed: selectSort,
+                                  ),
+                                  if (widget.container != null) ...[
+                                    const SizedBox(width: 8),
+                                    ActionChip(
+                                      label: Text(context.tr('筛选')),
+                                      onPressed: selectFilters,
+                                    ),
+                                  ],
+                                  const SizedBox(width: 8),
+                                  PopupMenuButton<String>(
+                                    tooltip: context.tr('视图'),
+                                    initialValue: view,
+                                    onSelected: selectView,
+                                    itemBuilder: (_) => [
+                                      for (final entry in views.entries)
+                                        CheckedPopupMenuItem(
+                                          value: entry.key,
+                                          checked: view == entry.key,
+                                          child: Text(entry.value),
+                                        ),
+                                    ],
+                                    child: Chip(
+                                      label: Text(views[view]!),
+                                      avatar: const Icon(
+                                        CupertinoIcons.chevron_down,
+                                        size: 14,
                                       ),
                                     ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -709,6 +701,30 @@ class _BrowsePageState extends State<BrowsePage>
                     children: [
                       if (canPop) const GlassBackButton(),
                       const Spacer(),
+                      if (canExport) ...[
+                        GlassNavigationButton(
+                          child: PopupMenuButton<String>(
+                            tooltip: context.tr('更多操作'),
+                            icon: const Icon(CupertinoIcons.ellipsis),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: 'export',
+                                child: Text(context.tr('导出海报长图')),
+                              ),
+                            ],
+                            onSelected: (_) => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => LibraryPosterExportPage(
+                                  server: widget.server,
+                                  library: widget.container!,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       GlassNavigationButton(
                         child: IconButton(
                           tooltip: context.tr('刷新'),

@@ -49,7 +49,7 @@ void main() {
     final refreshPosition = tester.getTopLeft(refresh);
     final top = tester.getTopLeft(grid).dy;
     expect(tester.getSize(refresh), tester.getSize(back));
-    expect(find.byType(GlassNavigationButton), findsNWidgets(2));
+    expect(find.byType(GlassNavigationButton), findsNWidgets(3));
     final fade = tester
         .widget<SizeTransition>(
           find
@@ -60,7 +60,7 @@ void main() {
               .first,
         )
         .sizeFactor;
-    final chips = find.text('导出海报长图').hitTestable();
+    final chips = find.text('筛选').hitTestable();
     expect(fade.value, 1);
     expect(chips, findsOneWidget);
 

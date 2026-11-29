@@ -9,6 +9,7 @@ import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
 import 'package:jellume/ui/library_cover_collage.dart';
 import 'package:jellume/ui/settings.dart';
+
 import 'support/fixture_api.dart';
 
 final coverLibrary = MediaItem({
@@ -154,29 +155,26 @@ void main() {
     },
   );
 
-  test(
-    'library cover preference defaults safely and persists independently of media previews',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      FlutterSecureStorage.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final app = AppState(prefs);
-      expect(app.libraryCoverSource, 'server');
-      await app.setSetting('preferEmbeddedCover', false);
-      expect(app.libraryCoverSource, 'server');
-      await app.setSetting('libraryCoverSource', 'collage');
-      final restored = AppState(prefs);
-      await restored.load();
-      expect(restored.libraryCoverSource, 'collage');
-      expect(restored.flag('preferEmbeddedCover'), false);
-      await restored.resetSettings();
-      expect(restored.libraryCoverSource, 'server');
-      await restored.setSetting('libraryCoverSource', 'unknown');
-      expect(restored.libraryCoverSource, 'server');
-      app.dispose();
-      restored.dispose();
-    },
-  );
+  test('library cover preference defaults safely and persists independently of media previews', () async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final app = AppState(prefs);
+    expect(app.libraryCoverSource, 'server');
+    await app.setSetting('preferEmbeddedCover', false);
+    expect(app.libraryCoverSource, 'server');
+    await app.setSetting('libraryCoverSource', 'collage');
+    final restored = AppState(prefs);
+    await restored.load();
+    expect(restored.libraryCoverSource, 'collage');
+    expect(restored.flag('preferEmbeddedCover'), false);
+    await restored.resetSettings();
+    expect(restored.libraryCoverSource, 'server');
+    await restored.setSetting('libraryCoverSource', 'unknown');
+    expect(restored.libraryCoverSource, 'server');
+    app.dispose();
+    restored.dispose();
+  });
 
   testWidgets(
     'collage skips the library image, deduplicates available posters and updates with items',
@@ -264,12 +262,9 @@ void main() {
       final before = api.calls.length;
       await tester.tap(find.text('打开列表设置'));
       await tester.pumpAndSettle();
-      final choice = find.descendant(
-        of: find.byKey(const ValueKey('setting/libraryCoverSource')),
-        matching: find.byType(DropdownButton<Object>),
-      );
-      final select = tester.widget<DropdownButton<Object>>(choice);
-      expect(select.items!.map((v) => v.value), ['server', 'collage']);
+      final choice = find.byKey(const ValueKey('setting/libraryCoverSource'));
+      final select = tester.widget<GlassPicker<Object>>(choice);
+      expect(select.options.keys, ['server', 'collage']);
       await tester.tap(choice);
       await tester.pumpAndSettle();
       await tester.tap(find.text('库内封面拼图').last);

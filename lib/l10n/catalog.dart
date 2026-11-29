@@ -1,6 +1,19 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  '导出内容': ['Export content', '匯出內容', '書き出す内容'],
+  '图片格式': ['Image format', '圖片格式', '画像形式'],
+  '拆分方式': ['Split images', '分割方式', '画像の分割'],
+  '导出说明': ['Export details', '匯出說明', '書き出しの詳細'],
+  '尚未统计': ['Count unavailable', '尚未統計', '未集計'],
+  '导出整个影视库，每部剧集使用一张海报。': ['Includes the entire library, with one poster per series.', '匯出整個影視庫，每部影集使用一張海報。', 'ライブラリ全体を書き出します。シリーズごとにポスターを1枚使用します。'],
+  '预计生成 {0} 张长图': ['Estimated images: {0}', '預計產生 {0} 張長圖', '生成予定の画像数：{0}'],
+  '长图宽 2160 像素，每行 3 张海报。JPEG 质量为 90。': ['Images are 2160 pixels wide with three posters per row. JPEG quality is 90.', '長圖寬 2160 像素，每列 3 張海報。JPEG 品質為 90。', '画像の幅は2160ピクセルで、各行にポスターを3枚配置します。JPEG品質は90です。'],
+  '视图': ['View', '檢視', '表示'],
+  '分辨率': ['Resolution', '解析度', '解像度'],
+  '编码': ['Codec', '編碼', 'コーデック'],
+  '帧率': ['Frame rate', '影格率', 'フレームレート'],
+  '高级技术信息': ['Advanced technical details', '進階技術資訊', '技術情報の詳細'],
   '恢复默认设置': ['Reset settings','恢復預設設定','設定をリセット'],
   '将恢复显示、播放和弹幕等设置。': ['Restore display, playback and comment settings to their defaults.','將恢復顯示、播放和彈幕等設定。','表示、再生、コメントなどの設定を初期値に戻します。'],
   "字幕加载失败，请重试": [

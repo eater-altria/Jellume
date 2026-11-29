@@ -10,6 +10,7 @@ import '../core/pagination.dart';
 import 'browse.dart';
 import 'components.dart';
 import 'page_visibility.dart';
+import 'servers.dart';
 
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
@@ -176,6 +177,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
             ? FeedbackPane(
                 title: context.tr('还没有连接服务器'),
                 message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
+                actionLabel: context.tr('添加服务器'),
+                onAction: () => ServerForm.show(context),
               )
             : pager == null
             ? FeedbackPane(

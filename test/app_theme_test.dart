@@ -1,9 +1,11 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/main.dart';
+import 'package:jellume/ui/theme.dart';
 import 'package:jellume/ui/components.dart';
 
 class _TrackedAppState extends AppState {
@@ -41,6 +43,30 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  test('interactive colors meet 4.5:1 over plain and selected surfaces', () {
+    for (final preset in accentPresets) {
+      for (final brightness in Brightness.values) {
+        final colors = createAppTheme(Color(preset), brightness).colorScheme;
+        expect(colors.surfaceTint, Color(preset));
+        for (final background in [
+          colors.surface,
+          Color.alphaBlend(
+            colors.surfaceTint.withValues(alpha: .24),
+            colors.surface,
+          ),
+        ]) {
+          final fg = colors.primary.computeLuminance() + .05;
+          final bg = background.computeLuminance() + .05;
+          expect(
+            fg > bg ? fg / bg : bg / fg,
+            greaterThanOrEqualTo(4.5),
+            reason: '$brightness ${preset.toRadixString(16)}',
+          );
+        }
+      }
+    }
+  });
+
   testWidgets(
     'ordinary state updates keep the app and theme while updating consumers',
     (tester) async {
@@ -74,7 +100,7 @@ void main() {
       await tester.pump();
       final updatedApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(updatedApp.theme, isNot(same(originalTheme)));
-      expect(updatedApp.theme!.colorScheme.primary, accent);
+      expect(updatedApp.theme!.colorScheme.surfaceTint, accent);
       await tester.pumpAndSettle();
       expect(
         tester.state<NavigatorState>(find.byType(Navigator)),
@@ -86,7 +112,7 @@ void main() {
             .widget<Text>(find.byKey(const ValueKey('settings-probe')))
             .style!
             .color,
-        accent,
+        updatedApp.theme!.colorScheme.primary,
       );
 
       await tester.pumpWidget(const SizedBox.shrink());
@@ -130,7 +156,7 @@ void main() {
           .widget<MaterialApp>(find.byType(MaterialApp))
           .theme!;
       expect(replacementTheme, isNot(same(theme)));
-      expect(replacementTheme.colorScheme.primary, const Color(0xffff9f0a));
+      expect(replacementTheme.colorScheme.surfaceTint, const Color(0xffff9f0a));
 
       await original.setSetting('accentColor', 0xffff453a);
       await tester.pump();
@@ -145,7 +171,7 @@ void main() {
             .widget<MaterialApp>(find.byType(MaterialApp))
             .theme!
             .colorScheme
-            .primary,
+            .surfaceTint,
         const Color(0xff30d158),
       );
 

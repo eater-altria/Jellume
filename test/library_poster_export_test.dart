@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,7 @@ import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/home.dart';
 import 'package:jellume/ui/library_poster_export_page.dart';
 import 'package:jellume/export/poster_renderer.dart';
+
 import 'support/fixture_api.dart';
 
 class PosterFixtureApi extends FixtureApi {
@@ -60,6 +62,8 @@ void main() {
       await tester.tap(find.byType(LibraryTile));
       await tester.pumpAndSettle();
       expect(find.byType(BrowsePage), findsOneWidget);
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
       expect(find.text('导出海报长图'), findsOneWidget);
       await tester.tap(find.text('导出海报长图'));
       await tester.pumpAndSettle();
@@ -98,7 +102,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('导出海报长图'), findsNothing);
+        expect(find.byTooltip('更多操作'), findsNothing);
       }
     },
   );
@@ -302,6 +306,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('影视库总部数：500 部'), findsOneWidget);
+      expect(find.text('开始导出').hitTestable(), findsOneWidget);
+      expect(find.text('预计生成 28 张长图'), findsOneWidget);
+      expect(find.textContaining('2160 ×'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('导出说明'),
+        240,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('导出说明'));
+      await tester.pumpAndSettle();
       expect(find.text('预计生成 28 张长图 · 最大 2160 × 7336 像素'), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('poster-count')), '200');
       await tester.pump();

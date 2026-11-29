@@ -14,6 +14,7 @@ import '../core/presentation.dart';
 import 'artwork_image.dart';
 import 'media_artwork_frame.dart';
 import 'theme.dart';
+import 'settings_material.dart';
 import 'playback_glass.dart';
 
 class AppScope extends StatelessWidget {
@@ -85,6 +86,7 @@ enum GlassEffect {
   scrolling,
   scrollOverlay,
   navigation,
+  panel,
   playback,
 }
 
@@ -167,13 +169,16 @@ class Glass extends StatelessWidget {
       _ => effect,
     };
     final shape = liquid.LiquidRoundedSuperellipse(borderRadius: radius);
+    final body = Material(
+      type: MaterialType.transparency,
+      child: Padding(padding: padding, child: child),
+    );
     final content = glassForeground(
       context,
       dark,
-      Material(
-        type: MaterialType.transparency,
-        child: Padding(padding: padding, child: child),
-      ),
+      resolvedEffect == GlassEffect.panel
+          ? Theme(data: panelControlsTheme(context), child: body)
+          : body,
     );
     // The outer glass already sampled this backdrop. In particular, the
     // package's minimal renderer otherwise starts another backdrop filter.
@@ -191,6 +196,7 @@ class Glass extends StatelessWidget {
       );
     }
     final navigation = resolvedEffect == GlassEffect.navigation;
+    final panel = resolvedEffect == GlassEffect.panel;
     final material = night
         ? liquid.LiquidGlassSettings.ios27Dark
         : liquid.LiquidGlassSettings.ios27Light;
@@ -206,8 +212,16 @@ class Glass extends StatelessWidget {
       shape: shape,
       useOwnLayer: true,
       clipBehavior: Clip.antiAlias,
-      quality: navigation ? navigationQuality : quality,
-      settings: navigation
+      quality: navigation || (panel && prominent) ? navigationQuality : quality,
+      settings: panel
+          ? navigationSettings(dark: night).copyWith(
+              glassColor: night
+                  ? const Color(0x76233248)
+                  : const Color(0x91f3f8ff),
+              blur: prominent ? 8 : 2,
+              thickness: prominent ? 28 : 18,
+            )
+          : navigation
           ? navigationSettings(dark: night)
           : material.copyWith(
               glassColor: night
@@ -215,7 +229,15 @@ class Glass extends StatelessWidget {
                   : const Color(0x99f3f9ff),
               blur: resolvedEffect == GlassEffect.soft ? 2 : 5,
             ),
-      child: navigation
+      child: panel
+          ? DecoratedBox(
+              decoration: panelSheen(context, radius),
+              child: CustomPaint(
+                foregroundPainter: _PanelRim(radius, night),
+                child: content,
+              ),
+            )
+          : navigation
           ? content
           : ColoredBox(
               // Anchor text contrast over video and very bright poster imagery.
@@ -226,26 +248,108 @@ class Glass extends StatelessWidget {
   }
 }
 
+/// A clipped, light frosted surface for the controls on a carousel poster.
+class ArtworkControlGlass extends StatelessWidget {
+  static const foreground = Color(0xff17191c);
+  static const radius = 24.0;
+  static final _frost = ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5);
+  final Widget child;
+  const ArtworkControlGlass({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.highContrastOf(context)) {
+      return Material(
+        color: Colors.white,
+        shape: const StadiumBorder(side: BorderSide(color: foreground)),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      );
+    }
+    return ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: _frost,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              stops: [0, .48, 1],
+              colors: [Color(0xceffffff), Color(0x92ffffff), Color(0xb3ffffff)],
+            ),
+          ),
+          child: CustomPaint(
+            foregroundPainter: const _PanelRim(radius, false),
+            child: Material(type: MaterialType.transparency, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A narrow bevel catches light on opposite edges of the continuous corner.
+/// Painting the stroke keeps the highlight outside the text and form controls.
+class _PanelRim extends CustomPainter {
+  final double radius;
+  final bool dark;
+  const _PanelRim(this.radius, this.dark);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final bounds = Offset.zero & size;
+    final rim = RSuperellipse.fromRectAndRadius(
+      bounds.deflate(.7),
+      Radius.circular(radius),
+    );
+    final light = dark ? const Color(0x99e3f6ff) : const Color(0xfaffffff);
+    canvas.drawRSuperellipse(
+      rim,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.35
+        ..shader = LinearGradient(
+          begin: const Alignment(-.85, -1),
+          end: const Alignment(.85, 1),
+          colors: [light, Colors.transparent, const Color(0x336687ad), light],
+          stops: const [0, .33, .65, 1],
+        ).createShader(bounds),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PanelRim old) => radius != old.radius || dark != old.dark;
+}
+
 class Ambient extends StatelessWidget {
   final Widget child;
   final String? image;
   final bool contentBackground;
+  final bool projectedLight, settingsBackground;
   final bool _detail;
   const Ambient({
     super.key,
     required this.child,
     this.image,
     this.contentBackground = false,
+    this.projectedLight = false,
+    this.settingsBackground = false,
   }) : _detail = false;
 
   const Ambient.detail({super.key, required this.child, required this.image})
     : contentBackground = true,
+      projectedLight = false,
+      settingsBackground = false,
       _detail = true;
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      if (contentBackground)
+      if (settingsBackground)
+        const SettingsBackdrop()
+      else if (contentBackground)
         ColoredBox(
           color: CupertinoDynamicColor.resolve(
             _detail && !MediaQuery.highContrastOf(context)
@@ -265,8 +369,53 @@ class Ambient extends StatelessWidget {
             ),
           ),
         ),
-      if (!contentBackground)
-        CustomPaint(painter: _ProjectionLight(isDark(context))),
+      if (projectedLight && !MediaQuery.highContrastOf(context))
+        RepaintBoundary(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(1.12, -.63),
+                radius: 1.42,
+                colors: isDark(context)
+                    ? const [
+                        Color(0x99445e87),
+                        Color(0x88576791),
+                        Color(0x183b556e),
+                        Color(0x003b556e),
+                      ]
+                    : const [
+                        Color(0xb7b7d5fc),
+                        Color(0x9dbbb9e8),
+                        Color(0x4485c4d2),
+                        Color(0x0085c4d2),
+                      ],
+                stops: const [0, .49, .55, 1],
+              ),
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(-1.35, 1.15),
+                  radius: 1.36,
+                  colors: isDark(context)
+                      ? const [
+                          Color(0x14253d51),
+                          Color(0x38456379),
+                          Color(0x62558596),
+                          Color(0x00558596),
+                        ]
+                      : const [
+                          Color(0x237eabc2),
+                          Color(0x33accddd),
+                          Color(0x9ae1f7f6),
+                          Color(0x00e1f7f6),
+                        ],
+                  stops: const [0, .66, .715, .76],
+                ),
+              ),
+            ),
+          ),
+        ),
       if (image != null &&
           AppScope.select(
             context,
@@ -295,47 +444,6 @@ class Ambient extends StatelessWidget {
       child,
     ],
   );
-}
-
-/// Broad arcs of projector light give the floating controls a visible backdrop
-/// even before the user has connected a media library.
-class _ProjectionLight extends CustomPainter {
-  final bool night;
-  const _ProjectionLight(this.night);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bounds = Offset.zero & size;
-    final light = night ? const Color(0xff416078) : const Color(0xffa2c9da);
-    final beam = Path()
-      ..moveTo(0, size.height * .08)
-      ..quadraticBezierTo(
-        size.width * .34,
-        size.height * .38,
-        size.width,
-        size.height * .43,
-      )
-      ..lineTo(size.width, size.height * .73)
-      ..quadraticBezierTo(
-        size.width * .45,
-        size.height * .6,
-        0,
-        size.height * .18,
-      )
-      ..close();
-    canvas.drawPath(
-      beam,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [light.withValues(alpha: .42), light.withValues(alpha: .04)],
-        ).createShader(bounds),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ProjectionLight old) => old.night != night;
 }
 
 class Artwork extends StatelessWidget {
@@ -541,17 +649,30 @@ class GlassHeader extends StatelessWidget {
 class GlassRoutePage extends StatelessWidget {
   final String title;
   final Widget child;
-  const GlassRoutePage({super.key, required this.title, required this.child});
+  final bool settingsBackground;
+  const GlassRoutePage({
+    super.key,
+    required this.title,
+    required this.child,
+    this.settingsBackground = false,
+  });
 
   @override
   Widget build(BuildContext context) => Scaffold(
     body: Ambient(
+      settingsBackground: settingsBackground,
+      projectedLight: !settingsBackground,
       child: SafeArea(
-        child: Column(
-          children: [
-            GlassHeader(title),
-            Expanded(child: child),
-          ],
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Column(
+              children: [
+                GlassHeader(title),
+                Expanded(child: child),
+              ],
+            ),
+          ),
         ),
       ),
     ),
@@ -596,20 +717,92 @@ class GlassConfirmation extends StatelessWidget {
   );
 }
 
+enum StatusKind { info, loading, success, error }
+
+class InlineStatus extends StatelessWidget {
+  final StatusKind kind;
+  final String message;
+  final VoidCallback? retry;
+  final double? progress;
+  const InlineStatus(
+    this.kind,
+    this.message, {
+    super.key,
+    this.retry,
+    this.progress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = switch (kind) {
+      StatusKind.error => scheme.error,
+      StatusKind.success =>
+        isDark(context) ? const Color(0xff80dfad) : const Color(0xff166544),
+      _ => scheme.primary,
+    };
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (kind == StatusKind.loading)
+                  SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      value: progress,
+                    ),
+                  )
+                else
+                  Icon(
+                    switch (kind) {
+                      StatusKind.error =>
+                        CupertinoIcons.exclamationmark_triangle,
+                      StatusKind.success => CupertinoIcons.checkmark_circle,
+                      _ => CupertinoIcons.info_circle,
+                    },
+                    color: color,
+                    size: 20,
+                  ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(message, style: TextStyle(color: color)),
+                ),
+              ],
+            ),
+            if (retry != null)
+              TextButton(onPressed: retry, child: Text(context.tr('重试'))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class FeedbackPane extends StatelessWidget {
   final String title;
   final GlassEffect effect;
   final String? message;
   final IconData icon;
-  final VoidCallback? retry;
+  final VoidCallback? retry, onAction;
+  final String? actionLabel;
   const FeedbackPane({
     super.key,
     required this.title,
     this.message,
     this.icon = CupertinoIcons.film,
     this.retry,
+    this.onAction,
+    this.actionLabel,
     this.effect = GlassEffect.full,
-  });
+  }) : assert((onAction == null) == (actionLabel == null)),
+       assert(onAction == null || retry == null);
   @override
   Widget build(BuildContext context) => Center(
     child: SingleChildScrollView(
@@ -651,9 +844,12 @@ class FeedbackPane extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (retry != null) ...[
+                if (retry != null || onAction != null) ...[
                   const SizedBox(height: 20),
-                  FilledButton(onPressed: retry, child: Text(context.tr('重试'))),
+                  FilledButton(
+                    onPressed: onAction ?? retry,
+                    child: Text(actionLabel ?? context.tr('重试')),
+                  ),
                 ],
               ],
             ),
@@ -678,11 +874,19 @@ Future<T?> sheet<T>(
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: Colors.transparent,
+  barrierColor: effect == GlassEffect.panel
+      ? Colors.black.withValues(alpha: isDark(context) ? .38 : .22)
+      : null,
   builder: (context) => Padding(
     padding: EdgeInsets.only(
       left: 10,
       right: 10,
-      bottom: MediaQuery.viewInsetsOf(context).bottom + 10,
+      bottom:
+          MediaQuery.viewInsetsOf(context).bottom +
+          (effect == GlassEffect.panel
+              ? MediaQuery.paddingOf(context).bottom
+              : 0) +
+          10,
     ),
     child: ConstrainedBox(
       constraints: BoxConstraints(
@@ -699,6 +903,161 @@ Future<T?> sheet<T>(
     ),
   ),
 );
+
+/// Controls on a glass panel share its backdrop. Only their edges and the
+/// selected tint are painted locally, so a row of options costs one filter.
+class GlassOptionButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback? onPressed;
+  const GlassOptionButton(
+    this.label, {
+    super.key,
+    required this.selected,
+    this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final contrast = MediaQuery.highContrastOf(context);
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        onPressed: onPressed,
+        style:
+            TextButton.styleFrom(
+              foregroundColor: scheme.onSurface,
+              backgroundColor: contrast ? scheme.surface : Colors.transparent,
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ).copyWith(
+              backgroundBuilder: (context, states, child) => DecoratedBox(
+                decoration: panelSheen(context, 24, selected: selected),
+                child: child,
+              ),
+            ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (selected) ...[
+              const Icon(CupertinoIcons.checkmark, size: 16),
+              const SizedBox(width: 6),
+            ],
+            Flexible(child: Text(label, textAlign: TextAlign.center)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class GlassPicker<T extends Object> extends StatelessWidget {
+  final String title;
+  final Map<T, String> options;
+  final T? value;
+  final ValueChanged<T> onChanged;
+  final bool showTitle;
+  const GlassPicker({
+    super.key,
+    required this.title,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+    this.showTitle = true,
+  });
+
+  Future<void> open(BuildContext context) async {
+    final entries = options.entries.toList(growable: false);
+    final result = await sheet<T>(
+      context,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetHeader(title),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+              itemCount: entries.length,
+              itemBuilder: (dialog, index) {
+                final entry = entries[index];
+                final selected = entry.key == value;
+                return DecoratedBox(
+                  decoration: selected
+                      ? panelSheen(dialog, 18, selected: true)
+                      : const BoxDecoration(),
+                  child: ListTile(
+                    selected: selected,
+                    selectedColor: Theme.of(dialog).colorScheme.onSurface,
+                    title: Text(entry.value),
+                    trailing: selected
+                        ? const Icon(CupertinoIcons.checkmark, size: 20)
+                        : null,
+                    onTap: () => Navigator.pop(dialog, entry.key),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      effect: GlassEffect.panel,
+    );
+    if (context.mounted && result != null && result != value) onChanged(result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final button = InkWell(
+      onTap: options.isEmpty ? null : () => open(context),
+      borderRadius: BorderRadius.circular(22),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          child: Row(
+            mainAxisSize: showTitle ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              if (showTitle) ...[
+                Expanded(
+                  child: Text(title, style: const TextStyle(fontSize: 14)),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Flexible(
+                fit: showTitle ? FlexFit.tight : FlexFit.loose,
+                child: Text(
+                  options[value] ?? title,
+                  textAlign: showTitle ? TextAlign.end : TextAlign.start,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(CupertinoIcons.chevron_down, size: 14),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      enabled: options.isNotEmpty,
+      child: showTitle
+          ? button
+          : Glass(
+              effect: GlassEffect.panel,
+              radius: 24,
+              padding: EdgeInsets.zero,
+              child: button,
+            ),
+    );
+  }
+}
 
 class SheetHeader extends StatelessWidget {
   final String title;
@@ -740,13 +1099,7 @@ double mediaCardExtent(
 }
 
 double _captionExtent(TextScaler scale) {
-  return 9 +
-      scale.scale(13) * 1.3 +
-      3 +
-      scale.scale(11) * 1.4 +
-      3 +
-      scale.scale(10) * 1.4 * 2 +
-      4;
+  return 9 + scale.scale(15) * 1.35 * 2 + 4 + scale.scale(13) * 1.4 * 2 + 4;
 }
 
 /// Derive geometry during layout. Scrolling changes the sliver constraints,
@@ -774,6 +1127,32 @@ class MediaGridDelegate extends SliverGridDelegate {
       captionExtent != oldDelegate.captionExtent;
 }
 
+class PressableCard extends StatelessWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  const PressableCard({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) => CupertinoButton(
+    padding: EdgeInsets.zero,
+    minimumSize: Size.zero,
+    alignment: AlignmentDirectional.topStart,
+    pressedOpacity: .72,
+    onPressed: onTap,
+    onLongPress: onLongPress,
+    child: DefaultTextStyle(
+      style: DefaultTextStyle.of(context).style,
+      child: child,
+    ),
+  );
+}
+
 class MediaCard extends StatelessWidget {
   final Server server;
   final MediaItem item;
@@ -797,12 +1176,18 @@ class MediaCard extends StatelessWidget {
     final media = app.current(server, item);
     final previews = previewUrls(app.api(server), media, app, landscape);
     final metadata = listMetadata(media, app, context.strings);
+    final caption = [
+      if (media.isEpisode)
+        media.localizedEpisodeSummary(context.strings)
+      else if (media.year > 0)
+        '${media.year}',
+      ...metadata,
+    ].where((part) => part.isNotEmpty).join(' · ');
     final hdr = app.flag('showHdrBadge') ? hdrLabel(videoStream(media)) : '';
     return Semantics(
       button: true,
       label: media.localizedDisplayTitle(context.strings),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: PressableCard(
         onTap: onTap,
         onLongPress: onLongPress,
         child: Column(
@@ -878,35 +1263,23 @@ class MediaCard extends StatelessWidget {
               landscape && media.seriesName.isNotEmpty
                   ? media.seriesName
                   : media.localizedName(context.strings),
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 13,
+                fontSize: 15,
                 fontWeight: FontWeight.w500,
-                height: 1.3,
+                height: 1.35,
               ),
             ),
-            if (media.year > 0 || media.isEpisode)
+            if (caption.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 3),
+                padding: const EdgeInsets.only(top: 4),
                 child: Text(
-                  media.isEpisode
-                      ? media.localizedEpisodeSummary(context.strings)
-                      : '${media.year}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: secondaryText(context)),
-                ),
-              ),
-            if (metadata.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  metadata.join(' · '),
+                  caption,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 13,
                     color: secondaryText(context),
                     height: 1.4,
                   ),

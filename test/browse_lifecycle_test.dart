@@ -73,7 +73,9 @@ void main() {
       favorite = true;
       await tester.tap(find.text('收藏').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('收藏').last);
+      await tester.tap(find.byTooltip('视图'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '收藏'));
       await tester.pumpAndSettle();
       await tester.longPress(find.byType(MediaCard).first);
       await tester.pumpAndSettle();
@@ -302,7 +304,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Alpha'), findsOneWidget);
-      await tester.tap(find.text('类型与风格'));
+      await tester.tap(find.byTooltip('视图'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '类型与风格'));
       await tester.pumpAndSettle();
       expect(find.text('科幻'), findsOneWidget);
       await tester.tap(find.text('科幻'));
@@ -311,7 +315,9 @@ void main() {
         api.calls.where((c) => c.kind == 'query').last.params['Genres'],
         '科幻',
       );
-      await tester.tap(find.text('收藏'));
+      await tester.tap(find.byTooltip('视图'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '收藏'));
       await tester.pumpAndSettle();
       expect(
         api.calls.where((c) => c.kind == 'query').last.params['Filters'],

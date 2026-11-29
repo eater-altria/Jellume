@@ -53,9 +53,7 @@ List<String> listMetadata(
   AppState app, [
   AppStrings strings = AppStrings.source,
 ]) {
-  final source = item.sources.firstOrNull;
   final video = videoStream(item);
-  final fps = number(video['RealFrameRate'], number(video['AverageFrameRate']));
   final folderDate = DateTime.tryParse(string(item.data['DateCreated']))
       ?.toLocal();
   return [
@@ -65,10 +63,6 @@ List<String> listMetadata(
       '${folderDate.year}-${folderDate.month.toString().padLeft(2, '0')}-${folderDate.day.toString().padLeft(2, '0')}',
     if (app.flag('showMediaDuration') && item.duration.inMinutes > 0)
       strings.text('{0} 分钟', [item.duration.inMinutes]),
-    if (app.flag('showFileSize'))
-      formatSize(number(source?['Size'], number(item.data['Size']))),
-    if (app.flag('showFrameRate') && fps > 0)
-      '${double.parse(fps.toStringAsFixed(3))} fps',
     if (app.flag('showResolution'))
       resolution(video, app.flag('simplifyResolution')),
   ].where((s) => s.isNotEmpty).toList();

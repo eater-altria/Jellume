@@ -93,15 +93,16 @@ void main() {
       await capture('02-server-connected');
       await tester.tap(find.text('本地合成影院').first);
       await frames(12);
-      await waitFor(find.text('我的媒体'));
+      await waitFor(find.text('继续观看'));
       await capture('03-home-native');
-      final homeScroll = Scrollable.of(tester.element(find.text('我的媒体')))
-          .position;
+      final homeScroll = Scrollable.of(
+        tester.element(find.text('我的媒体', skipOffstage: false)),
+      ).position;
       final homeOffset = homeScroll.pixels;
-      await Scrollable.ensureVisible(tester.element(find.text('我的媒体')));
+      await Scrollable.ensureVisible(
+        tester.element(find.text('我的媒体', skipOffstage: false)),
+      );
       await capture('home-media-sections');
-      homeScroll.jumpTo(homeOffset);
-      await frames();
       // Open the full movie library and verify real multi-page requests.
       await tester.tap(find.bySemanticsLabel('电影').first);
       await frames(10);
@@ -129,6 +130,8 @@ void main() {
         isNotEmpty,
       );
       await tester.tap(find.byType(BackButton).last);
+      await frames();
+      homeScroll.jumpTo(homeOffset);
       await frames();
       // Home hero directly opens the production detail screen.
       await tester.tap(find.text('查看详情').first);

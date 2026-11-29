@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -12,6 +13,7 @@ import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
 import 'package:jellume/ui/settings.dart';
 import 'package:jellume/ui/theme.dart';
+
 import '../test/library_cover_test.dart' show coverLibrary, posterItem;
 import '../test/support/fixture_api.dart';
 
@@ -44,9 +46,8 @@ Widget _localized(FixtureApp app, Widget home, {String language = 'zh-Hans'}) =>
           ...GlobalMaterialLocalizations.delegates,
         ],
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(1.5)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
           child: child!,
         ),
         home: home,
@@ -95,9 +96,8 @@ void main() {
         final picture = recorder.endRecording();
         final image = await picture.toImage(120, 180);
         images.add(
-          (await image.toByteData(
-            format: ui.ImageByteFormat.png,
-          ))!.buffer.asUint8List(),
+          (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
+              .asUint8List(),
         );
         image.dispose();
         picture.dispose();
@@ -208,10 +208,7 @@ void main() {
         await capture(tester, 'library-cover-collage');
         await tester.tap(find.text('打开列表设置'));
         await tester.pumpAndSettle();
-        final choice = find.descendant(
-          of: find.byKey(const ValueKey('setting/libraryCoverSource')),
-          matching: find.byType(DropdownButton<Object>),
-        );
+        final choice = find.byKey(const ValueKey('setting/libraryCoverSource'));
         await tester.tap(choice);
         await tester.pumpAndSettle();
         await tester.tap(find.text('服务器封面').last);
@@ -301,13 +298,10 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          final select = tester.widget<DropdownButton<Object>>(
-            find.descendant(
-              of: find.byKey(const ValueKey('setting/libraryCoverSource')),
-              matching: find.byType(DropdownButton<Object>),
-            ),
+          final select = tester.widget<GlassPicker<Object>>(
+            find.byKey(const ValueKey('setting/libraryCoverSource')),
           );
-          expect(select.items!.length, 2);
+          expect(select.options.length, 2);
           expect(tester.takeException(), isNull);
           await capture(
             tester,

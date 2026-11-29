@@ -244,6 +244,16 @@ void main() {
       expect(find.byType(liquid.GlassContainer), findsNothing);
       expect(listEquals(solid, await pixels()), isTrue);
 
+      for (final modal in [false, true]) {
+        await scene(effect: GlassEffect.panel, prominent: modal);
+        final blue = await pixels();
+        await scene(effect: GlassEffect.panel, prominent: modal, backdrop: Colors.red);
+        expect(listEquals(blue, await pixels()), isFalse);
+      }
+      await scene(effect: GlassEffect.panel, dark: true, contrast: true);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(listEquals(solid, await pixels()), isTrue);
+
       await scene(effect: GlassEffect.surface);
       expect(find.byType(BackdropFilter), findsNothing);
       final surface = await pixels();

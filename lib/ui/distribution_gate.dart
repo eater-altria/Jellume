@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/distribution.dart';
@@ -43,7 +44,7 @@ class DistributionGate extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.info_outline, size: 40),
+                      const Icon(CupertinoIcons.info_circle, size: 40),
                       const SizedBox(height: 20),
                       Text(
                         context.tr(
