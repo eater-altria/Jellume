@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-from verify_android_release import verify
+from verify_android_release import compiled_aot, verify
 from surface_frame_sampler import SurfaceFrameSampler
 from native_gesture_bridge import NativeGestureBridge
 
@@ -60,7 +60,7 @@ def main():
     if not match or match[1] != package:
         raise RuntimeError("Refusing to install: APK is not the isolated performance package.")
     if args.mode == 'profile':
-        verify(apk, root / 'build/app/intermediates/flutter/directProfile/jniLibs/arm64-v8a/libapp.so')
+        verify(apk, compiled_aot(root, 'directProfile'))
     print(f"Verified isolated package: {package}", flush=True)
     # No implicit adb reverse here: the caller owns that mapping and its cleanup.
     report = root / "build/integration_response_data.json"

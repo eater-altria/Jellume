@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../ui/components.dart';
+import '../ui/playback_glass.dart';
 import '../ui/detail.dart';
 import 'danmaku.dart';
 import 'session.dart';
@@ -41,6 +42,8 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
+  ThemeData? _hostTheme;
+  late ThemeData _playbackTheme;
   PlaybackSession? session;
   SubscriptionController? subscription;
   late MediaItem item = widget.item;
@@ -83,6 +86,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final host = Theme.of(context);
+    if (!identical(host, _hostTheme)) {
+      _hostTheme = host;
+      _playbackTheme = playbackTheme(host);
+    }
+
     final next = SubscriptionScope.maybeOf(context);
     if (next != subscription) {
       subscription?.removeListener(subscriptionChanged);
@@ -261,6 +270,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ),
       ),
       dark: true,
+      effect: GlassEffect.playback,
     );
     if (mounted) {
       setState(() => menuOpen = false);
@@ -727,6 +737,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ),
       ),
       dark: true,
+      effect: GlassEffect.playback,
     );
     if (mounted) {
       setState(() => menuOpen = false);
@@ -955,7 +966,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+    data: _playbackTheme,
+    child: Builder(builder: _buildPlayer),
+  );
+
+  Widget _buildPlayer(BuildContext context) {
     final s = session;
     final state = s?.player.state;
     final compact = playbackWindow.compact;
@@ -1070,6 +1086,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   if (!compact && s.error != null)
                     SafeArea(
                       child: FeedbackPane(
+                        effect: GlassEffect.playback,
                         title: context.tr('播放失败'),
                         message: readableError(s.error!, context.strings),
                         retry: () => s.open(),
@@ -1084,6 +1101,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           child: Row(
                             children: [
                               Glass(
+                                effect: GlassEffect.playback,
                                 dark: true,
                                 padding: EdgeInsets.zero,
                                 radius: 24,
@@ -1124,6 +1142,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         child: Padding(
                           padding: const EdgeInsets.all(12),
                           child: Glass(
+                            effect: GlassEffect.playback,
                             dark: true,
                             prominent: true,
                             radius: 26,

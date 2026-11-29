@@ -33,6 +33,11 @@ def elf_build_id(data):
     raise ValueError('Dart AOT image has no GNU build ID')
 
 
+def compiled_aot(root, variant):
+    # Compare to flutter assemble's output, before Gradle copies and strips it.
+    return root / 'build/app/intermediates/flutter' / variant / 'arm64-v8a/app.so'
+
+
 def verify(apk, compiled):
     current_id = elf_build_id(compiled.read_bytes())
     with ZipFile(apk) as package:
@@ -54,7 +59,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     apk = args.apk or root / f'build/app/outputs/flutter-apk/app-{args.flavor}-release.apk'
-    compiled = root / f'build/app/intermediates/flutter/{args.flavor}Release/jniLibs/arm64-v8a/libapp.so'
+    compiled = compiled_aot(root, f'{args.flavor}Release')
     try:
         verify(apk, compiled)
     except (ValueError, OSError, KeyError, struct.error) as error:

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import '../l10n/strings.dart';
 import '../core/models.dart';
@@ -299,6 +299,7 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
             maxWidth: MediaQuery.sizeOf(context).width - 32,
           ),
           child: Glass(
+            effect: GlassEffect.playback,
             dark: true,
             radius: 20,
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
@@ -424,6 +425,7 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
             IgnorePointer(
               child: Center(
                 child: Glass(
+                  effect: GlassEffect.playback,
                   dark: true,
                   radius: 20,
                   padding: const EdgeInsets.symmetric(

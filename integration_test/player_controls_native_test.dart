@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'package:jellume/player/volume.dart';
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
@@ -18,6 +17,8 @@ import 'package:jellume/player/player_page.dart';
 import 'package:jellume/player/session.dart';
 import 'package:jellume/player/transport_controls.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/playback_glass.dart';
+import 'package:jellume/ui/theme.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -25,9 +26,7 @@ void main() {
     'native playback switching, gesture levels, resume and pending-session cancellation',
     (tester) async {
       MediaKit.ensureInitialized();
-      Glass.program = await ui.FragmentProgram.fromAsset(
-        'shaders/liquid_glass.frag',
-      );
+      await Glass.initialize();
       final app = AppState(await SharedPreferences.getInstance());
       const server = Server(
         id: 'player-fixture',
@@ -88,6 +87,7 @@ void main() {
         AppScope(
           state: app,
           child: MaterialApp(
+            theme: createAppTheme(const Color(0xff007aff), Brightness.light),
             home: Builder(
               builder: (context) => Scaffold(
                 body: Center(
@@ -194,10 +194,36 @@ void main() {
       );
       await wait(() => first.player.state.buffer > first.player.state.position);
       expectBufferedTrack();
+      expect(tester.widget<IconButton>(button('播放')).style, isNull);
+      expect(
+        find.ancestor(
+          of: find.byType(PlaybackTransportControls),
+          matching: find.byType(PlaybackGlass),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        SliderTheme.of(tester.element(find.byType(Slider))).thumbColor,
+        isNull,
+      );
       await capture('player-buffered-progress-portrait');
       final frameBefore = await first.player.screenshot(format: null);
       expect(frameBefore, isNotNull);
       expect(frameBefore, isNotEmpty);
+      // mpv can report the new timestamp before the decoder presents a frame.
+      Future<Uint8List> changedFrame(Uint8List previous) async {
+        for (var i = 0; i < 30; i++) {
+          final frame = await first.player.screenshot(format: null);
+          if (frame != null &&
+              frame.isNotEmpty &&
+              !listEquals(previous, frame)) {
+            return frame;
+          }
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        throw TestFailure('Seek did not produce a different decoded frame');
+      }
+
       final seekArea = tester.getRect(find.byType(PlaybackGestureSurface));
       final seekPointer = await tester.startGesture(
         Offset(seekArea.left + seekArea.width * .35, seekArea.center.dy),
@@ -205,17 +231,13 @@ void main() {
       await seekPointer.moveBy(Offset(seekArea.width * .1, 0));
       await wait(() => first.player.state.position.inSeconds >= 31);
       expect(find.text('+12 秒'), findsOneWidget);
-      final frameForward = await first.player.screenshot(format: null);
-      expect(frameForward, isNotNull);
-      expect(listEquals(frameBefore, frameForward), false);
+      final frameForward = await changedFrame(frameBefore!);
       expect(first.player.state.playing, false);
       await capture('swipe-seek-live-forward');
       await seekPointer.moveBy(Offset(-seekArea.width * .2, 0));
       await wait(() => first.player.state.position.inSeconds < 10);
       expect(find.text('-12 秒'), findsOneWidget);
-      final frameBackward = await first.player.screenshot(format: null);
-      expect(frameBackward, isNotNull);
-      expect(listEquals(frameForward, frameBackward), false);
+      await changedFrame(frameForward);
       await capture('swipe-seek-live-backward');
       await seekPointer.up();
       await wait(() => page().gestureDragging == false);
@@ -271,6 +293,23 @@ void main() {
             MediaQuery.sizeOf(tester.element(find.byType(PlayerPage))).height,
       );
       await capture('player-switch-landscape');
+      await tester.tap(button('更多播放设置'));
+      final menuTitle = find.text('播放设置');
+      await wait(() => menuTitle.evaluate().isNotEmpty);
+      expect(
+        find.ancestor(of: menuTitle, matching: find.byType(PlaybackGlass)),
+        findsOneWidget,
+      );
+      expect(
+        Theme.of(tester.element(menuTitle)).colorScheme.primary,
+        ColorScheme.fromSeed(
+          seedColor: Colors.white,
+          brightness: Brightness.dark,
+        ).primary,
+      );
+      await capture('player-settings-landscape');
+      await tester.tap(button('关闭'));
+      await wait(() => menuTitle.evaluate().isEmpty);
       expectSingleRow();
       expectBufferedTrack();
       await first.player.pause();

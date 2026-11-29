@@ -1,6 +1,5 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,9 +20,7 @@ void main() {
     'iOS native: login, home, pagination, detail, decode, controls, resume and settings',
     (tester) async {
       MediaKit.ensureInitialized();
-      Glass.program = await ui.FragmentProgram.fromAsset(
-        'shaders/liquid_glass.frag',
-      );
+      await Glass.initialize();
       final prefs = await SharedPreferences.getInstance();
       final app = AppState(prefs);
       await app.load();
@@ -283,8 +280,11 @@ void main() {
       await tester.tap(find.text('设置').last);
       await frames();
       await capture('09-settings-native');
-      await tester.tap(find.text('弹幕'));
+      await tester.ensureVisible(find.text('弹幕'));
       await frames();
+      await tester.tap(find.text('弹幕').hitTestable());
+      await frames();
+      expect(find.text('启用弹幕'), findsOneWidget);
       await capture('10-danmaku-settings-native');
       expect(tester.takeException(), isNull);
     },

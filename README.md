@@ -53,8 +53,8 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 ### 移动界面与个性化
 
 - 手机采用底部导航，平板采用侧栏，页面适配触控、SafeArea 和键盘输入。
-- 玻璃面板结合背景模糊、高光、描边与 shader 折射；不支持相关 shader 的后端提供回退效果。
-- 首页与设置页导航、首页轮播控件改用较轻的模糊，并去掉折射；设置分组与媒体库分类卡片保留半透明渐变、圆角和描边，去掉重复的背景模糊，同时减轻阴影。播放页的玻璃效果保持不变。
+- 浏览界面使用 [Liquid Glass Widgets](https://github.com/sdegenaar/liquid_glass_widgets) 1.20.0，最低支持 iOS 15。播放器沿用原版玻璃控件和深色设置面板，底部控制条和弹层使用项目自带的折射着色器。不支持着色器时改用模糊材质，高对比度模式下使用实色面板。
+- 设置分组、媒体列表和海报标签共用轻量玻璃材质。影视卡片和首页媒体库封面的圆角边缘加入局部折射和高光。着色器不可用时仍保留高光，高对比度模式下沿用原有卡片样式。
 - 在“设置 → 通用 → 外观”选择“跟随系统 / 浅色 / 深色”，默认跟随系统并实时响应系统夜间模式开关；手动选择持久保存。背景、玻璃面板、导航、输入框和媒体说明随主题切换，高对比度模式使用实色玻璃回退。
 - 支持简体中文、繁体中文、日本語和 English。默认跟随系统语言列表，按顺序选择首个支持的语言，无匹配时回退英语；中文明确脚本优先，未指定脚本时台湾、香港和澳门使用繁体，其他地区使用简体。在“设置 → 通用 → 语言”可手动选择或恢复跟随系统，选择立即生效并保存在本机，切换不重置当前页面。媒体名称、简介、类型等服务器原文不做机器翻译；音轨和字幕偏好独立于界面语言。iOS 权限弹窗由系统决定语言，已提供四语本地网络用途说明。
 - 提供主题强调色、媒体卡片信息、播放操作和弹幕显示等设置，相关能力仍在逐项完善。
@@ -101,9 +101,15 @@ SenPlayer 对齐依据为桌面参考项目的源码和其 SenPlayer 6.2.2 连�
 
 已有合成服务器下的 iOS 原生流程验证及 Android release 安装、启动记录；真实 Jellyfin / Emby 部署兼容、Android 完整功能流程、真机解码、HDR、性能和 WebDAV 原生全流程需要独立验证。`web/` 是保留的平台工程，不代表 Web 播放和功能兼容已验收。
 
-首页的媒体分区现在改为按可见区域懒加载，并保留各行的横向滚动位置。内容面板直接复用已经模糊好的背景，不再对整条长列表重复做背景模糊和折射。弹层和播放控件保留原来的玻璃效果；首页和设置页的导航改用较轻的模糊，去掉了折射。封面图按显示区域和设备像素比解码，保持原图比例和 cover / contain 行为，减少小卡片加载大图带来的内存和纹理开销。2026-10-19 补充了 SM8750 / Android 17 真机的 profile 采样，测试范围、数据和仍存在的慢帧见 [PERFORMANCE.md](PERFORMANCE.md)，这些结果不能直接套用到所有设备和媒体源。
+手机底部导航和页面返回按钮使用低模糊度的液态玻璃，海报和列表的颜色可以透出来。底部的选中透镜在点击或横向拖动时会滑动并折射背景。开启减少动态效果时，选中状态直接切换。高对比度模式下使用实色面板，着色器不可用时改用模糊效果。
 
-交互时进一步复用主题、玻璃滤镜与首页轮播媒体快照：普通设置变化不再重建整套主题，搜索输入仅更新输入区域，媒体结果仍按原来的 450 ms 防抖查询。滤镜在圆角物理尺寸或 shader 程序变化时重建，动态背景、模糊强度、折射、阴影及布局保持原有逻辑。带阴影的玻璃卡片仍独立处理背景；原生像素检查确认直接共享这些卡片的背景输入会改变阴影，不能仅凭主机组件测试采用该方案。
+在 Android 上，随列表滚动的详情简介、剧集、媒体信息和服务器卡片直接使用页面背景。搜索框和平板侧栏使用实时磨砂玻璃。媒体库、搜索和观看记录会根据视口宽度和系统字号计算网格排列，滚动时复用仍在屏幕上的海报卡片。
+
+在 Xiaomi 15 的 120 Hz profile 测试中，详情页快速甩动时，光栅化超过 8.33 ms 的帧占比从 42.29% 降到 14.48%。媒体库构建海报网格的耗时也有所下降。首页仍有偶发慢帧。测试方法和各场景数据见 [Android 性能记录](PERFORMANCE.md#2026-11-24-液态玻璃与海报网格)。
+
+首页只加载可见区域内的媒体分区，并保留各行的横向滚动位置。长列表共用页面背景，封面按显示区域和设备像素比解码，同时保持 cover / contain 的显示行为。改版前在 SM8750 / Android 17 真机上的采样范围、数据和慢帧记录见 [PERFORMANCE.md](PERFORMANCE.md)。
+
+普通设置变化时，会复用已创建的主题；首页轮播复用媒体快照。搜索输入时只更新输入区域，媒体结果按 450 ms 防抖查询。
 
 “设置 → 列表 → 媒体库封面 → 封面来源”提供两个互斥选项，默认“服务器封面”；选择“库内封面拼图”后，“我的媒体”中的媒体库入口直接使用已加载的库内影视封面拼接，不请求媒体库整张封面。拼图按已有列表顺序取最多 4 张可用且不重复的封面，等宽铺满卡片，不旋转或重叠；统一底部渐变与标题，复用图片缓存；库内数据到达后自动更新，空库或没有可用封面时显示名称与分类图标。服务器模式保留加载中、缺图和失败时的拼图回退；关闭“显示预览图片”时两种模式均不加载图片。该设置立即生效并持久保存，不改变影视条目本身的封面 / 章节图偏好。
 
@@ -123,9 +129,9 @@ SenPlayer 对齐依据为桌面参考项目的源码和其 SenPlayer 6.2.2 连�
 
 ## 开发环境
 
-- 当前本机验证使用 Flutter **3.44.2**、Dart **3.12.2**；`pubspec.yaml` 要求 Dart `^3.12.2`。
-- iOS 开发需要 macOS、Xcode、iOS Simulator，以及 CocoaPods（当前视频插件仍有 CocoaPods 依赖）。真机运行还需配置开发团队和签名。
-- Android 开发需要 Android SDK 与 JDK 17；Gradle Wrapper 已纳入仓库，版本由项目配置管理。
+- 本项目在 Flutter **3.50.1** 和 Dart **3.14.0** 环境下验证过。`pubspec.yaml` 要求 Flutter `>=3.50.1` 和 Dart `^3.14.0`。
+- iOS 开发需要 macOS、Xcode、iOS Simulator 和 CocoaPods。目前 `media_kit_video` 和 `media_kit_libs_ios_video` 仍然依赖 CocoaPods。Flutter 3.50.1 提示未来版本将要求使用 Swift Package Manager，之后升级时需要再检查这两个插件是否支持。在真机上运行还需要配置开发团队和签名。
+- Android 构建使用 Android SDK 36、Gradle 9.5.0、Android Gradle Plugin 9.3.1 和 Kotlin 2.4.20，仓库包含 Gradle Wrapper。请用 JDK 21 运行 Gradle，应用的 Java 和 Kotlin 编译目标仍为 17。如果用 JDK 17 运行，release lint 在检查 `url_launcher_android` 时会因为缺少 `List.removeLast()` 而失败。另外，Flutter 提示 `file_picker`、`package_info_plus`、`share_plus` 和 `wakelock_plus` 仍在使用独立的 Kotlin Gradle Plugin，后续升级时需要重新检查内置 Kotlin 支持。
 - 合成集成测试另外需要 Node.js、Python 3、Pillow 和带 libx264 编码器的 ffmpeg；部分单元测试也使用 Node.js 校验加密互操作。
 
 先确认 Flutter 环境与目标设备：
@@ -293,6 +299,14 @@ RevenueCat 免费体验测试见 test/app_trial_test.dart；其他测试见 `tes
 
 ## 验证
 
+Android 详情页的玻璃背景与滚动内容绘制在同一层。向下拉到顶部时，简介卡片在拉伸和回弹期间都能采样到背景。在 Xiaomi 15 上用合成影片复现了旧版卡片变暗的问题，并验证了修复后两次不同幅度的下拉和松手回弹。可以在已连接的 Android 设备上用独立测试包重新验证：
+
+```sh
+python3 tool/run_android_test.py <设备ID> --target integration_test/detail_overscroll_native_test.dart --mode profile
+```
+
+2026-11-24，Liquid Glass Widgets 1.20.0 改版通过了 `flutter analyze`、全部 198 项单元和组件测试，以及 iOS 模拟器 debug 和 Android direct ARM64 release 构建。在专用 iOS 模拟器上，用合成数据检查了玻璃面板的背景采样、高对比度回退、手机和平板布局、表单、确认框和播放控件。横屏返回设置时发现的侧栏溢出问题已修复，滚动和进入弹幕设置的操作也重新验证过。Android APK 通过了 Dart AOT Build ID 校验。这一轮没有测真机帧率和功耗。
+
 2026-11-15：首页、媒体库和设置页减轻玻璃效果的改动已通过 `flutter analyze`、187 项单元和组件测试，以及 `flutter build ios --simulator --debug`。在专用 iOS 模拟器上，玻璃滤镜切换与动态背景、合成媒体库图片、四种语言在手机和平板上的大字号布局、深色与高对比度布局，以及真实系统外观切换等回归检查均已通过；本轮的媒体库截图以及浅色、深色设置页截图也已复查。播放页代码和默认玻璃效果没有改动。随后用完整的 `flutter build apk --release --flavor direct --target-platform android-arm64 --build-number 8` 命令构建了免费版 release 包，核对原签名和 Dart AOT Build ID 后，在保留数据的情况下覆盖安装到用户指定的 Android 手机，冷启动成功。从手机回读的完整 APK 的 SHA-256 与本地构建的 APK 一致，Dart Build ID 为 `b7188509739c0aa6f90d3cfa99e2dc01`，与旧版不同，且和本次编译结果一致。目前还没有测量真机在优化前后的帧耗时，安装启动和模拟器结果不能代表真机上的性能提升幅度。
 
 2026-10-25 收到 TestFlight 免费体验按钮不可用、永久版可购买的反馈后，核对 RevenueCat 实际接口仍返回两项 SKU。在全新专用 iOS 26.5 模拟器中、不使用本地 StoreKit 商品文件，直接查到 Apple 返回的零元体验商品和 US$1.99 永久商品；使用生产计费 Controller / Gateway 的原生查询确认两项计划均加载且可开始体验，未发起领取或付款。发现既有“刷新购买状态”只强制刷新 CustomerInfo，套餐查询仍可能立即返回 SDK 的旧 Offering；现将启动和显式刷新传递给套餐层，调用 SDK 的 syncAttributesAndOfferingsIfNeeded 等待同步读取，保留 SDK 自身的频率限制，不写入客户属性或变更计费身份。免费商品未加载时改为独立提示，永久商品有效时保留其购买入口。通过静态分析、169 项单元 / 组件测试和带本机参数的 iOS 模拟器 debug 构建；版本升至 1.0.0 (4)，App Store IPA 编译、导出、签名及编译参数检查通过，未包含诊断程序或本地 StoreKit 商品文件。已上传并完成标准加密 / 不在法国分发的出口合规；内部组构建 4 为“正在测试”，外部组已替换构建 3 并提交构建 4，状态为“正在等待审核”，审核通过后自动通知现有测试员。构建 3 仅撤回 Beta 审核并从外部组移除，上传记录及内部测试保留。上传仍有既有第三方 dSYM 和 ITMS-90068 非阻塞警告。设备端旧缓存是否为原反馈的唯一原因尚未确认，真实 TestFlight 领取仍需更新后验收。
@@ -380,6 +394,12 @@ python3 -m venv .tmp/venv
 node tool/fixture_server.cjs
 ```
 
+```sh
+# 用合成数据检查搜索、记录、服务器表单、设置、同步、海报导出、购买和占位页面
+flutter drive --driver=test_driver/integration_test.dart \
+  --target=integration_test/glass_pages_native_test.dart -d <iOS模拟器UDID> --no-dds
+```
+
 保持服务运行，在另一个终端依次执行：
 
 ```sh
@@ -403,7 +423,7 @@ flutter drive --driver=test_driver/integration_test.dart \
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/client_identity_native_test.dart -d <iOS模拟器UDID>
 
-# 玻璃滤镜复用、动态背景、圆角/像素比更新与高对比度往返
+# 验证实时背景采样、原生玻璃渲染、圆角设置和高对比度切换
 # 使用原生后端验证 shader；此项不需要合成服务器或已保存账号
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/glass_native_test.dart -d <iOS模拟器UDID>
@@ -534,7 +554,7 @@ python3 tool/run_android_test.py <Android设备ID> --mode debug \
 | `lib/l10n/` | 四语文案、占位参数、系统语言解析和 Flutter 本地化委托 |
 | `lib/player/` | 播放会话、媒体协商、控件与弹幕 |
 | `lib/sync/` | 加密格式、WebDAV 条件读写与连接合并 |
-| `shaders/` | 玻璃背景 shader；不支持的后端使用模糊、高光和描边回退 |
+| `lib/ui/components.dart`、`lib/ui/theme.dart`、`lib/ui/playback_glass.dart` | 浏览页的玻璃材质和播放器原版控件。播放器使用 `shaders/liquid_glass.frag`，浏览页的着色器由 `liquid_glass_widgets` 提供 |
 | `test/` | 单元和组件测试、测试 API |
 | `integration_test/`、`test_driver/` | 原生集成流程与截图驱动 |
 | `tool/` | 合成素材生成与测试 HTTP 服务 |

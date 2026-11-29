@@ -1,158 +1,257 @@
 import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/media_artwork_frame.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
 void main() {
-  testWidgets('glass reuses filters without freezing its backdrop', (
-    tester,
-  ) async {
-    final capture = GlobalKey();
-    Future<void> scene({
-      Color background = Colors.blue,
-      bool dark = false,
-      bool highContrast = false,
-      bool prominent = false,
-      GlassEffect effect = GlassEffect.full,
-      double radius = 28,
-      double pixelRatio = 1,
-      Key? glassKey,
-    }) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: MediaQueryData(
-              highContrast: highContrast,
-              devicePixelRatio: pixelRatio,
-            ),
-            child: Center(
-              child: RepaintBoundary(
-                key: capture,
-                child: SizedBox(
-                  width: 240,
-                  height: 180,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ColoredBox(color: background),
-                      Center(
-                        child: Glass(
-                          key: glassKey,
-                          dark: dark,
-                          prominent: prominent,
-                          effect: effect,
-                          radius: radius,
-                          child: const SizedBox(width: 140, height: 80),
-                        ),
+  testWidgets(
+    'media card refracts the artwork rim and leaves its centre clear',
+    (tester) async {
+      final capture = GlobalKey();
+      Future<Uint8List> scene({required bool contrast}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(highContrast: contrast, devicePixelRatio: 1),
+              child: Center(
+                child: RepaintBoundary(
+                  key: capture,
+                  child: const SizedBox(
+                    width: 150,
+                    height: 100,
+                    child: MediaArtworkFrame(
+                      radius: 18,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(color: Colors.cyan),
+                          Positioned(
+                            left: 6,
+                            width: 3,
+                            top: 0,
+                            bottom: 0,
+                            child: ColoredBox(color: Colors.orange),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-    }
-
-    Future<List<int>> pixels() => tester
-        .runAsync(() async {
-          final image =
-              await (capture.currentContext!.findRenderObject()!
-                      as RenderRepaintBoundary)
-                  .toImage();
-          final bytes = await image.toByteData(
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(BackdropFilter), findsNothing);
+        final refraction =
+            !contrast &&
+            Glass.shadersReady &&
+            ui.ImageFilter.isShaderFilterSupported;
+        expect(
+          find.byType(ImageFiltered),
+          refraction ? findsOneWidget : findsNothing,
+        );
+        return (await tester.runAsync(() async {
+          final boundary =
+              capture.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          final image = await boundary.toImage();
+          final data = (await image.toByteData(
             format: ui.ImageByteFormat.rawRgba,
-          );
+          ))!;
           image.dispose();
-          return bytes!.buffer.asUint8List().toList();
-        })
-        .then((value) => value!);
+          return data.buffer.asUint8List();
+        }))!;
+      }
 
-    BackdropFilter backdrop() => tester.widget(find.byType(BackdropFilter));
-    await scene();
-    final normal = backdrop().filter;
-    final blue = await pixels();
-    await scene(background: Colors.red);
-    expect(backdrop().filter, same(normal));
-    // Reusing a filter must still sample the new background on every frame.
-    expect(listEquals(await pixels(), blue), isFalse);
-    await scene(dark: true);
-    expect(backdrop().filter, same(normal));
-    await scene(highContrast: true);
-    expect(backdrop().enabled, isFalse);
-    await scene(prominent: true);
-    expect(backdrop().enabled, isTrue);
-    expect(backdrop().filter, isNot(same(normal)));
-    final prominent = backdrop().filter;
-    await scene(prominent: true, dark: true);
-    expect(backdrop().filter, same(prominent));
-    await scene(prominent: true, radius: 34);
-    if (Glass.program != null && ui.ImageFilter.isShaderFilterSupported) {
-      expect(backdrop().filter, isNot(same(prominent)));
-      final resized = backdrop().filter;
-      await scene(prominent: true, radius: 34, pixelRatio: 2);
-      expect(backdrop().filter, isNot(same(resized)));
-      final refraction = await pixels();
-      await scene(
-        prominent: true,
-        radius: 34,
-        pixelRatio: 2,
-        background: Colors.red,
-      );
-      expect(listEquals(await pixels(), refraction), isFalse);
-      await scene(prominent: true, radius: 34, pixelRatio: 2);
-      final updated = await pixels();
-      await scene(
-        prominent: true,
-        radius: 34,
-        pixelRatio: 2,
-        highContrast: true,
-      );
-      expect(backdrop().enabled, isFalse);
-      await scene(prominent: true, radius: 34, pixelRatio: 2);
-      expect(listEquals(await pixels(), updated), isTrue);
-      // Updating cached uniforms must render exactly like a fresh shader with
-      // the same parameters, including after accessibility mode changes.
-      await scene(
-        prominent: true,
-        radius: 34,
-        pixelRatio: 2,
-        glassKey: const ValueKey('fresh-shader'),
-      );
-      expect(listEquals(await pixels(), updated), isTrue);
-    }
-    // Switching the shell tabs must restore the original live filter. Soft
-    // glass bypasses refraction even when a native shader is available.
-    await scene(prominent: true);
-    final fullFilter = backdrop().filter;
-    final fullPixels = await pixels();
-    await scene(prominent: true, effect: GlassEffect.soft);
-    final softFilter = backdrop().filter;
-    expect(softFilter, isNot(same(fullFilter)));
-    final softPixels = await pixels();
-    await scene(effect: GlassEffect.soft);
-    expect(backdrop().filter, same(softFilter));
-    await scene(
-      prominent: true,
-      effect: GlassEffect.soft,
-      background: Colors.red,
+      final glass = await scene(contrast: false);
+      final solid = await scene(contrast: true);
+      // Read halfway down the artwork, beyond the painted rim.
+      Uint8List pixel(Uint8List image, int x) {
+        final offset = 4 * (35 * 150 + x);
+        return image.sublist(offset, offset + 4);
+      }
+
+      expect(pixel(glass, 75), orderedEquals(pixel(solid, 75)));
+      if (Glass.shadersReady && ui.ImageFilter.isShaderFilterSupported) {
+        expect(pixel(glass, 4), isNot(orderedEquals(pixel(solid, 4))));
+      } else {
+        expect(pixel(glass, 4), orderedEquals(pixel(solid, 4)));
+      }
+    },
+  );
+
+  testWidgets('Android scrolling glass avoids repeated backdrop reads', (
+    tester,
+  ) async {
+    Future<void> scene(GlassEffect effect) => tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.android),
+        home: Center(
+          child: Glass(
+            effect: effect,
+            prominent: true,
+            child: Glass(effect: effect, child: const Text('Media')),
+          ),
+        ),
+      ),
     );
-    expect(listEquals(await pixels(), softPixels), isFalse);
-    await scene(effect: GlassEffect.surface);
-    expect(backdrop().enabled, isFalse);
-    final surfacePixels = await pixels();
-    await scene(effect: GlassEffect.surface, background: Colors.red);
-    expect(listEquals(await pixels(), surfacePixels), isFalse);
-    await scene(effect: GlassEffect.soft, highContrast: true);
-    expect(backdrop().enabled, isFalse);
-    await scene(prominent: true);
-    expect(backdrop().filter, same(fullFilter));
-    expect(backdrop().enabled, isTrue);
-    expect(listEquals(await pixels(), fullPixels), isTrue);
-    expect(tester.takeException(), isNull);
+    await scene(GlassEffect.scrolling);
+    expect(find.byType(liquid.GlassContainer), findsNothing);
+    expect(find.byType(BackdropFilter), findsNothing);
+    await scene(GlassEffect.scrollOverlay);
+    final panel = tester.widget<liquid.GlassContainer>(
+      find.byType(liquid.GlassContainer),
+    );
+    expect(panel.quality, liquid.GlassQuality.minimal);
+    expect(find.byType(BackdropFilter), findsOneWidget);
   });
+
+  testWidgets(
+    'glass samples its live backdrop and respects contrast and tier changes',
+    (tester) async {
+      final capture = GlobalKey();
+      Future<void> scene({
+        Color backdrop = Colors.blue,
+        bool contrast = false,
+        bool dark = false,
+        bool prominent = false,
+        double radius = 22,
+        GlassEffect effect = GlassEffect.full,
+      }) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(highContrast: contrast),
+              child: Center(
+                child: RepaintBoundary(
+                  key: capture,
+                  child: SizedBox(
+                    width: 240,
+                    height: 140,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(color: backdrop),
+                        const Align(
+                          alignment: Alignment.center,
+                          child: SizedBox(
+                            width: 10,
+                            height: 130,
+                            child: ColoredBox(color: Colors.amber),
+                          ),
+                        ),
+                        Center(
+                          child: Glass(
+                            radius: radius,
+                            padding: EdgeInsets.zero,
+                            effect: effect,
+                            dark: dark,
+                            prominent: prominent,
+                            child: const SizedBox(width: 140, height: 80),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Inspect only the panel's interior. Pixels outside it would change even
+      // if the compositor froze the panel or made it completely opaque.
+      Future<Uint8List> pixels() async => (await tester.runAsync(() async {
+        final boundary =
+            capture.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 1);
+        final data = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        image.dispose();
+        final bytes = data.buffer.asUint8List();
+        return Uint8List.fromList([
+          for (var y = 50; y < 90; y++)
+            ...bytes.sublist((y * 240 + 65) * 4, (y * 240 + 175) * 4),
+        ]);
+      }))!;
+
+      await scene(prominent: true);
+      final panel = tester.widget<liquid.GlassContainer>(
+        find.byType(liquid.GlassContainer),
+      );
+      expect(
+        panel.quality,
+        Glass.shadersReady && ui.ImageFilter.isShaderFilterSupported
+            ? liquid.GlassQuality.premium
+            : Glass.shadersReady
+            ? liquid.GlassQuality.standard
+            : liquid.GlassQuality.minimal,
+      );
+      final original = await pixels();
+      await scene(prominent: true, backdrop: Colors.red);
+      expect(listEquals(original, await pixels()), isFalse);
+
+      await scene(prominent: true, contrast: true, dark: true);
+      expect(find.byType(liquid.GlassContainer), findsNothing);
+      final solid = await pixels();
+      await scene(contrast: true, dark: true, backdrop: Colors.red);
+      expect(listEquals(solid, await pixels()), isTrue);
+
+      await scene(effect: GlassEffect.soft, radius: 30);
+      final soft = tester.widget<liquid.GlassContainer>(
+        find.byType(liquid.GlassContainer),
+      );
+      expect(
+        soft.quality,
+        Glass.shadersReady &&
+                Theme.of(tester.element(find.byType(Glass))).platform !=
+                    TargetPlatform.android
+            ? liquid.GlassQuality.standard
+            : liquid.GlassQuality.minimal,
+      );
+      expect(
+        soft.shape,
+        const liquid.LiquidRoundedSuperellipse(borderRadius: 30),
+      );
+      final softBlue = await pixels();
+      await scene(effect: GlassEffect.soft, radius: 30, backdrop: Colors.red);
+      expect(listEquals(softBlue, await pixels()), isFalse);
+
+      await scene(effect: GlassEffect.navigation, dark: true);
+      final navigation = tester.widget<liquid.GlassContainer>(
+        find.byType(liquid.GlassContainer),
+      );
+      expect(navigation.quality, Glass.navigationQuality);
+      expect(navigation.settings!.blur, lessThan(soft.settings!.blur));
+      final navigationBlue = await pixels();
+      await scene(
+        effect: GlassEffect.navigation,
+        dark: true,
+        backdrop: Colors.red,
+      );
+      expect(listEquals(navigationBlue, await pixels()), isFalse);
+      await scene(effect: GlassEffect.navigation, dark: true, contrast: true);
+      expect(find.byType(liquid.GlassContainer), findsNothing);
+      expect(listEquals(solid, await pixels()), isTrue);
+
+      await scene(effect: GlassEffect.surface);
+      expect(find.byType(BackdropFilter), findsNothing);
+      final surface = await pixels();
+      await scene(effect: GlassEffect.surface, backdrop: Colors.red);
+      expect(listEquals(surface, await pixels()), isFalse);
+      await scene(prominent: true);
+      expect(listEquals(original, await pixels()), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

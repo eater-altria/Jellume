@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:ui' as ui;
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'core/artwork_cache.dart';
 import 'core/distribution.dart';
 import 'core/subscription/config.dart';
@@ -26,11 +27,7 @@ import 'ui/page_visibility.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  try {
-    Glass.program = await ui.FragmentProgram.fromAsset(
-      'shaders/liquid_glass.frag',
-    );
-  } catch (_) {}
+  await Glass.initialize();
   final app = AppState(await SharedPreferences.getInstance());
   await app.load();
   runApp(JellumeApp(app: app));
@@ -165,10 +162,14 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
             : SystemUiOverlayStyle.dark.copyWith(
                 systemNavigationBarColor: Colors.transparent,
               ),
-        child: DistributionGate(
-          policy: policy,
-          controller: _subscription,
-          child: (_) => NavigationActivity(observer: observer, child: child!),
+        // The glass and video plugins still read the SDK's theme and locale.
+        // ignore: deprecated_member_use
+        child: MaterialUiCompatibilityBridge(
+          child: DistributionGate(
+            policy: policy,
+            controller: _subscription,
+            child: (_) => NavigationActivity(observer: observer, child: child!),
+          ),
         ),
       ),
       title: 'Jellume',
@@ -187,9 +188,12 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
     final subscription = _subscription;
     return AppScope(
       state: app,
-      child: subscription == null
-          ? material
-          : SubscriptionScope(controller: subscription, child: material),
+      child: liquid.LiquidGlassWidgets.wrap(
+        brightnessResolver: Theme.maybeBrightnessOf,
+        child: subscription == null
+            ? material
+            : SubscriptionScope(controller: subscription, child: material),
+      ),
     );
   }
 }
@@ -229,6 +233,89 @@ class _MobileShellState extends State<MobileShell> {
     tab = value;
     loaded.add(value);
   });
+
+  Widget _bottomBar(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    final secondary = secondaryText(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (Glass.shadersReady &&
+        !MediaQuery.highContrastOf(context) &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      return liquid.GlassTabBar.bottom(
+        tabs: List.generate(
+          labels.length,
+          (i) => liquid.GlassTab(
+            icon: Icon(icons[i]),
+            label: context.tr(labels[i]),
+          ),
+        ),
+        selectedIndex: tab,
+        onTabSelected: select,
+        horizontalPadding: 0,
+        verticalPadding: 0,
+        barHeight: 56 + textScaler.scale(10),
+        barBorderRadius: 100,
+        iconSize: 22,
+        labelFontSize: 10,
+        selectedIconColor: primary,
+        selectedLabelColor: primary,
+        unselectedIconColor: secondary,
+        unselectedLabelColor: secondary,
+        settings: Glass.navigationSettings(dark: isDark(context)),
+        indicatorColor: primary.withValues(alpha: .15),
+        indicatorSettings: liquid.LiquidGlassSettings.ios27Indicator,
+        quality: Glass.navigationQuality,
+      );
+    }
+
+    return Glass(
+      effect: GlassEffect.navigation,
+      radius: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+      child: Row(
+        children: List.generate(labels.length, (i) {
+          final selected = tab == i;
+          final label = context.tr(labels[i]);
+          final color = selected ? primary : secondary;
+          return Expanded(
+            child: Semantics(
+              selected: selected,
+              button: true,
+              label: label,
+              child: DecoratedBox(
+                decoration: selected
+                    ? selectionLens(context)
+                    : const BoxDecoration(),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(26),
+                  onTap: () => select(i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icons[i], size: 22, color: color),
+                        const SizedBox(height: 4),
+                        ExcludeSemantics(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 10, color: color),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
@@ -265,12 +352,11 @@ class _MobileShellState extends State<MobileShell> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
                   child: Glass(
-                    effect: tab == 0 || tab == 4
-                        ? GlassEffect.soft
-                        : GlassEffect.full,
+                    effect: GlassEffect.scrollOverlay,
                     prominent: true,
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: NavigationRail(
+                      scrollable: true,
                       backgroundColor: Colors.transparent,
                       selectedIndex: tab,
                       labelType: NavigationRailLabelType.all,
@@ -302,79 +388,7 @@ class _MobileShellState extends State<MobileShell> {
                         left: 16,
                         right: 16,
                         bottom: MediaQuery.paddingOf(context).bottom + 8,
-                        child: Glass(
-                          effect: tab == 0 || tab == 4
-                              ? GlassEffect.soft
-                              : GlassEffect.full,
-                          prominent: true,
-                          radius: 34,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 7,
-                          ),
-                          child: Row(
-                            children: List.generate(
-                              5,
-                              (i) => Expanded(
-                                child: Semantics(
-                                  selected: tab == i,
-                                  button: true,
-                                  label: context.tr(labels[i]),
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => select(i),
-                                    child: AnimatedContainer(
-                                      duration:
-                                          MediaQuery.disableAnimationsOf(
-                                            context,
-                                          )
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 220),
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: tab == i
-                                            ? Theme.of(context)
-                                                  .colorScheme
-                                                  .primary
-                                                  .withValues(alpha: .1)
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(26),
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            icons[i],
-                                            size: 22,
-                                            color: tab == i
-                                                ? Theme.of(
-                                                    context,
-                                                  ).colorScheme.primary
-                                                : secondaryText(context),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            context.tr(labels[i]),
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              color: tab == i
-                                                  ? Theme.of(
-                                                      context,
-                                                    ).colorScheme.primary
-                                                  : secondaryText(context),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                        child: _bottomBar(context),
                       ),
                   ],
                 ),

@@ -14,7 +14,7 @@
 - `lib/ui/`：组件、页面、导航与可见性协调；复用现有玻璃组件及状态流程。
 - `lib/player/`：播放协商、会话、进度回传、播放器控件与弹幕。
 - `lib/sync/`：同步密文格式、WebDAV 读写、冲突检查及原子合并。
-- `shaders/`：玻璃材质；保持不支持 shader 的后端可用。
+- 浏览界面的玻璃材质和主题在 `lib/ui/components.dart` 和 `lib/ui/theme.dart` 中维护。播放器沿用 `lib/ui/playback_glass.dart` 和 `shaders/liquid_glass.frag` 中的原版材质。没有着色器时，这两种材质都要支持回退。
 - `test/`、`integration_test/`、`tool/`：测试、原生验收流程和独立合成服务器。
 
 沿用现有职责划分，避免在页面重复实现鉴权、分页或同步协议。修改依赖时保留并更新对应锁文件；不为无关改动批量升级依赖或重写生成的平台工程。

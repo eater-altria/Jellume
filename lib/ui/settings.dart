@@ -1,7 +1,8 @@
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../l10n/strings.dart';
@@ -250,15 +251,39 @@ class _SettingsDetailState extends State<SettingsDetail> {
     }
   }
 
-  Widget toggle(AppState app, String key, String title, [String? subtitle]) =>
-      SwitchListTile.adaptive(
-        title: Text(title, style: const TextStyle(fontSize: 14)),
-        subtitle: subtitle == null
-            ? null
-            : Text(subtitle, style: const TextStyle(fontSize: 11, height: 1.6)),
-        value: app.flag(key),
-        onChanged: (v) => app.setSetting(key, v),
+  Widget toggle(AppState app, String key, String title, [String? subtitle]) {
+    final value = app.flag(key);
+    void change(bool next) => app.setSetting(key, next);
+    final label = Text(title, style: const TextStyle(fontSize: 14));
+    final description = subtitle == null
+        ? null
+        : Text(subtitle, style: const TextStyle(fontSize: 11, height: 1.6));
+    if (MediaQuery.highContrastOf(context) ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return SwitchListTile.adaptive(
+        title: label,
+        subtitle: description,
+        value: value,
+        onChanged: change,
       );
+    }
+    return MergeSemantics(
+      child: ListTile(
+        title: label,
+        subtitle: description,
+        onTap: () => change(!value),
+        trailing: liquid.GlassSwitch(
+          value: value,
+          onChanged: change,
+          activeColor: Theme.of(context).colorScheme.primary,
+          quality: Glass.shadersReady
+              ? liquid.GlassQuality.standard
+              : liquid.GlassQuality.minimal,
+        ),
+      ),
+    );
+  }
+
   Widget choices(
     AppState app,
     String key,
@@ -277,6 +302,9 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ? app.libraryCoverSource
             : app.settings[key],
         isExpanded: true,
+        borderRadius: BorderRadius.circular(20),
+        dropdownColor: Theme.of(context).colorScheme.surface,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
         underline: const SizedBox.shrink(),
         items: List.generate(
           options.length,
@@ -365,20 +393,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         child: SafeArea(
           child: Column(
             children: [
-              Row(
-                children: [
-                  const BackButton(),
-                  Expanded(
-                    child: Text(
-                      context.tr(settingGroups[widget.group]!.$1),
-                      style: const TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              GlassHeader(context.tr(settingGroups[widget.group]!.$1)),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.all(20),
@@ -894,20 +909,7 @@ class _ComingSoonPageState extends State<ComingSoonPage> {
       child: SafeArea(
         child: Column(
           children: [
-            Row(
-              children: [
-                const BackButton(),
-                Expanded(
-                  child: Text(
-                    widget.iptv ? 'IPTV' : context.tr('文件'),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            GlassHeader(widget.iptv ? 'IPTV' : context.tr('文件')),
             if (!widget.iptv)
               Padding(
                 padding: const EdgeInsets.all(20),

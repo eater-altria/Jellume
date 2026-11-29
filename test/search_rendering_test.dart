@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/core/models.dart';
@@ -23,6 +23,37 @@ Future<FixtureApp> pumpSearch(WidgetTester tester, FixtureApi api) async {
 }
 
 void main() {
+  testWidgets('scrolling the poster grid retains cards already on screen', (
+    tester,
+  ) async {
+    final items = List.generate(36, (i) => media('Movie $i'));
+    final api = FixtureApi()
+      ..onQuery = (_, _) async => MediaPage(items, items.length);
+    final app = await pumpSearch(tester, api);
+    final input = find.byType(TextField);
+    await tester.enterText(input, 'Movie');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    final card = find.widgetWithText(MediaCard, 'Movie 0');
+    final first = tester.widget<MediaCard>(card);
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position;
+    position.jumpTo(36);
+    await tester.pump();
+    expect(position.pixels, 36);
+    expect(tester.widget<MediaCard>(card), same(first));
+    await tester.pumpWidget(const SizedBox.shrink());
+    app.dispose();
+  });
+
   testWidgets(
     'typing keeps existing cards until debounce and clearing cancels pending work',
     (tester) async {

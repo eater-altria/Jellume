@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +9,7 @@ import 'package:jellume/main.dart';
 import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
+import 'package:jellume/ui/detail.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -21,9 +21,7 @@ void main() {
       'TEST_SERVER_URL',
       defaultValue: 'http://127.0.0.1:5277',
     );
-    Glass.program = await ui.FragmentProgram.fromAsset(
-      'shaders/liquid_glass.frag',
-    );
+    await Glass.initialize();
     // Use only in-memory synthetic connections; do not load or overwrite the
     // device's saved servers, device identity or preferences.
     final app = AppState(await SharedPreferences.getInstance());
@@ -65,6 +63,60 @@ void main() {
       of: find.byType(HomePage),
       matching: find.byType(CustomScrollView),
     );
+    if (const bool.fromEnvironment('FLING_BENCHMARK')) {
+      Future<void> measureFlings(String name, Finder view) async {
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: view, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        Future<void> roundTrip() async {
+          for (final direction in [-1.0, 1.0]) {
+            final before = position.pixels;
+            await tester.fling(view, Offset(0, 320 * direction), 3200);
+            await tester.pumpAndSettle(const Duration(milliseconds: 8));
+            expect((position.pixels - before).abs(), greaterThan(20));
+          }
+        }
+
+        await roundTrip();
+        await binding.watchPerformance(() async {
+          for (var i = 0; i < 4; i++) {
+            await roundTrip();
+          }
+        }, reportKey: name);
+      }
+
+      await measureFlings('home_fling', home);
+      await tester.ensureVisible(find.byType(LibraryTile).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(LibraryTile).first);
+      await waitFor(find.byType(BrowsePage));
+      final grid = find.descendant(
+        of: find.byType(BrowsePage),
+        matching: find.byType(CustomScrollView),
+      );
+      await waitFor(
+        find.descendant(of: grid, matching: find.byType(MediaCard)),
+      );
+      await measureFlings('library_fling', grid);
+      await tester.tap(
+        find
+            .descendant(of: grid, matching: find.byType(MediaCard))
+            .hitTestable()
+            .first,
+      );
+      await waitFor(find.byType(DetailPage));
+      await tester.pumpAndSettle();
+      final details = find.descendant(
+        of: find.byType(DetailPage),
+        matching: find.bySubtype<CustomScrollView>(),
+      );
+      await measureFlings('detail_fling', details);
+      return;
+    }
     Future<void> scroll(Finder finder) async {
       for (final distance in [-500.0, -500.0, 500.0, 500.0]) {
         await tester.timedDrag(
@@ -85,8 +137,8 @@ void main() {
       }
     }, reportKey: 'home_scroll');
     if (const bool.fromEnvironment('PERF_GLASS_DIAGNOSTICS')) {
-      final program = Glass.program;
-      Glass.program = null;
+      final shadersReady = Glass.shadersReady;
+      Glass.shadersReady = false;
       app.updateUserData(server, MediaItem({'Id': 'diagnostic'}), {});
       await tester.pumpAndSettle(const Duration(milliseconds: 16));
       await scroll(home);
@@ -95,7 +147,7 @@ void main() {
           await scroll(home);
         }
       }, reportKey: 'home_without_refraction');
-      Glass.program = program;
+      Glass.shadersReady = shadersReady;
       app.updateUserData(server, MediaItem({'Id': 'diagnostic'}), {});
       await tester.pumpAndSettle(const Duration(milliseconds: 16));
     }

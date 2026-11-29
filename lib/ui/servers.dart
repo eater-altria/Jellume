@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -32,6 +32,7 @@ class ServersPage extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(22, 30, 22, 30),
                     child: Glass(
+                      effect: GlassEffect.scrolling,
                       prominent: true,
                       child: Column(
                         children: [
@@ -109,6 +110,7 @@ class ServersPage extends StatelessWidget {
                       key: ValueKey(server.id),
                       padding: const EdgeInsets.only(bottom: 16),
                       child: Glass(
+                        effect: GlassEffect.scrolling,
                         padding: EdgeInsets.zero,
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(
@@ -197,7 +199,7 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
               final confirmed = await showDialog<bool>(
                 context: context,
                 barrierDismissible: false,
-                builder: (context) => AlertDialog(
+                builder: (context) => GlassConfirmation(
                   title: Text(context.tr('删除服务器连接？')),
                   content: Text(
                     context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),

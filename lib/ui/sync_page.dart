@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -66,42 +66,40 @@ class _SyncPageState extends State<SyncPage> {
       final confirm = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => AlertDialog(
+        builder: (context) => GlassConfirmation(
           title: Text(upload ? context.tr('确认上传？') : context.tr('确认恢复？')),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  upload
-                      ? context.tr('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', [
-                          local.length,
-                          incoming.length,
-                        ])
-                      : context.tr('新增 {0} 个，更新 {1} 个，保留本机 {2} 个连接。', [
-                          plan.added,
-                          plan.updated,
-                          plan.retained,
-                        ]),
-                ),
-                const SizedBox(height: 14),
-                ...((upload ? local : plan.servers).map(
-                  (s) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      '${s.name} · ${s.label} · ${s.userName}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                upload
+                    ? context.tr('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', [
+                        local.length,
+                        incoming.length,
+                      ])
+                    : context.tr('新增 {0} 个，更新 {1} 个，保留本机 {2} 个连接。', [
+                        plan.added,
+                        plan.updated,
+                        plan.retained,
+                      ]),
+              ),
+              const SizedBox(height: 14),
+              ...((upload ? local : plan.servers).map(
+                (s) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    '${s.name} · ${s.label} · ${s.userName}',
+                    style: const TextStyle(fontSize: 12),
                   ),
-                )),
-                const SizedBox(height: 10),
-                Text(
-                  context.tr('配置包含登录令牌，以加密形式保存。'),
-                  style: TextStyle(fontSize: 12, color: secondaryText(context)),
                 ),
-              ],
-            ),
+              )),
+              const SizedBox(height: 10),
+              Text(
+                context.tr('配置包含登录令牌，以加密形式保存。'),
+                style: TextStyle(fontSize: 12, color: secondaryText(context)),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -168,22 +166,13 @@ class _SyncPageState extends State<SyncPage> {
       child: SafeArea(
         child: Column(
           children: [
-            Row(
-              children: [
-                BackButton(),
-                Expanded(
-                  child: Text(
-                    context.tr('WebDAV 服务器同步'),
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
+            GlassHeader(context.tr('WebDAV 服务器同步')),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
                   Glass(
+                    effect: GlassEffect.scrolling,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

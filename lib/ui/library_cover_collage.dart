@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'components.dart';
 
 /// A full-bleed strip of distinct posters. Equal slots keep every cover visible

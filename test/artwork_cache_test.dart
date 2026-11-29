@@ -61,10 +61,14 @@ void main() {
       const url =
           'https://media.invalid/proxy/Images/Primary?api_key=secret-token&tag=v1';
       final gate = Completer<http.Response>();
-      respond = (_) => gate.future;
+      final requestStarted = Completer<void>();
+      respond = (_) {
+        if (!requestStarted.isCompleted) requestStarted.complete();
+        return gate.future;
+      };
       final first = load(cache, url);
       final second = load(cache, url);
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await requestStarted.future;
       expect(requests, 1);
       gate.complete(http.Response.bytes([1, 2, 3], 200));
       expect(await first, [1, 2, 3]);

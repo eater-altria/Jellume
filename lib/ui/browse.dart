@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -426,19 +426,9 @@ class _BrowsePageState extends State<BrowsePage>
           bottom: false,
           child: Column(
             children: [
-              Row(
-                children: [
-                  const BackButton(),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      maxLines: 2,
-                      style: const TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+              GlassHeader(
+                widget.title,
+                actions: [
                   IconButton(
                     tooltip: context.tr('刷新'),
                     onPressed: (facetLoading || page?.refreshing == true)
@@ -583,47 +573,26 @@ class _BrowsePageState extends State<BrowsePage>
                           slivers: [
                             SliverPadding(
                               padding: const EdgeInsets.all(18),
-                              sliver: SliverLayoutBuilder(
-                                builder: (context, constraints) {
-                                  final columns =
-                                      (constraints.crossAxisExtent / 150)
-                                          .floor()
-                                          .clamp(2, 6);
-                                  final width =
-                                      (constraints.crossAxisExtent -
-                                          (columns - 1) * 14) /
-                                      columns;
-                                  return SliverGrid.builder(
-                                    itemCount: items.length,
-                                    gridDelegate:
-                                        SliverGridDelegateWithFixedCrossAxisCount(
-                                          crossAxisCount: columns,
-                                          crossAxisSpacing: 14,
-                                          mainAxisSpacing: 18,
-                                          mainAxisExtent: mediaCardExtent(
-                                            context,
-                                            width,
-                                          ),
-                                        ),
-                                    itemBuilder: (context, i) => MediaCard(
-                                      key: ValueKey(
-                                        '$view/$filters/${items[i].id}',
-                                      ),
-                                      server: widget.server,
-                                      item: items[i],
-                                      onTap: () => openMedia(
-                                        context,
-                                        widget.server,
-                                        items[i],
-                                      ),
-                                      onLongPress: () => mediaActions(
-                                        context,
-                                        widget.server,
-                                        items[i],
-                                      ),
-                                    ),
-                                  );
-                                },
+                              sliver: SliverGrid.builder(
+                                itemCount: items.length,
+                                gridDelegate: MediaGridDelegate(context),
+                                itemBuilder: (context, i) => MediaCard(
+                                  key: ValueKey(
+                                    '$view/$filters/${items[i].id}',
+                                  ),
+                                  server: widget.server,
+                                  item: items[i],
+                                  onTap: () => openMedia(
+                                    context,
+                                    widget.server,
+                                    items[i],
+                                  ),
+                                  onLongPress: () => mediaActions(
+                                    context,
+                                    widget.server,
+                                    items[i],
+                                  ),
+                                ),
                               ),
                             ),
                             SliverToBoxAdapter(

@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -21,9 +20,7 @@ void main() {
         expect(appFlavor, 'direct');
         expect(DistributionPolicy.current.channel, DistributionChannel.direct);
       }
-      Glass.program = await ui.FragmentProgram.fromAsset(
-        'shaders/liquid_glass.frag',
-      );
+      await Glass.initialize();
       final prefs = await SharedPreferences.getInstance();
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

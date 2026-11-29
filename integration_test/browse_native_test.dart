@@ -1,6 +1,5 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
@@ -23,9 +22,7 @@ void main() {
     'native browsing: $protocol lifecycle, fallback, facets and favorites',
     (tester) async {
       MediaKit.ensureInitialized();
-      Glass.program = await ui.FragmentProgram.fromAsset(
-        'shaders/liquid_glass.frag',
-      );
+      await Glass.initialize();
       final prefs = await SharedPreferences.getInstance();
       final app = AppState(prefs);
       await app.load();

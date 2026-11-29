@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,10 +152,11 @@ void registerNightModeLayoutTests({Future<void> Function(String)? capture}) {
           expect(decoration.gradient, isNull);
           expect(decoration.color!.computeLuminance(), lessThan(.05));
           expect(
-            tester
-                .widget<BackdropFilter>(find.byType(BackdropFilter).last)
-                .enabled,
-            isFalse,
+            find.descendant(
+              of: find.byType(SettingsDetail),
+              matching: find.byType(BackdropFilter),
+            ),
+            findsNothing,
           );
         } else {
           // Even over an all-white image/video, both ends stay readable.

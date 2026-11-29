@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,9 +21,7 @@ void main() {
     addTearDown(
       () => binding.shouldPropagateDevicePointerEvents = previousInput,
     );
-    Glass.program = await ui.FragmentProgram.fromAsset(
-      'shaders/liquid_glass.frag',
-    );
+    await Glass.initialize();
     const base = String.fromEnvironment(
       'TEST_SERVER_URL',
       defaultValue: 'http://127.0.0.1:5277',

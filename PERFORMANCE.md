@@ -130,3 +130,28 @@
 有效原始数据保存在被忽略的 `.tmp/performance-20261115/` 目录下，包括 `native-baseline.json`、`native-baseline-surface.json`、`candidate.json`、`candidate-surface.json`、`final.json` 和 `final-surface.json`，复现命令见 README。测试结束后停止了独立测试包，清理了本轮的 5277 / 5278 映射并返回正式版；正式包仍为 build 8，原始安装时间没有变化。
 
 最终的 `flutter analyze`、187 项 Flutter 测试、4 项采样工具测试、iOS 模拟器 debug 构建以及完整的 Android direct ARM64 release 构建均已通过。最终 release 包的签名和 AOT 一致性检查也通过了，完整 APK 的 SHA-256 与此前从手机回读的 build 8 完全一致，因此没有重复安装，也没有改动正式版数据。本次没有执行私人媒体内容测试、长时功耗测试或其他机型测试。
+
+## 2026-11-24 液态玻璃与海报网格
+
+在同一台 Xiaomi 15 上对比 build 13 对应的源码和优化后的源码。两次测试都使用独立 profile 包、同一组合成媒体和 120 Hz 屏幕，分辨率为 1200 × 2670。真机日志确认渲染后端是 Impeller Vulkan。依赖锁定在 `liquid_glass_widgets` 1.20.0；库文档里提到的 8 形状着色器针对的是 GLES 回退路径（见[上游平台支持说明](https://pub.dev/packages/liquid_glass_widgets#platform-support)）。
+
+每个页面先预热一次，再以 3200 逻辑像素/秒的初速度往返甩动四次。Flutter 的帧计时覆盖手势、松手后的惯性滚动和回稳阶段。下表列出了对应线程的 P99 耗时，以及超过 120 Hz 单帧预算的样本占比。
+
+| 场景与线程 | P99 耗时（优化前 → 优化后） | 超过 8.33 ms 的占比（优化前 → 优化后） |
+| --- | --- | --- |
+| 详情页光栅化 | 34.42 → 19.85 ms | 42.29% → 14.48% |
+| 媒体库 UI | 9.07 → 5.19 ms | 1.60% → 0.00% |
+| 媒体库光栅化 | 8.99 → 4.40 ms | 1.28% → 0.32% |
+| 首页光栅化 | 10.95 → 10.45 ms | 1.45% → 2.58% |
+
+详情页和媒体库的改善最明显。首页甩动的结果有些波动，详情页也还有慢帧。测试使用的是合成数据，没有测私人媒体源、长时间运行后的热降频，也没有测其他 Android 机型。
+
+另用 ADB 在同一设备上做每次 1.5 秒的匀速拖动，每个滚动场景采集六次手势。SurfaceFlinger 记录的实际呈现间隔 P99，设置列表从 16.48 ms 降至 8.24 ms，首页维持 16.48 ms，媒体库维持 8.24 ms。首页 Flutter 光栅化 P99 从 17.72 ms 升至 21.29 ms，均值则从 3.85 ms 降至 2.54 ms，首页暂未表现出稳定的慢帧改善。原始记录在 `.tmp/glass-perf/` 下的 `before-display.json`、`final-display.json`、`before-flutter.json` 和 `final-flutter.json`。
+[Gemini polish unavailable]
+
+复测时先按 README 启动合成服务器并配置 ADB 反向端口映射，再运行下面的命令。两份快速甩动报告存放在本机忽略目录 `.tmp/glass-perf/` 下，分别是 `before-fling.json` 和 `final-fling.json`。
+
+```sh
+python3 tool/run_android_test.py <设备ID> --target integration_test/scroll_performance_test.dart --mode profile --define FLING_BENCHMARK=true --output .tmp/glass-perf/recheck-fling.json
+python3 tool/performance_report.py .tmp/glass-perf/recheck-fling.json
+```

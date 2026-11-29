@@ -1,6 +1,8 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
@@ -8,6 +10,7 @@ import '../core/pagination.dart';
 import '../core/home_controller.dart';
 import 'page_visibility.dart';
 import 'library_cover_collage.dart';
+import 'media_artwork_frame.dart';
 import 'browse.dart';
 import 'components.dart';
 import 'theme.dart';
@@ -365,8 +368,12 @@ class _HeroCarouselState extends State<HeroCarousel> {
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            stops: [.3, 1],
-                            colors: [Colors.transparent, Color(0xe6202b3d)],
+                            stops: [.18, .65, 1],
+                            colors: [
+                              Colors.transparent,
+                              Color(0x5a101a2c),
+                              Color(0xf0122031),
+                            ],
                           ),
                         ),
                       ),
@@ -382,7 +389,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
                               style: TextStyle(
                                 color: Colors.white70,
                                 fontSize: 12,
-                                letterSpacing: 3,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: .4,
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -697,54 +705,53 @@ class LibraryTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (useServerCover)
-                  Artwork(
-                    url: cover,
-                    fit: app.flag('thumbnailFill')
-                        ? BoxFit.cover
-                        : BoxFit.contain,
-                    fallback: fallback,
-                  )
-                else
-                  fallback,
-                if (hasImageBackdrop)
-                  const Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: [0, .2, .65, 1],
-                          colors: [
-                            Color(0x00101c30),
-                            Color(0x0a101c30),
-                            Color(0xd9101c30),
-                            Color(0xf2101c30),
-                          ],
+                MediaArtworkFrame(
+                  radius: 22,
+                  child: useServerCover
+                      ? Artwork(
+                          url: cover,
+                          fit: app.flag('thumbnailFill')
+                              ? BoxFit.cover
+                              : BoxFit.contain,
+                          fallback: fallback,
+                        )
+                      : fallback,
+                ),
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: 8,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Glass(
+                      effect: GlassEffect.surface,
+                      radius: 14,
+                      dark: hasImageBackdrop,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      child: Text(
+                        library.localizedName(context.strings),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: hasImageBackdrop
+                              ? Colors.white
+                              : Theme.of(context).colorScheme.onSurface,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                          shadows: hasImageBackdrop
+                              ? const [
+                                  Shadow(
+                                    color: Color(0x80000000),
+                                    blurRadius: 4,
+                                  ),
+                                ]
+                              : null,
                         ),
                       ),
-                    ),
-                  ),
-                Positioned(
-                  left: 14,
-                  right: 14,
-                  bottom: 12,
-                  child: Text(
-                    library.localizedName(context.strings),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: hasImageBackdrop
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurface,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                      shadows: hasImageBackdrop
-                          ? const [
-                              Shadow(color: Color(0x80000000), blurRadius: 4),
-                            ]
-                          : null,
                     ),
                   ),
                 ),

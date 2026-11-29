@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -27,9 +26,7 @@ void main() {
     tester,
   ) async {
     MediaKit.ensureInitialized();
-    Glass.program = await ui.FragmentProgram.fromAsset(
-      'shaders/liquid_glass.frag',
-    );
+    await Glass.initialize();
     // Check real plugin registration without contacting RevenueCat or a store.
     expect(await Purchases.isConfigured, isFalse);
     final prefs = await SharedPreferences.getInstance();

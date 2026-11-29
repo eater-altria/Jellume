@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/api.dart';
@@ -128,8 +128,10 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
           child: Glass(
+            effect: GlassEffect.scrollOverlay,
+            prominent: true,
             padding: EdgeInsets.zero,
-            radius: 24,
+            radius: 30,
             child: ValueListenableBuilder<TextEditingValue>(
               valueListenable: query,
               builder: (context, value, _) => TextField(
@@ -140,6 +142,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                   hintText: context.tr('电影、剧集、合集…'),
                   prefixIcon: const Icon(CupertinoIcons.search),
                   border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                   filled: false,
                   suffixIcon: value.text.isEmpty
                       ? null
@@ -198,39 +202,18 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                   slivers: [
                     SliverPadding(
                       padding: const EdgeInsets.symmetric(horizontal: 18),
-                      sliver: SliverLayoutBuilder(
-                        builder: (context, c) {
-                          final columns = (c.crossAxisExtent / 150)
-                              .floor()
-                              .clamp(2, 6);
-                          final width =
-                              (c.crossAxisExtent - (columns - 1) * 14) /
-                              columns;
-                          return SliverGrid.builder(
-                            itemCount: pager!.items.length,
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: (c.crossAxisExtent / 150)
-                                      .floor()
-                                      .clamp(2, 6),
-                                  crossAxisSpacing: 14,
-                                  mainAxisSpacing: 18,
-                                  mainAxisExtent: mediaCardExtent(
-                                    context,
-                                    width,
-                                  ),
-                                ),
-                            itemBuilder: (context, i) => MediaCard(
-                              server: widget.server!,
-                              item: pager!.items[i],
-                              onTap: () => openMedia(
-                                context,
-                                widget.server!,
-                                pager!.items[i],
-                              ),
-                            ),
-                          );
-                        },
+                      sliver: SliverGrid.builder(
+                        itemCount: pager!.items.length,
+                        gridDelegate: MediaGridDelegate(context),
+                        itemBuilder: (context, i) => MediaCard(
+                          server: widget.server!,
+                          item: pager!.items[i],
+                          onTap: () => openMedia(
+                            context,
+                            widget.server!,
+                            pager!.items[i],
+                          ),
+                        ),
                       ),
                     ),
                     SliverToBoxAdapter(child: PagerFooter(pager: pager!)),
