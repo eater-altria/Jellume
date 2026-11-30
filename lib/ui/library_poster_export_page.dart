@@ -19,10 +19,12 @@ import 'components.dart';
 class LibraryPosterExportPage extends StatefulWidget {
   final Server server;
   final MediaItem library;
+  final PosterRenderer Function(AppStrings) createRenderer;
   const LibraryPosterExportPage({
     super.key,
     required this.server,
     required this.library,
+    this.createRenderer = PosterRenderer.new,
   });
   @override
   State<LibraryPosterExportPage> createState() =>
@@ -31,6 +33,7 @@ class LibraryPosterExportPage extends StatefulWidget {
 
 class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     with PageVisibility<LibraryPosterExportPage> {
+  final _scroll = ScrollController();
   RequestScope? _scope;
   PosterExportResult? _result;
   AppState? _app;
@@ -130,27 +133,46 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
       });
       if (countOnly) return;
       if (items.isEmpty) throw const FormatException('影视库中没有可导出的影视资源');
-      final result = await PosterRenderer(strings).export(
-        api: api,
-        title: widget.library.localizedName(strings),
-        items: items,
-        scope: scope,
-        itemsPerFile: _itemsPerFile,
-        format: _format,
-        onProgress: (completed, missing) {
-          if (mounted && !scope.cancelled) {
-            setState(() {
-              _completed = completed;
-              _missing = missing;
-            });
-          }
-        },
-      );
+      final result = await widget
+          .createRenderer(strings)
+          .export(
+            api: api,
+            title: widget.library.localizedName(strings),
+            items: items,
+            scope: scope,
+            itemsPerFile: _itemsPerFile,
+            format: _format,
+            onProgress: (completed, missing) {
+              if (mounted && !scope.cancelled) {
+                setState(() {
+                  _completed = completed;
+                  _missing = missing;
+                });
+              }
+            },
+          );
       if (!mounted || scope.cancelled || !_validAccount) {
         await result.delete();
         throw const Cancelled();
       }
       setState(() => _result = result);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !isPageActive ||
+            !identical(_result, result) ||
+            !_scroll.hasClients) {
+          return;
+        }
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _scroll.jumpTo(0);
+        } else {
+          _scroll.animateTo(
+            0,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOut,
+          );
+        }
+      });
     } catch (error) {
       if (mounted && _validAccount) {
         setState(() {
@@ -234,13 +256,14 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
   @override
   void dispose() {
     _scope?.cancel();
+    _scroll.dispose();
     _count.dispose();
     _app?.removeListener(_accountChanged);
     _discardResult();
     super.dispose();
   }
 
-  Widget _contentGroup(PosterExportResult? result) => _ExportGroup(
+  Widget _contentGroup() => _ExportGroup(
     title: context.tr('导出内容'),
     children: [
       Text(
@@ -278,36 +301,40 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
               : context.tr('正在生成长图 · {0}/{1} 部', [_completed, _total]),
           progress: _reading || _total == 0 ? null : _completed / _total,
         ),
-      if (result != null) ...[
+    ],
+  );
+
+  Widget _resultGroup(PosterExportResult result) => _ExportGroup(
+    title: context.tr('导出结果'),
+    children: [
+      InlineStatus(
+        StatusKind.success,
+        context.tr('已生成 {0} 张长图 · 共 {1} 部', [
+          result.files.length,
+          result.count,
+        ]),
+      ),
+      Text(
+        context.tr('图片总大小：{0}', [
+          formatSize(
+            result.files
+                .fold<int>(0, (sum, file) => sum + file.bytes)
+                .toDouble(),
+          ),
+        ]),
+      ),
+      if (_missing > 0)
         InlineStatus(
-          StatusKind.success,
-          context.tr('已生成 {0} 张长图 · 共 {1} 部', [
-            result.files.length,
-            result.count,
-          ]),
+          StatusKind.info,
+          context.tr('{0} 部海报缺失或下载失败，已保留片名占位；可重新生成以重试。', [_missing]),
         ),
-        Text(
-          context.tr('图片总大小：{0}', [
-            formatSize(
-              result.files
-                  .fold<int>(0, (sum, file) => sum + file.bytes)
-                  .toDouble(),
-            ),
-          ]),
+      Builder(
+        builder: (anchor) => OutlinedButton.icon(
+          onPressed: _sharing ? null : () => _share(anchor, result.files),
+          icon: const Icon(CupertinoIcons.share),
+          label: Text(context.tr('分享全部')),
         ),
-        if (_missing > 0)
-          InlineStatus(
-            StatusKind.info,
-            context.tr('{0} 部海报缺失或下载失败，已保留片名占位；可重新生成以重试。', [_missing]),
-          ),
-        Builder(
-          builder: (anchor) => OutlinedButton.icon(
-            onPressed: _sharing ? null : () => _share(anchor, result.files),
-            icon: const Icon(CupertinoIcons.share),
-            label: Text(context.tr('分享全部')),
-          ),
-        ),
-      ],
+      ),
     ],
   );
 
@@ -354,7 +381,6 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
         ),
         onChanged: (_) => setState(_discardResult),
       ),
-      const SizedBox(height: 8),
       Wrap(
         spacing: 8,
         runSpacing: 4,
@@ -446,23 +472,16 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
         children: [
           Expanded(
             child: CustomScrollView(
+              controller: _scroll,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  sliver: SliverList.list(
-                    children: [
-                      _contentGroup(result),
-                      _formatGroup(),
-                      _splitGroup(),
-                      Glass(
-                        effect: GlassEffect.panel,
-                        padding: EdgeInsets.zero,
-                        child: _exportNotes(),
-                      ),
-                    ],
+                if (result != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      child: _resultGroup(result),
+                    ),
                   ),
-                ),
                 if (result != null)
                   SliverList.builder(
                     itemCount: previewRows.length,
@@ -521,6 +540,21 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
                       );
                     },
                   ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  sliver: SliverList.list(
+                    children: [
+                      _contentGroup(),
+                      _formatGroup(),
+                      _splitGroup(),
+                      Glass(
+                        effect: GlassEffect.panel,
+                        padding: EdgeInsets.zero,
+                        child: _exportNotes(),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -565,6 +599,7 @@ class _ExportGroup extends StatelessWidget {
       effect: GlassEffect.panel,
       padding: const EdgeInsets.all(16),
       child: Column(
+        spacing: 8,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
@@ -575,7 +610,6 @@ class _ExportGroup extends StatelessWidget {
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
-          const SizedBox(height: 8),
           ...children,
         ],
       ),

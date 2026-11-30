@@ -126,6 +126,11 @@ void main() {
     await tester.tap(find.widgetWithText(MediaCard, 'Alpha'));
     await capture('detail-back');
     expect(find.byType(DetailPage), findsOneWidget);
+    await tester.tap(find.byTooltip('收藏'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('取消收藏'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(app.fixture.calls.where((c) => c.kind == 'favorite').single.params['value'], isTrue);
     await tester.tap(find.byType(GlassBackButton));
     await tester.pumpAndSettle();
     expect(find.byType(DetailPage), findsNothing);

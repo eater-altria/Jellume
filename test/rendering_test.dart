@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
@@ -14,12 +15,23 @@ import 'package:jellume/ui/home.dart';
 import 'support/fixture_api.dart';
 
 class _SynopsisApi extends FixtureApi {
-  final movie = MediaItem({
-    'Id': 'short-film',
-    'Type': 'Movie',
-    'Name': '合成影片',
-    'Overview': '这段影片简介在宽屏可以完整显示，在窄屏大字号下需要展开。' * 3,
-  });
+  final MediaItem movie;
+  _SynopsisApi([MediaItem? custom])
+    : movie =
+          custom ??
+          MediaItem({
+            'Id': 'short-film',
+            'Type': 'Movie',
+            'Name': '合成影片',
+            'Overview': '这段影片简介在宽屏可以完整显示，在窄屏大字号下需要展开。' * 3,
+          });
+  Completer<void>? pendingFavorite;
+  @override
+  Future<void> favorite(String id, bool value, RequestScope scope) async {
+    await super.favorite(id, value, scope);
+    await pendingFavorite?.future;
+  }
+
   @override
   Future<MediaItem> item(String id, RequestScope scope) async => movie;
   @override
@@ -89,6 +101,173 @@ void main() {
     },
   );
 
+  testWidgets(
+    'short landscape carousel lays out a long title below the arrows and remains swipeable',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(640, 320);
+      tester.view.padding = const FakeViewPadding(top: 8, bottom: 12);
+      tester.view.viewPadding = const FakeViewPadding(top: 8, bottom: 12);
+      await tester.binding.setSurfaceSize(const Size(640, 320));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      SharedPreferences.setMockInitialValues({});
+      final app = FixtureApp(
+        await SharedPreferences.getInstance(),
+        FixtureApi(),
+      );
+      addTearDown(app.dispose);
+      final first = media('A very long film title ' * 9);
+      final items = [first, media('Second film')];
+      MediaItem? selected;
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  HeroCarousel(
+                    server: fixtureServer,
+                    items: items,
+                    active: false,
+                    onChanged: (item) => selected = item,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text(first.name);
+      expect(
+        tester.getBottomLeft(find.byTooltip('下一张')).dy,
+        lessThanOrEqualTo(tester.getTopLeft(title).dy),
+      );
+      expect(
+        tester.getBottomLeft(find.text('查看详情')).dy,
+        lessThan(320),
+        reason:
+            'Hero bounds ${tester.getRect(find.byType(HeroCarousel))}, viewport ${MediaQuery.sizeOf(tester.element(title))}',
+      );
+      final bounds = tester.getRect(find.byType(PageView));
+      final start = Offset(bounds.right - 36, tester.getCenter(title).dy);
+      final gesture = await tester.startGesture(start);
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(Offset(-bounds.width * .15, 0));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(selected, items.last);
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('上一张'));
+      await tester.pumpAndSettle();
+      expect(selected, first);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'landscape detail shows play and toggles favorite without opening a sheet',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(640, 320);
+      tester.view.padding = const FakeViewPadding(top: 8, bottom: 12);
+      tester.view.viewPadding = const FakeViewPadding(top: 8, bottom: 12);
+      await tester.binding.setSurfaceSize(const Size(640, 320));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final api = _SynopsisApi(
+        MediaItem({
+          'Id': 'detail',
+          'Name': 'Synthetic film',
+          'Type': 'Movie',
+          'BackdropImageTags': ['synthetic'],
+          'CommunityRating': 8.2,
+        }),
+      );
+      final app = FixtureApp(await SharedPreferences.getInstance(), api)
+        ..settings['showPreviewImage'] = true;
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: DetailPage(server: fixtureServer, initial: api.movie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.widgetWithText(FilledButton, '播放')).dy,
+        lessThan(320),
+        reason:
+            'Header ${tester.widget<SliverAppBar>(find.byType(SliverAppBar)).expandedHeight}, viewport ${MediaQuery.sizeOf(tester.element(find.byType(DetailPage)))}',
+      );
+      final rating = tester.widget<Text>(find.text('★ 8.2')).style!.color!;
+      expect(
+        1.05 / (.05 + rating.computeLuminance()),
+        greaterThanOrEqualTo(4.5),
+      );
+      await tester.tap(find.byTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(
+        api.calls.where((c) => c.kind == 'favorite').single.params['value'],
+        isTrue,
+      );
+      expect(app.current(fixtureServer, api.movie).favorite, isTrue);
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.tap(find.byTooltip('取消收藏'));
+      await tester.pumpAndSettle();
+      expect(app.current(fixtureServer, api.movie).favorite, isFalse);
+      final pending = api.pendingFavorite = Completer<void>();
+      await tester.tap(find.byTooltip('收藏'));
+      await tester.pump();
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (w) => w is IconButton && w.tooltip == '收藏',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      pending.completeError(
+        const FormatException('synthetic favorite failure'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('synthetic favorite failure'), findsOneWidget);
+      expect(app.current(fixtureServer, api.movie).favorite, isFalse);
+      api.pendingFavorite = null;
+      await tester.tap(find.byTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(app.current(fixtureServer, api.movie).favorite, isTrue);
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pumpAndSettle();
+      expect(find.text('从头播放'), findsOneWidget);
+      expect(find.text('标记为已观看'), findsOneWidget);
+      expect(find.text('收藏'), findsNothing);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(1200, 850);
+      await tester.binding.setSurfaceSize(const Size(1200, 850));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(FlexibleSpaceBar)).width, 1200);
+      expect(
+        tester.getTopLeft(find.byType(SelectableText).first).dx,
+        closeTo(200, 1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('synopsis disclosure follows available width and text size', (
     tester,
   ) async {
@@ -131,6 +310,93 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.text(api.movie.overview)).maxLines, 4);
   });
+
+  testWidgets(
+    'detail Android stretch paints page backdrop inside StretchEffect and keeps action buttons ungrouped',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      SharedPreferences.setMockInitialValues({});
+      final longMovie = MediaItem({
+        'Id': 'stretch-film',
+        'Type': 'Movie',
+        'Name': '合成影片',
+        'Overview': '这一段合成简介用于检查滚动时的页面背景。' * 60,
+        'People': [
+          {'Id': 'p1', 'Name': '演员甲', 'Role': '主演'},
+        ],
+      });
+      final api = _SynopsisApi(longMovie);
+      final app = FixtureApp(await SharedPreferences.getInstance(), api);
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            theme: ThemeData(
+              useMaterial3: true,
+              platform: TargetPlatform.android,
+            ),
+            home: DetailPage(server: fixtureServer, initial: longMovie),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // The page backdrop must sit inside Android's StretchEffect so glass
+      // action buttons sample the opaque page background during top pull, and
+      // nested horizontal lists must not duplicate Ambient.
+      expect(find.byType(Ambient), findsOneWidget);
+      final verticalStretch = find.byWidgetPredicate(
+        (w) => w is StretchEffect && w.axis == Axis.vertical,
+      );
+      expect(verticalStretch, findsOneWidget);
+      expect(
+        find.descendant(of: verticalStretch, matching: find.byType(Ambient)),
+        findsOneWidget,
+      );
+      // Back button stays outside CustomScrollView / StretchEffect.
+      expect(
+        find.descendant(
+          of: verticalStretch,
+          matching: find.byType(GlassBackButton),
+        ),
+        findsNothing,
+      );
+      // Action buttons inside the scroll view do not share a BackdropKey.
+      final playButton = find.widgetWithText(FilledButton, '播放');
+      expect(playButton, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: playButton,
+          matching: find.byType(liquid.GlassBackdropGroup),
+        ),
+        findsNothing,
+      );
+
+      // Verify Android top stretch activates cleanly during pull-down.
+      await tester.tap(find.text('展开简介'));
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(const Offset(195, 220));
+      await gesture.moveBy(const Offset(0, 40));
+      await gesture.moveBy(const Offset(0, 120));
+      await tester.pump();
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is StretchEffect &&
+              w.axis == Axis.vertical &&
+              w.stretchStrength.abs() > 0,
+        ),
+        findsOneWidget,
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'artwork decodes to cover/contain without stretching or upscaling',

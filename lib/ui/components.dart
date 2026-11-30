@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart'
     show SliverConstraints, SliverGridLayout;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
@@ -94,7 +95,7 @@ class Glass extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
-  final bool dark, prominent;
+  final bool dark, prominent, accentSurface;
   final GlassEffect effect;
 
   const Glass({
@@ -104,6 +105,7 @@ class Glass extends StatelessWidget {
     double? radius,
     this.dark = false,
     this.prominent = false,
+    this.accentSurface = false,
     this.effect = GlassEffect.full,
   }) : radius = radius ?? (effect == GlassEffect.playback ? 28 : 26);
 
@@ -120,7 +122,7 @@ class Glass extends StatelessWidget {
         ? liquid.LiquidGlassSettings.ios27Dark
         : liquid.LiquidGlassSettings.ios27Light;
     return material.copyWith(
-      glassColor: dark ? const Color(0x54121b26) : const Color(0x8cf5f8ff),
+      glassColor: dark ? const Color(0xb5121b26) : const Color(0xbff5f8ff),
       blur: 1.5,
       frost: 8,
       frostOpacity: .42,
@@ -169,16 +171,21 @@ class Glass extends StatelessWidget {
       _ => effect,
     };
     final shape = liquid.LiquidRoundedSuperellipse(borderRadius: radius);
+    final accent = Theme.of(context).colorScheme.surfaceTint;
+    final tintControl = accentSurface || effect == GlassEffect.navigation;
     final body = Material(
       type: MaterialType.transparency,
       child: Padding(padding: padding, child: child),
     );
+    final surface = tintControl && accent != Colors.white
+        ? ColoredBox(color: accent.withValues(alpha: .16), child: body)
+        : body;
     final content = glassForeground(
       context,
       dark,
       resolvedEffect == GlassEffect.panel
-          ? Theme(data: panelControlsTheme(context), child: body)
-          : body,
+          ? Theme(data: panelControlsTheme(context), child: surface)
+          : surface,
     );
     // The outer glass already sampled this backdrop. In particular, the
     // package's minimal renderer otherwise starts another backdrop filter.
@@ -210,7 +217,7 @@ class Glass extends StatelessWidget {
         : liquid.GlassQuality.standard;
     return liquid.GlassContainer(
       shape: shape,
-      useOwnLayer: true,
+      useOwnLayer: !navigation || !GlassNavigationGroup.matches(context, night),
       clipBehavior: Clip.antiAlias,
       quality: navigation || (panel && prominent) ? navigationQuality : quality,
       settings: panel
@@ -250,7 +257,10 @@ class Glass extends StatelessWidget {
 
 /// A clipped, light frosted surface for the controls on a carousel poster.
 class ArtworkControlGlass extends StatelessWidget {
-  static const foreground = Color(0xff17191c);
+  static Color foreground(BuildContext context) => glassControlForeground(
+    Theme.of(context).colorScheme,
+    brightness: Brightness.light,
+  );
   static const radius = 24.0;
   static final _frost = ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5);
   final Widget child;
@@ -258,10 +268,15 @@ class ArtworkControlGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tint = Color.lerp(
+      Colors.white,
+      Theme.of(context).colorScheme.surfaceTint,
+      .22,
+    )!;
     if (MediaQuery.highContrastOf(context)) {
       return Material(
         color: Colors.white,
-        shape: const StadiumBorder(side: BorderSide(color: foreground)),
+        shape: StadiumBorder(side: BorderSide(color: foreground(context))),
         clipBehavior: Clip.antiAlias,
         child: child,
       );
@@ -271,12 +286,16 @@ class ArtworkControlGlass extends StatelessWidget {
       child: BackdropFilter(
         filter: _frost,
         child: DecoratedBox(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              stops: [0, .48, 1],
-              colors: [Color(0xceffffff), Color(0x92ffffff), Color(0xb3ffffff)],
+              stops: const [0, .48, 1],
+              colors: [
+                tint.withValues(alpha: .91),
+                tint.withValues(alpha: .85),
+                tint.withValues(alpha: .87),
+              ],
             ),
           ),
           child: CustomPaint(
@@ -430,14 +449,12 @@ class Ambient extends StatelessWidget {
                   : contentBackground
                   ? .07
                   : (isDark(context) ? .16 : .24),
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35),
-                child: Artwork(
-                  url: image,
-                  fit: BoxFit.cover,
-                  retainFrame: true,
-                ),
-              ),
+              child:
+                  contentBackground &&
+                      !kIsWeb &&
+                      Theme.of(context).platform == TargetPlatform.android
+                  ? Artwork._ambient(url: image)
+                  : _ambientBlur(Artwork(url: image, retainFrame: true)),
             ),
           ),
         ),
@@ -446,7 +463,51 @@ class Ambient extends StatelessWidget {
   );
 }
 
+final _ambientImageFilter = ui.ImageFilter.blur(sigmaX: 35, sigmaY: 35);
+
+Widget _ambientBlur(Widget child) =>
+    ImageFiltered(imageFilter: _ambientImageFilter, child: child);
+
+class _AmbientStill extends StatefulWidget {
+  const _AmbientStill({required super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<_AmbientStill> createState() => _AmbientStillState();
+}
+
+class _AmbientStillState extends State<_AmbientStill>
+    with WidgetsBindingObserver {
+  final controller = SnapshotController()..allowSnapshotting = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    controller.allowSnapshotting = false;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SnapshotWidget(
+    controller: controller,
+    autoresize: true,
+    child: widget.child,
+  );
+}
+
 class Artwork extends StatelessWidget {
+  final bool _ambient;
   final bool retainFrame;
   final String? url;
   final BoxFit fit;
@@ -459,7 +520,15 @@ class Artwork extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
     this.fallback,
-  });
+  }) : _ambient = false;
+
+  const Artwork._ambient({required this.url})
+    : _ambient = true,
+      retainFrame = true,
+      fit = BoxFit.cover,
+      alignment = Alignment.center,
+      fallback = null;
+
   @override
   Widget build(BuildContext context) {
     final empty =
@@ -482,7 +551,8 @@ class Artwork extends StatelessWidget {
             ),
           ),
         );
-    if (url == null) return empty;
+    final placeholder = _ambient ? _ambientBlur(empty) : empty;
+    if (url == null) return placeholder;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final app = AppScope.select(context, (s) => s.active);
     final server = app?.active;
@@ -496,27 +566,48 @@ class Artwork extends StatelessWidget {
           account: account,
           headers: api?.resourceHeaders(Uri.parse(url!)) ?? const {},
         );
+        final decoded = size.isFinite && !size.isEmpty
+            ? ArtworkImage(
+                provider,
+                width: (size.width * pixelRatio).ceil(),
+                height: (size.height * pixelRatio).ceil(),
+                fit: fit,
+              )
+            : null;
+        final canSnapshot =
+            _ambient &&
+            decoded != null &&
+            decoded.width * decoded.height <= 3 * 1024 * 1024 &&
+            TickerMode.valuesOf(context).enabled &&
+            ModalRoute.isCurrentOf(context) != false;
         return Image(
           key: retainFrame ? ValueKey(account) : ValueKey(provider.identity),
-          image: size.isFinite && !size.isEmpty
-              ? ArtworkImage(
-                  provider,
-                  width: (size.width * pixelRatio).ceil(),
-                  height: (size.height * pixelRatio).ceil(),
-                  fit: fit,
-                )
-              : provider,
+          image: decoded ?? provider,
           fit: fit,
           alignment: alignment,
           gaplessPlayback: true,
           excludeFromSemantics: true,
-          errorBuilder: (_, _, _) => empty,
-          // After cache eviction Image may still hold this poster while the
-          // new stream is pending. Let that frame paint during the pop.
-          frameBuilder: (_, child, frame, _) =>
-              frame != null || (child is RawImage && child.image != null)
-              ? child
-              : empty,
+          errorBuilder: (_, _, _) => placeholder,
+          frameBuilder: (context, child, frame, _) {
+            // Keep a retained poster visible while its replacement is loading.
+            if (frame == null && !(child is RawImage && child.image != null)) {
+              return placeholder;
+            }
+            if (!_ambient) return child;
+            final filtered = _ambientBlur(child);
+            if (!canSnapshot ||
+                frame != 0 ||
+                child is! RawImage ||
+                child.image == null) {
+              return filtered;
+            }
+            // The Image widget keeps listening above the snapshot. A second
+            // decoded frame switches to the live blur on that same build.
+            return _AmbientStill(
+              key: ValueKey((child.image, child.invertColors)),
+              child: filtered,
+            );
+          },
         );
       },
     );
@@ -563,12 +654,42 @@ class PageTitle extends StatelessWidget {
           Glass(
             radius: 26,
             effect: GlassEffect.soft,
+            accentSurface: true,
             padding: EdgeInsets.zero,
             child: Row(mainAxisSize: MainAxisSize.min, children: actions),
           ),
       ],
     ),
   );
+}
+
+/// Renders side-by-side navigation controls with the same material together.
+class GlassNavigationGroup extends InheritedWidget {
+  final bool dark;
+
+  static bool matches(BuildContext context, bool dark) =>
+      context
+          .dependOnInheritedWidgetOfExactType<GlassNavigationGroup>()
+          ?.dark ==
+      dark;
+
+  factory GlassNavigationGroup({required bool dark, required Widget child}) {
+    final settings = Glass.navigationSettings(dark: dark);
+    return GlassNavigationGroup._(
+      dark: dark,
+      child: liquid.LiquidGlassLayer(
+        settings: settings,
+        shadows: dark ? const [] : settings.effectiveShadow,
+        child: liquid.LiquidGlassBlendGroup(blend: 0, child: child),
+      ),
+    );
+  }
+
+  const GlassNavigationGroup._({required this.dark, required super.child});
+
+  @override
+  bool updateShouldNotify(GlassNavigationGroup oldWidget) =>
+      dark != oldWidget.dark;
 }
 
 class GlassNavigationButton extends StatelessWidget {
@@ -636,6 +757,7 @@ class GlassHeader extends StatelessWidget {
               Glass(
                 radius: 24,
                 effect: GlassEffect.soft,
+                accentSurface: true,
                 padding: EdgeInsets.zero,
                 child: Row(mainAxisSize: MainAxisSize.min, children: actions),
               ),
@@ -788,7 +910,8 @@ class InlineStatus extends StatelessWidget {
 class FeedbackPane extends StatelessWidget {
   final String title;
   final GlassEffect effect;
-  final String? message;
+  final String? message, footnote;
+  final double bottomInset;
   final IconData icon;
   final VoidCallback? retry, onAction;
   final String? actionLabel;
@@ -796,6 +919,8 @@ class FeedbackPane extends StatelessWidget {
     super.key,
     required this.title,
     this.message,
+    this.footnote,
+    this.bottomInset = 0,
     this.icon = CupertinoIcons.film,
     this.retry,
     this.onAction,
@@ -807,7 +932,7 @@ class FeedbackPane extends StatelessWidget {
   Widget build(BuildContext context) => Center(
     child: SingleChildScrollView(
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: EdgeInsets.fromLTRB(28, 28, 28, bottomInset + 28),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 410),
           child: Glass(
@@ -849,6 +974,15 @@ class FeedbackPane extends StatelessWidget {
                   FilledButton(
                     onPressed: onAction ?? retry,
                     child: Text(actionLabel ?? context.tr('重试')),
+                  ),
+                ],
+                if (footnote != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    footnote!,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: secondaryText(context)),
                   ),
                 ],
               ],
@@ -927,13 +1061,20 @@ class GlassOptionButton extends StatelessWidget {
         onPressed: onPressed,
         style:
             TextButton.styleFrom(
-              foregroundColor: scheme.onSurface,
+              foregroundColor: selected
+                  ? scheme.primary
+                  : glassControlForeground(scheme),
               backgroundColor: contrast ? scheme.surface : Colors.transparent,
               minimumSize: const Size(48, 48),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             ).copyWith(
               backgroundBuilder: (context, states, child) => DecoratedBox(
-                decoration: panelSheen(context, 24, selected: selected),
+                decoration: panelSheen(
+                  context,
+                  24,
+                  selected: selected && !states.contains(WidgetState.disabled),
+                  control: !states.contains(WidgetState.disabled),
+                ),
                 child: child,
               ),
             ),
@@ -990,7 +1131,7 @@ class GlassPicker<T extends Object> extends StatelessWidget {
                       : const BoxDecoration(),
                   child: ListTile(
                     selected: selected,
-                    selectedColor: Theme.of(dialog).colorScheme.onSurface,
+                    selectedColor: Theme.of(dialog).colorScheme.primary,
                     title: Text(entry.value),
                     trailing: selected
                         ? const Icon(CupertinoIcons.checkmark, size: 20)
@@ -1010,6 +1151,10 @@ class GlassPicker<T extends Object> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = options.isEmpty
+        ? Theme.of(context).disabledColor
+        : scheme.primary;
     final button = InkWell(
       onTap: options.isEmpty ? null : () => open(context),
       borderRadius: BorderRadius.circular(22),
@@ -1032,13 +1177,13 @@ class GlassPicker<T extends Object> extends StatelessWidget {
                   options[value] ?? title,
                   textAlign: showTitle ? TextAlign.end : TextAlign.start,
                   style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
+                    color: foreground,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              const Icon(CupertinoIcons.chevron_down, size: 14),
+              Icon(CupertinoIcons.chevron_down, size: 14, color: foreground),
             ],
           ),
         ),
@@ -1051,6 +1196,7 @@ class GlassPicker<T extends Object> extends StatelessWidget {
           ? button
           : Glass(
               effect: GlassEffect.panel,
+              accentSurface: true,
               radius: 24,
               padding: EdgeInsets.zero,
               child: button,
@@ -1158,7 +1304,7 @@ class MediaCard extends StatelessWidget {
   final MediaItem item;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final bool landscape;
+  final bool landscape, horizontal;
   const MediaCard({
     super.key,
     required this.server,
@@ -1166,6 +1312,7 @@ class MediaCard extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.landscape = false,
+    this.horizontal = false,
   });
   @override
   Widget build(BuildContext context) {
@@ -1184,109 +1331,176 @@ class MediaCard extends StatelessWidget {
       ...metadata,
     ].where((part) => part.isNotEmpty).join(' · ');
     final hdr = app.flag('showHdrBadge') ? hdrLabel(videoStream(media)) : '';
+    final isNew = app.flag('showNewBadge') && isNewMedia(media);
+    final image = AspectRatio(
+      aspectRatio: landscape
+          ? 16 / 9
+          : horizontal && media.type == 'MusicAlbum'
+          ? 1
+          : 2 / 3,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x14516a8b),
+              blurRadius: 12,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            MediaArtworkFrame(
+              radius: 18,
+              child: Artwork(
+                url: previews.primary,
+                fallback: previews.fallback == null
+                    ? null
+                    : Artwork(url: previews.fallback),
+                fit: app.flag('thumbnailFill') ? BoxFit.cover : BoxFit.contain,
+              ),
+            ),
+            if (!horizontal && media.favorite)
+              const Positioned(
+                left: 7,
+                top: 7,
+                child: _Badge(icon: CupertinoIcons.star_fill),
+              ),
+            if (!horizontal && media.played)
+              const Positioned(
+                right: 7,
+                bottom: 7,
+                child: _Badge(icon: CupertinoIcons.checkmark),
+              ),
+            if (!horizontal && isNew)
+              Positioned(
+                left: media.favorite ? 36 : 7,
+                top: 7,
+                child: _Badge(text: context.tr('新')),
+              ),
+            if (!horizontal && hdr.isNotEmpty)
+              Positioned(left: 7, bottom: 7, child: _Badge(text: hdr)),
+            if (app.flag('showPlayProgress') && media.progress > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: LinearProgressIndicator(
+                  value: media.progress,
+                  minHeight: 3,
+                  backgroundColor: Colors.white30,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          landscape && !horizontal && media.seriesName.isNotEmpty
+              ? media.seriesName
+              : media.localizedName(context.strings),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            height: 1.35,
+          ),
+        ),
+        if (caption.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              caption,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                color: secondaryText(context),
+                height: 1.4,
+              ),
+            ),
+          ),
+        if (horizontal &&
+            (hdr.isNotEmpty || media.favorite || media.played || isNew))
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: IconTheme(
+              data: IconThemeData(size: 15, color: secondaryText(context)),
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: secondaryText(context),
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (hdr.isNotEmpty) Text(hdr),
+                    if (media.favorite)
+                      Icon(
+                        CupertinoIcons.star_fill,
+                        semanticLabel: context.tr('收藏'),
+                      ),
+                    if (media.played)
+                      Icon(
+                        CupertinoIcons.checkmark_circle,
+                        semanticLabel: context.tr('已观看'),
+                      ),
+                    if (isNew) Text(context.tr('新')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
     return Semantics(
       button: true,
       label: media.localizedDisplayTitle(context.strings),
       child: PressableCard(
         onTap: onTap,
         onLongPress: onLongPress,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AspectRatio(
-              aspectRatio: landscape ? 16 / 9 : 2 / 3,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x14516a8b),
-                      blurRadius: 12,
-                      offset: Offset(0, 5),
-                    ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    MediaArtworkFrame(
-                      radius: 18,
-                      child: Artwork(
-                        url: previews.primary,
-                        fallback: previews.fallback == null
-                            ? null
-                            : Artwork(url: previews.fallback),
-                        fit: app.flag('thumbnailFill')
-                            ? BoxFit.cover
-                            : BoxFit.contain,
-                      ),
-                    ),
-                    if (media.favorite)
-                      const Positioned(
-                        left: 7,
-                        top: 7,
-                        child: _Badge(icon: CupertinoIcons.star_fill),
-                      ),
-                    if (media.played)
-                      const Positioned(
-                        right: 7,
-                        bottom: 7,
-                        child: _Badge(icon: CupertinoIcons.checkmark),
-                      ),
-                    if (app.flag('showNewBadge') && isNewMedia(media))
-                      Positioned(
-                        left: media.favorite ? 36 : 7,
-                        top: 7,
-                        child: _Badge(text: context.tr('新')),
-                      ),
-                    if (hdr.isNotEmpty)
-                      Positioned(left: 7, bottom: 7, child: _Badge(text: hdr)),
-                    if (app.flag('showPlayProgress') && media.progress > 0)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: LinearProgressIndicator(
-                          value: media.progress,
-                          minHeight: 3,
-                          backgroundColor: Colors.white30,
+        child: horizontal
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final artworkWidth = (constraints.maxWidth * .30).clamp(
+                    0.0,
+                    112.0,
+                  );
+                  return Row(
+                    children: [
+                      SizedBox(
+                        width: artworkWidth,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: artworkWidth * 1.25,
+                            ),
+                            child: image,
+                          ),
                         ),
                       ),
-                  ],
-                ),
+                      const SizedBox(width: 12),
+                      Expanded(child: label),
+                    ],
+                  );
+                },
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [image, const SizedBox(height: 9), label],
               ),
-            ),
-            const SizedBox(height: 9),
-            Text(
-              landscape && media.seriesName.isNotEmpty
-                  ? media.seriesName
-                  : media.localizedName(context.strings),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                height: 1.35,
-              ),
-            ),
-            if (caption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  caption,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: secondaryText(context),
-                    height: 1.4,
-                  ),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -1324,20 +1538,33 @@ class _Badge extends StatelessWidget {
 Future<void> mediaActions(
   BuildContext context,
   Server server,
-  MediaItem item,
-) async {
+  MediaItem item, {
+  VoidCallback? onRestart,
+}) async {
   final app = AppScope.of(context);
-  await sheet(context, _MediaActions(app: app, server: server, item: item));
+  await sheet(
+    context,
+    SingleChildScrollView(
+      child: _MediaActions(
+        app: app,
+        server: server,
+        item: item,
+        onRestart: onRestart,
+      ),
+    ),
+  );
 }
 
 class _MediaActions extends StatefulWidget {
   final AppState app;
   final Server server;
   final MediaItem item;
+  final VoidCallback? onRestart;
   const _MediaActions({
     required this.app,
     required this.server,
     required this.item,
+    this.onRestart,
   });
   @override
   State<_MediaActions> createState() => _MediaActionsState();
@@ -1358,22 +1585,12 @@ class _MediaActionsState extends State<_MediaActions> {
       busy = true;
       error = null;
     });
-    final item = widget.app.current(widget.server, widget.item);
     try {
-      if (favorite) {
-        await widget.app
-            .api(widget.server)
-            .favorite(item.id, !item.favorite, scope);
-      } else {
-        await widget.app
-            .api(widget.server)
-            .played(item.id, !item.played, scope);
-      }
-      scope.check();
-      widget.app.updateUserData(
+      await widget.app.toggleMediaStatus(
         widget.server,
-        item,
-        favorite ? {'IsFavorite': !item.favorite} : {'Played': !item.played},
+        widget.item,
+        scope,
+        favorite: favorite,
       );
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -1393,14 +1610,25 @@ class _MediaActionsState extends State<_MediaActions> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SheetHeader(item.localizedName(context.strings)),
-        ListTile(
-          enabled: !busy,
-          leading: Icon(
-            item.favorite ? CupertinoIcons.star_slash : CupertinoIcons.star,
+        if (widget.onRestart case final restart?)
+          ListTile(
+            enabled: !busy,
+            leading: const Icon(CupertinoIcons.restart),
+            title: Text(context.tr('从头播放')),
+            onTap: () {
+              Navigator.pop(context);
+              restart();
+            },
           ),
-          title: Text(item.favorite ? context.tr('取消收藏') : context.tr('收藏')),
-          onTap: () => save(true),
-        ),
+        if (widget.onRestart == null)
+          ListTile(
+            enabled: !busy,
+            leading: Icon(
+              item.favorite ? CupertinoIcons.star_slash : CupertinoIcons.star,
+            ),
+            title: Text(item.favorite ? context.tr('取消收藏') : context.tr('收藏')),
+            onTap: () => save(true),
+          ),
         ListTile(
           enabled: !busy,
           leading: const Icon(CupertinoIcons.checkmark_circle),

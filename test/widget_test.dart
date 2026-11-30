@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/ui/settings_material.dart';
+import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/tab_bar_glass.dart';
 
 void main() {
@@ -34,6 +35,57 @@ void main() {
       lessThan(tester.getTopLeft(find.byType(TabBarGlass)).dy),
     );
   });
+
+  testWidgets(
+    'empty tabs clear the measured bar and keep only the safe inset on tablet',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 650);
+      tester.view.padding = const FakeViewPadding(bottom: 42);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      SharedPreferences.setMockInitialValues({});
+      final app = AppState(await SharedPreferences.getInstance())
+        ..settings['language'] = 'zh-Hans';
+      addTearDown(app.dispose);
+      await tester.pumpWidget(JellumeApp(app: app));
+      await tester.pumpAndSettle();
+      final bar = find.byType(TabBarGlass);
+      for (final name in ['首页', '服务器', '搜索', '记录']) {
+        await tester.tap(find.descendant(of: bar, matching: find.text(name)));
+        await tester.pumpAndSettle();
+        final pane = find.byType(FeedbackPane);
+        final scroll = tester
+            .state<ScrollableState>(
+              find.descendant(of: pane, matching: find.byType(Scrollable)),
+            )
+            .position;
+        scroll.jumpTo(scroll.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<FeedbackPane>(pane).bottomInset,
+          closeTo(650 - tester.getTopLeft(bar).dy + 2, .1),
+        );
+        expect(
+          tester
+              .getBottomLeft(
+                find.descendant(of: pane, matching: find.byType(FilledButton)),
+              )
+              .dy,
+          lessThan(tester.getTopLeft(bar).dy),
+        );
+      }
+      tester.view.physicalSize = const Size(1024, 768);
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      expect(
+        tester.widget<FeedbackPane>(find.byType(FeedbackPane)).bottomInset,
+        42,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('home and search empty states open the add server form', (
     tester,

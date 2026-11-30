@@ -302,16 +302,22 @@ class _SettingsDetailState extends State<SettingsDetail> {
     }
   }
 
+  TextStyle? get rowStyle => Theme.of(context).textTheme.bodyLarge;
+  TextStyle? get descriptionStyle =>
+      Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(color: secondaryText(context), height: 1.5);
+
   Widget toggle(AppState app, String key, String title, [String? subtitle]) {
     final value = app.flag(key);
     void change(bool next) => app.setSetting(key, next);
-    final label = Text(title, style: const TextStyle(fontSize: 14));
+    final label = Text(title, style: rowStyle);
     final description = subtitle == null
         ? null
-        : Text(subtitle, style: const TextStyle(fontSize: 11, height: 1.6));
+        : Text(subtitle, style: descriptionStyle);
     if (MediaQuery.highContrastOf(context) ||
         MediaQuery.disableAnimationsOf(context)) {
       return SwitchListTile.adaptive(
+        activeTrackColor: Theme.of(context).colorScheme.primary,
         title: label,
         subtitle: description,
         value: value,
@@ -375,9 +381,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
             LayoutBuilder(
               builder: (context, constraints) => Row(
                 children: [
-                  Expanded(
-                    child: Text(title, style: const TextStyle(fontSize: 14)),
-                  ),
+                  Expanded(child: Text(title, style: rowStyle)),
                   ConstrainedBox(
                     constraints: BoxConstraints(
                       maxWidth: constraints.maxWidth * .5,
@@ -385,10 +389,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                     child: Text(
                       '${((pending ?? app.value(key)) * scale).toStringAsFixed(unit == '%' ? 0 : 1)}$unit',
                       textAlign: TextAlign.right,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: secondaryText(context),
-                      ),
+                      style: descriptionStyle,
                     ),
                   ),
                 ],
@@ -413,14 +414,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
 
   Widget note(String text) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 12,
-        height: 1.55,
-        color: secondaryText(context),
-      ),
-    ),
+    child: Text(text, style: descriptionStyle),
   );
 
   Widget group(String title, List<Widget> children) => Column(
@@ -457,54 +451,66 @@ class _SettingsDetailState extends State<SettingsDetail> {
             [context.tr('跟随系统'), context.tr('浅色'), context.tr('深色')],
             values: ['system', 'light', 'dark'],
           ),
-          ListTile(
-            title: Text(context.tr('主题强调色'), style: TextStyle(fontSize: 14)),
-          ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final columns =
-                    constraints.maxWidth >= accentPresets.length * 44
-                    ? accentPresets.length
-                    : 4;
-                return Wrap(
-                  children: [
-                    for (final color in accentPresets)
-                      SizedBox(
-                        width: constraints.maxWidth / columns,
-                        height: 44,
-                        child: Semantics(
-                          label: context.tr('强调色 {0}', [
-                            color.toRadixString(16),
-                          ]),
-                          selected: app.settings['accentColor'] == color,
-                          button: true,
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => app.setSetting('accentColor', color),
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: CircleAvatar(
-                                radius: 16,
-                                backgroundColor: Color(color),
-                                child: app.settings['accentColor'] == color
-                                    ? Icon(
-                                        CupertinoIcons.checkmark,
-                                        color: contrastingForeground(
-                                          Color(color),
-                                        ),
-                                        size: 18,
-                                      )
-                                    : null,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.tr('主题强调色'), style: rowStyle),
+                const SizedBox(height: 6),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns =
+                        constraints.maxWidth >= accentPresets.length * 44
+                        ? accentPresets.length
+                        : 4;
+                    return Wrap(
+                      children: [
+                        for (final color in accentPresets)
+                          SizedBox(
+                            width: constraints.maxWidth / columns,
+                            height: 44,
+                            child: Semantics(
+                              label: context.tr('强调色 {0}', [
+                                color.toRadixString(16),
+                              ]),
+                              selected: app.settings['accentColor'] == color,
+                              button: true,
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () =>
+                                    app.setSetting('accentColor', color),
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Color(color),
+                                      border: color == Colors.white.toARGB32()
+                                          ? Border.all(color: Colors.black26)
+                                          : null,
+                                    ),
+                                    child: app.settings['accentColor'] == color
+                                        ? Icon(
+                                            CupertinoIcons.checkmark,
+                                            color: contrastingForeground(
+                                              Color(color),
+                                            ),
+                                            size: 18,
+                                          )
+                                        : null,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                  ],
-                );
-              },
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
           ),
           choices(
@@ -530,17 +536,14 @@ class _SettingsDetailState extends State<SettingsDetail> {
                 ClientIdentity.version,
                 ClientIdentity.device,
               ]),
-              style: TextStyle(fontSize: 12),
+              style: descriptionStyle,
             ),
           ),
         ]),
         group(context.tr('设备之间'), [
           ListTile(
             leading: const Icon(CupertinoIcons.cloud),
-            title: Text(
-              context.tr('WebDAV 服务器同步'),
-              style: TextStyle(fontSize: 14),
-            ),
+            title: Text(context.tr('WebDAV 服务器同步'), style: rowStyle),
             trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
             onTap: () => Navigator.push(
               context,
@@ -600,7 +603,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(
                       updateMessage!.resolve(context.strings),
-                      style: const TextStyle(fontSize: 12, height: 1.6),
+                      style: descriptionStyle,
                     ),
                   ),
                 if (releaseVersion != null)
@@ -724,15 +727,12 @@ class _SettingsDetailState extends State<SettingsDetail> {
       'gesture' => [
         group(context.tr('触屏操作'), [
           ListTile(
-            title: Text(
-              context.tr('轻点显示 / 隐藏控件'),
-              style: TextStyle(fontSize: 14),
-            ),
+            title: Text(context.tr('轻点显示 / 隐藏控件'), style: rowStyle),
             subtitle: Text(
               context.tr(
                 '双击画面暂停 / 播放；长按左右两侧临时变速；左侧上下滑动调亮度，右侧调系统媒体音量，最高 100%；屏幕顶部为调节死区',
               ),
-              style: TextStyle(fontSize: 11),
+              style: descriptionStyle,
             ),
           ),
           slider(

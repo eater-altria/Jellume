@@ -72,11 +72,15 @@ void main() {
                   .first,
             )
             .position;
-        Future<void> roundTrip() async {
+        var gesture = 0;
+        Future<void> roundTrip({bool sampleSurface = false}) async {
           for (final direction in [-1.0, 1.0]) {
             final before = position.pixels;
+            final marker = '$name/${gesture++}';
+            if (sampleSurface) debugPrint('BROWSE_BENCH_BEGIN $marker');
             await tester.fling(view, Offset(0, 320 * direction), 3200);
             await tester.pumpAndSettle(const Duration(milliseconds: 8));
+            if (sampleSurface) debugPrint('BROWSE_BENCH_END $marker');
             expect((position.pixels - before).abs(), greaterThan(20));
           }
         }
@@ -84,7 +88,7 @@ void main() {
         await roundTrip();
         await binding.watchPerformance(() async {
           for (var i = 0; i < 4; i++) {
-            await roundTrip();
+            await roundTrip(sampleSurface: true);
           }
         }, reportKey: name);
       }

@@ -13,6 +13,7 @@ import '../core/models.dart';
 import '../ui/components.dart';
 import '../ui/playback_glass.dart';
 import '../ui/detail.dart';
+import '../ui/theme.dart';
 import 'danmaku.dart';
 import 'session.dart';
 import '../core/subscription/controller.dart';
@@ -253,28 +254,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     hide?.cancel();
     await sheet(
       context,
-      Theme(
-        data: ThemeData.dark(useMaterial3: true).copyWith(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.white,
-            brightness: Brightness.dark,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SheetHeader(title),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: children,
-                ),
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetHeader(title),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: children,
               ),
             ),
-            const SizedBox(height: 16),
-          ],
-        ),
+          ),
+          const SizedBox(height: 16),
+        ],
       ),
       dark: true,
       effect: GlassEffect.playback,
@@ -396,108 +389,105 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     hide?.cancel();
     await sheet(
       context,
-      Theme(
-        data: ThemeData.dark(useMaterial3: true),
-        child: StatefulBuilder(
-          builder: (context, local) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SheetHeader(context.tr('弹幕来源')),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (danmakuLoading) const LinearProgressIndicator(),
-                      if (danmakuError != null)
-                        Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Text(
-                            danmakuError is AppMessage
-                                ? (danmakuError as AppMessage).resolve(
-                                    context.strings,
-                                  )
-                                : readableError(danmakuError!, context.strings),
-                          ),
-                        ),
-                      ListTile(
-                        title: Text(context.tr('{0} 条弹幕', [comments.length])),
-                        subtitle: Text(
-                          selectedChoice == null
-                              ? context.tr('服务器插件 / 当前导入')
-                              : '${selectedChoice!['episode']} · ${selectedChoice!['title']}',
+      StatefulBuilder(
+        builder: (context, local) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SheetHeader(context.tr('弹幕来源')),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (danmakuLoading) const LinearProgressIndicator(),
+                    if (danmakuError != null)
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          danmakuError is AppMessage
+                              ? (danmakuError as AppMessage).resolve(
+                                  context.strings,
+                                )
+                              : readableError(danmakuError!, context.strings),
                         ),
                       ),
-                      ListTile(
-                        title: Text(context.tr('重新获取弹幕')),
-                        leading: const Icon(CupertinoIcons.arrow_clockwise),
-                        onTap: () async {
-                          await loadDanmaku();
-                          if (context.mounted) local(() {});
-                        },
+                    ListTile(
+                      title: Text(context.tr('{0} 条弹幕', [comments.length])),
+                      subtitle: Text(
+                        selectedChoice == null
+                            ? context.tr('服务器插件 / 当前导入')
+                            : '${selectedChoice!['episode']} · ${selectedChoice!['title']}',
                       ),
-                      ListTile(
-                        title: Text(context.tr('搜索自定义 API 来源')),
-                        leading: const Icon(CupertinoIcons.search),
-                        onTap: () async {
-                          await loadDanmaku(search: true);
-                          if (context.mounted) local(() {});
-                        },
-                      ),
-                      ListTile(
-                        title: Text(context.tr('导入 XML 文件')),
-                        leading: const Icon(CupertinoIcons.folder),
-                        onTap: () async {
-                          final result = await FilePicker.platform.pickFiles(
-                            type: FileType.custom,
-                            allowedExtensions: ['xml', 'json'],
-                            withData: true,
-                          );
-                          if (result == null || !mounted) return;
-                          try {
-                            final bytes = result.files.single.bytes;
-                            if (bytes == null) return;
-                            final owner = session;
-                            final parsed = await parseDanmakuFile(bytes);
-                            if (!mounted ||
-                                !context.mounted ||
-                                owner != session ||
-                                exiting ||
-                                switching) {
-                              return;
-                            }
-                            comments = parsed;
-                            selectedChoice = null;
-                            danmakuError = null;
-                            session!.app.setSetting('danmakuEnabled', true);
-                            setState(() {});
-                            if (context.mounted) local(() {});
-                          } catch (e) {
-                            danmakuError = e;
-                            if (context.mounted) local(() {});
+                    ),
+                    ListTile(
+                      title: Text(context.tr('重新获取弹幕')),
+                      leading: const Icon(CupertinoIcons.arrow_clockwise),
+                      onTap: () async {
+                        await loadDanmaku();
+                        if (context.mounted) local(() {});
+                      },
+                    ),
+                    ListTile(
+                      title: Text(context.tr('搜索自定义 API 来源')),
+                      leading: const Icon(CupertinoIcons.search),
+                      onTap: () async {
+                        await loadDanmaku(search: true);
+                        if (context.mounted) local(() {});
+                      },
+                    ),
+                    ListTile(
+                      title: Text(context.tr('导入 XML 文件')),
+                      leading: const Icon(CupertinoIcons.folder),
+                      onTap: () async {
+                        final result = await FilePicker.platform.pickFiles(
+                          type: FileType.custom,
+                          allowedExtensions: ['xml', 'json'],
+                          withData: true,
+                        );
+                        if (result == null || !mounted) return;
+                        try {
+                          final bytes = result.files.single.bytes;
+                          if (bytes == null) return;
+                          final owner = session;
+                          final parsed = await parseDanmakuFile(bytes);
+                          if (!mounted ||
+                              !context.mounted ||
+                              owner != session ||
+                              exiting ||
+                              switching) {
+                            return;
                           }
+                          comments = parsed;
+                          selectedChoice = null;
+                          danmakuError = null;
+                          session!.app.setSetting('danmakuEnabled', true);
+                          setState(() {});
+                          if (context.mounted) local(() {});
+                        } catch (e) {
+                          danmakuError = e;
+                          if (context.mounted) local(() {});
+                        }
+                      },
+                    ),
+                    ...choices.map(
+                      (choice) => ListTile(
+                        title: Text(string(choice['episode'])),
+                        subtitle: Text(string(choice['title'])),
+                        trailing: choice['id'] == selectedChoice?['id']
+                            ? const Icon(CupertinoIcons.checkmark)
+                            : null,
+                        onTap: () async {
+                          await loadDanmaku(choice: choice);
+                          if (context.mounted) local(() {});
                         },
                       ),
-                      ...choices.map(
-                        (choice) => ListTile(
-                          title: Text(string(choice['episode'])),
-                          subtitle: Text(string(choice['title'])),
-                          trailing: choice['id'] == selectedChoice?['id']
-                              ? const Icon(CupertinoIcons.checkmark)
-                              : null,
-                          onTap: () async {
-                            await loadDanmaku(choice: choice);
-                            if (context.mounted) local(() {});
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+          ],
         ),
       ),
       dark: true,
@@ -891,7 +881,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 child: IconButton(
                                   tooltip: context.tr('关闭播放'),
                                   onPressed: exit,
-                                  color: Colors.white,
                                   icon: const Icon(CupertinoIcons.xmark),
                                 ),
                               ),
@@ -939,6 +928,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                       listenable: s.progress,
                                       builder: (context, _) {
                                         final state = s.player.state;
+                                        final accent = glassControlForeground(
+                                          Theme.of(context).colorScheme,
+                                        );
                                         final duration = state
                                             .duration
                                             .inMilliseconds
@@ -992,11 +984,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                             .inMilliseconds
                                                             .toDouble()
                                                             .clamp(0, duration),
-                                                  activeColor: Colors.white,
-                                                  secondaryActiveColor: Colors
-                                                      .white
+                                                  activeColor: accent,
+                                                  secondaryActiveColor: accent
                                                       .withValues(alpha: .38),
-                                                  inactiveColor: Colors.white
+                                                  inactiveColor: accent
                                                       .withValues(alpha: .18),
                                                   onChangeStart: (_) {
                                                     hide?.cancel();
@@ -1100,7 +1091,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                     exiting
                                                 ? null
                                                 : enterPictureInPicture,
-                                            color: Colors.white,
                                             icon: const Icon(
                                               Icons.picture_in_picture_alt,
                                             ),
@@ -1118,7 +1108,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             }
                                             activity();
                                           },
-                                          color: Colors.white,
                                           icon: Icon(
                                             s.app.flag('danmakuEnabled')
                                                 ? CupertinoIcons.text_bubble
@@ -1129,7 +1118,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                           IconButton(
                                             tooltip: context.tr('字幕'),
                                             onPressed: subtitles,
-                                            color: Colors.white,
                                             icon: const Icon(
                                               CupertinoIcons.captions_bubble,
                                             ),
@@ -1137,7 +1125,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                         IconButton(
                                           tooltip: context.tr('更多播放设置'),
                                           onPressed: more,
-                                          color: Colors.white,
                                           icon: const Icon(
                                             CupertinoIcons.ellipsis,
                                           ),
@@ -1145,7 +1132,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                         IconButton(
                                           tooltip: context.tr('横竖屏切换'),
                                           onPressed: fullscreen,
-                                          color: Colors.white,
                                           icon: const Icon(
                                             CupertinoIcons.fullscreen,
                                           ),

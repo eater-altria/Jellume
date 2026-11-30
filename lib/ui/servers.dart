@@ -11,7 +11,8 @@ import 'theme.dart';
 
 class ServersPage extends StatelessWidget {
   final void Function(Server) open;
-  const ServersPage({super.key, required this.open});
+  final double bottomInset;
+  const ServersPage({super.key, this.bottomInset = 0, required this.open});
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => (s.active, s.revision))!;
@@ -30,68 +31,19 @@ class ServersPage extends StatelessWidget {
         ),
         Expanded(
           child: app.servers.isEmpty
-              ? SingleChildScrollView(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(22, 30, 22, 30),
-                    child: Glass(
-                      effect: GlassEffect.scrolling,
-                      prominent: true,
-                      child: Column(
-                        children: [
-                          Container(
-                            width: 82,
-                            height: 82,
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surfaceTint
-                                  .withValues(alpha: .09),
-                              borderRadius: BorderRadius.circular(25),
-                            ),
-                            child: Icon(
-                              CupertinoIcons.square_stack_3d_up,
-                              size: 40,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 26),
-                          Text(
-                            context.tr('连接你的媒体世界'),
-                            style: TextStyle(
-                              fontSize: 25,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            context.tr(
-                              '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              height: 1.8,
-                              color: secondaryText(context),
-                            ),
-                          ),
-                          const SizedBox(height: 28),
-                          FilledButton.icon(
-                            onPressed: () => ServerForm.show(context),
-                            icon: const Icon(CupertinoIcons.plus, size: 18),
-                            label: Text(context.tr('添加服务器')),
-                          ),
-                          const SizedBox(height: 18),
-                          Text(
-                            context.tr('支持反向代理与多个账号'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: secondaryText(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+              ? FeedbackPane(
+                  bottomInset: bottomInset,
+                  title: context.tr('连接你的媒体世界'),
+                  message: context.tr(
+                    '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
                   ),
+                  footnote: context.tr('支持反向代理与多个账号'),
+                  icon: CupertinoIcons.square_stack_3d_up,
+                  actionLabel: context.tr('添加服务器'),
+                  onAction: () => ServerForm.show(context),
                 )
               : ReorderableListView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
+                  padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 12),
                   itemCount: app.servers.length,
                   onReorderItem: (oldIndex, newIndex) async {
                     final next = [...app.servers];
@@ -112,6 +64,7 @@ class ServersPage extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 16),
                       child: Glass(
                         effect: GlassEffect.scrolling,
+                        accentSurface: true,
                         padding: EdgeInsets.zero,
                         child: ListTile(
                           contentPadding: const EdgeInsets.symmetric(

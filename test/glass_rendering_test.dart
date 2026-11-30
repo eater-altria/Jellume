@@ -5,10 +5,77 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/theme.dart';
 import 'package:jellume/ui/media_artwork_frame.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
 void main() {
+  testWidgets(
+    'accented controls stay legible over extreme artwork and video frames',
+    (tester) async {
+      const key = ValueKey('playback action');
+      for (final preset in accentPresets) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: createAppTheme(Color(preset), Brightness.light),
+            home: Column(
+              children: [
+                const ArtworkControlGlass(
+                  child: SizedBox.square(dimension: 48),
+                ),
+                Glass(
+                  effect: GlassEffect.playback,
+                  dark: true,
+                  child: IconButton(
+                    onPressed: () {},
+                    icon: const Icon(Icons.play_arrow, key: key),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final poster = find.byType(ArtworkControlGlass);
+        final playback = find.byType(Glass);
+        for (final (control, foreground, backdrop) in [
+          (
+            poster,
+            ArtworkControlGlass.foreground(tester.element(poster)),
+            Colors.black,
+          ),
+          (
+            playback,
+            IconTheme.of(tester.element(find.byKey(key))).color!,
+            Colors.white,
+          ),
+        ]) {
+          final decoration = tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: control,
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((box) => box.decoration)
+              .whereType<BoxDecoration>()
+              .singleWhere((box) => box.gradient != null);
+          for (final stop in decoration.gradient!.colors) {
+            final surface =
+                Color.alphaBlend(stop, backdrop).computeLuminance() + .05;
+            final ink = foreground.computeLuminance() + .05;
+            expect(
+              ink > surface ? ink / surface : surface / ink,
+              greaterThanOrEqualTo(4.5),
+              reason:
+                  'accent ${preset.toRadixString(16)} over $backdrop',
+            );
+          }
+        }
+      }
+    },
+  );
+
   testWidgets(
     'media card refracts the artwork rim and leaves its centre clear',
     (tester) async {
@@ -118,6 +185,7 @@ void main() {
       final capture = GlobalKey();
       Future<void> scene({
         Color backdrop = Colors.blue,
+        Color accent = Colors.white,
         bool contrast = false,
         bool dark = false,
         bool prominent = false,
@@ -126,6 +194,7 @@ void main() {
       }) async {
         await tester.pumpWidget(
           MaterialApp(
+            theme: createAppTheme(accent, Brightness.light),
             home: MediaQuery(
               data: MediaQueryData(highContrast: contrast),
               child: Center(
@@ -243,6 +312,17 @@ void main() {
       await scene(effect: GlassEffect.navigation, dark: true, contrast: true);
       expect(find.byType(liquid.GlassContainer), findsNothing);
       expect(listEquals(solid, await pixels()), isTrue);
+
+      for (final highContrast in [false, true]) {
+        await scene(effect: GlassEffect.navigation, contrast: highContrast);
+        final neutral = await pixels();
+        await scene(
+          effect: GlassEffect.navigation,
+          contrast: highContrast,
+          accent: const Color(0xffbf5af2),
+        );
+        expect(listEquals(neutral, await pixels()), isFalse);
+      }
 
       for (final modal in [false, true]) {
         await scene(effect: GlassEffect.panel, prominent: modal);

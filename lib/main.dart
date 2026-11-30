@@ -237,7 +237,9 @@ class _MobileShellState extends State<MobileShell> {
 
   Widget _bottomBar(BuildContext context, {required bool liveLens}) {
     final dark = isDark(context);
-    final primary = dark ? Colors.white : const Color(0xff202020);
+    final scheme = Theme.of(context).colorScheme;
+    final primary = glassControlForeground(scheme);
+    final lensTint = Color.lerp(Colors.white, scheme.surfaceTint, .45)!;
     final secondary = dark ? const Color(0xffdedede) : const Color(0xff505050);
     final textScaler = MediaQuery.textScalerOf(context);
     if (liveLens) {
@@ -272,71 +274,74 @@ class _MobileShellState extends State<MobileShell> {
           rimLight: 1.55,
           refractiveIndex: 1.34,
         ),
-        interactionGlowColor: Colors.white.withValues(alpha: .25),
-        indicatorColor: Colors.white.withValues(alpha: dark ? .14 : .31),
+        interactionGlowColor: lensTint.withValues(alpha: .25),
+        indicatorColor: lensTint.withValues(alpha: dark ? .14 : .31),
         indicatorSettings: liquid.LiquidGlassSettings.ios27Indicator.copyWith(
           refractiveIndex: 1.32,
           thickness: 34,
           rimLight: 1.65,
           lightIntensity: .48,
           fresnelStrength: .55,
-          glassColor: Colors.white.withValues(alpha: dark ? .10 : .20),
+          glassColor: lensTint.withValues(alpha: dark ? .10 : .20),
           saturation: 1,
         ),
         quality: Glass.navigationQuality,
       );
     }
 
-    return Material(
-      type: MaterialType.transparency,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-        child: Row(
-          children: List.generate(labels.length, (i) {
-            final selected = tab == i;
-            final label = context.tr(labels[i]);
-            final color = selected ? primary : secondary;
-            return Expanded(
-              child: Semantics(
-                selected: selected,
-                button: true,
-                label: label,
-                child: DecoratedBox(
-                  decoration: selected
-                      ? selectionLens(context)
-                      : const BoxDecoration(),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(26),
-                    onTap: () => select(i),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(icons[i], size: 24, color: color),
-                          const SizedBox(height: 4),
-                          ExcludeSemantics(
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: color,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
+    return SizedBox(
+      height: TabBarGlass.height(textScaler),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: List.generate(labels.length, (i) {
+              final selected = tab == i;
+              final label = context.tr(labels[i]);
+              final color = selected ? primary : secondary;
+              return Expanded(
+                child: Semantics(
+                  selected: selected,
+                  button: true,
+                  label: label,
+                  child: DecoratedBox(
+                    decoration: selected
+                        ? selectionLens(context, lensTint)
+                        : const BoxDecoration(),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(26),
+                      onTap: () => select(i),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icons[i], size: 24, color: color),
+                            const SizedBox(height: 4),
+                            ExcludeSemantics(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: color,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-          }),
+              );
+            }),
+          ),
         ),
       ),
     );
@@ -349,32 +354,34 @@ class _MobileShellState extends State<MobileShell> {
     final wide = MediaQuery.sizeOf(context).width >= 700;
     final tabBarBottom =
         MediaQuery.paddingOf(context).bottom + TabBarGlass.bottomGap;
+    final bottomInset = wide
+        ? MediaQuery.paddingOf(context).bottom
+        : tabBarBottom +
+              TabBarGlass.height(MediaQuery.textScalerOf(context)) +
+              2;
     final pages = [
       HomePage(
+        bottomInset: bottomInset,
         key: ValueKey('home/${server?.id}/${server?.token.hashCode}'),
         server: server,
         active: tab == 0,
         search: () => select(2),
       ),
-      ServersPage(open: (_) => select(0)),
+      ServersPage(bottomInset: bottomInset, open: (_) => select(0)),
       SearchHistoryPage(
+        bottomInset: bottomInset,
         key: ValueKey('search/${server?.id}/${server?.token.hashCode}'),
         server: server,
         active: tab == 2,
       ),
       SearchHistoryPage(
+        bottomInset: bottomInset,
         key: ValueKey('history/${server?.id}/${server?.token.hashCode}'),
         server: server,
         history: true,
         active: tab == 3,
       ),
-      SettingsPage(
-        bottomInset: wide
-            ? 0
-            : tabBarBottom +
-                  TabBarGlass.height(MediaQuery.textScalerOf(context)) +
-                  2,
-      ),
+      SettingsPage(bottomInset: bottomInset),
     ];
     final liveLens =
         Glass.shadersReady &&

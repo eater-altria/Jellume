@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 const accentPresets = [
+  0xffffffff,
   0xff0a84ff,
   0xff30b0c7,
   0xff34c759,
   0xffbf5af2,
-  0xffff9f0a,
   0xffff6482,
   0xffff453a,
   0xff7d7aff,
@@ -15,6 +15,16 @@ const accentPresets = [
 
 Color contrastingForeground(Color background) =>
     background.computeLuminance() > .179 ? Colors.black : Colors.white;
+
+// Carousel lenses stay light over artwork and playback controls stay dark
+// over video, independently of the page brightness.
+Color glassControlForeground(ColorScheme scheme, {Brightness? brightness}) {
+  final dark = (brightness ?? scheme.brightness) == Brightness.dark;
+  final neutral = dark ? Colors.white : const Color(0xff202020);
+  return scheme.surfaceTint == Colors.white
+      ? neutral
+      : Color.lerp(neutral, scheme.surfaceTint, dark ? .42 : .36)!;
+}
 
 ThemeMode appThemeMode(String value) => switch (value) {
   'light' => ThemeMode.light,
@@ -100,7 +110,7 @@ BoxDecoration tabBarPlatter(BuildContext context) {
   );
 }
 
-BoxDecoration selectionLens(BuildContext context) {
+BoxDecoration selectionLens(BuildContext context, Color tint) {
   final night = isDark(context);
   return BoxDecoration(
     borderRadius: BorderRadius.circular(32),
@@ -108,8 +118,8 @@ BoxDecoration selectionLens(BuildContext context) {
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: [
-        Colors.white.withValues(alpha: night ? .25 : .82),
-        Colors.white.withValues(alpha: night ? .12 : .39),
+        tint.withValues(alpha: night ? .25 : .82),
+        tint.withValues(alpha: night ? .12 : .39),
       ],
     ),
     border: Border.all(color: Colors.white.withValues(alpha: night ? .32 : .9)),
@@ -123,10 +133,15 @@ BoxDecoration panelSheen(
   BuildContext context,
   double radius, {
   bool selected = false,
+  bool control = false,
 }) {
   final scheme = Theme.of(context).colorScheme;
   final dark = isDark(context);
-  final tint = selected ? scheme.surfaceTint : Colors.white;
+  final tint = selected
+      ? scheme.surfaceTint
+      : control
+      ? Color.lerp(Colors.white, scheme.surfaceTint, .38)!
+      : Colors.white;
   return BoxDecoration(
     borderRadius: BorderRadius.circular(radius),
     gradient: LinearGradient(
@@ -327,7 +342,44 @@ ThemeData createAppTheme(Color accent, Brightness brightness) {
   );
 }
 
+// A light host may rebuild its dark controls frequently as playback advances.
+final _darkGlassThemes = Expando<ThemeData>();
+
+ThemeData _darkGlassTheme(ThemeData host) {
+  final ink = glassControlForeground(
+    host.colorScheme,
+    brightness: Brightness.dark,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    platform: host.platform,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: host.colorScheme.surfaceTint,
+      brightness: Brightness.dark,
+      surfaceTint: host.colorScheme.surfaceTint,
+      primary: ink,
+      onPrimary: contrastingForeground(ink),
+    ),
+    listTileTheme: ListTileThemeData(iconColor: ink),
+  );
+}
+
 Widget glassForeground(BuildContext context, bool dark, Widget child) {
-  if (!dark || isDark(context)) return child;
-  return Theme(data: ThemeData.dark(useMaterial3: true), child: child);
+  final host = Theme.of(context);
+  final forceDark = dark && host.brightness == Brightness.light;
+  final theme = forceDark
+      ? (_darkGlassThemes[host] ??= _darkGlassTheme(host))
+      : host;
+  final controls = IconButtonTheme(
+    data: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        foregroundColor: glassControlForeground(theme.colorScheme),
+        disabledForegroundColor: theme.colorScheme.onSurface.withValues(
+          alpha: .38,
+        ),
+      ),
+    ),
+    child: child,
+  );
+  return forceDark ? Theme(data: theme, child: controls) : controls;
 }

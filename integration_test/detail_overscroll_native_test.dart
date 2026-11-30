@@ -10,6 +10,7 @@ import 'package:jellume/core/models.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/detail.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../test/support/fixture_api.dart';
@@ -71,40 +72,101 @@ void main() {
           .position;
       expect(scroll.maxScrollExtent, greaterThan(0));
 
-      // Sample the page background beside the short title throughout the pull.
+      // Sample the page background beside the title and the three glass action
+      // buttons throughout the pull to catch both darkening and chroma corruption.
       await binding.convertFlutterSurfaceToImage();
       await tester.pumpAndSettle();
-      Future<double> sample(String name) async {
+      Future<
+        ({double background, List<({double luma, double chroma})> buttons})
+      >
+      sample(String name) async {
         final title = tester.getRect(find.byType(SelectableText).first);
+        final actionRects = [
+          tester.getRect(find.widgetWithText(FilledButton, '播放')),
+          tester.getRect(find.byTooltip('收藏')),
+          tester.getRect(find.byTooltip('更多操作')),
+        ];
         final size = tester.view.physicalSize / tester.view.devicePixelRatio;
         final bytes = await binding.takeScreenshot('detail-pull-$name');
         final codec = await ui.instantiateImageCodec(Uint8List.fromList(bytes));
         final image = (await codec.getNextFrame()).image;
         try {
-          final x = ((size.width - 54) * image.width / size.width).round();
-          final y = (title.center.dy * image.height / size.height).round();
           final pixels = (await image.toByteData(
             format: ui.ImageByteFormat.rawRgba,
           ))!;
-          var sum = 0;
-          for (var row = y - 3; row <= y + 3; row++) {
-            for (var col = x - 3; col <= x + 3; col++) {
-              final i = (row * image.width + col) * 4;
-              sum +=
-                  pixels.getUint8(i) +
-                  pixels.getUint8(i + 1) +
-                  pixels.getUint8(i + 2);
+          double averageLuma(int cx, int cy, int radius) {
+            var sum = 0;
+            var count = 0;
+            for (var row = cy - radius; row <= cy + radius; row++) {
+              for (var col = cx - radius; col <= cx + radius; col++) {
+                final i = (row * image.width + col) * 4;
+                sum +=
+                    pixels.getUint8(i) +
+                    pixels.getUint8(i + 1) +
+                    pixels.getUint8(i + 2);
+                count++;
+              }
             }
+            return sum / (count * 3);
           }
-          return sum / (49 * 3);
+
+          ({double luma, double chroma}) inspectRect(Rect rect) {
+            final left = (rect.left * image.width / size.width).round() + 4;
+            final right = (rect.right * image.width / size.width).round() - 4;
+            final top = (rect.top * image.height / size.height).round() + 4;
+            final bottom =
+                (rect.bottom * image.height / size.height).round() - 4;
+            var sum = 0;
+            var count = 0;
+            var maxChroma = 0;
+            for (var row = top; row <= bottom; row += 2) {
+              for (var col = left; col <= right; col += 2) {
+                final i = (row * image.width + col) * 4;
+                final r = pixels.getUint8(i);
+                final g = pixels.getUint8(i + 1);
+                final b = pixels.getUint8(i + 2);
+                final hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                final lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                if (hi - lo > maxChroma) maxChroma = hi - lo;
+                sum += r + g + b;
+                count++;
+              }
+            }
+            return (luma: sum / (count * 3), chroma: maxChroma.toDouble());
+          }
+
+          final x = ((size.width - 54) * image.width / size.width).round();
+          final y = (title.center.dy * image.height / size.height).round();
+          return (
+            background: averageLuma(x, y, 3),
+            buttons: [for (final rect in actionRects) inspectRect(rect)],
+          );
         } finally {
           image.dispose();
           codec.dispose();
         }
       }
 
+      final actions = find.byType(GlassNavigationGroup);
+      final viewWidth =
+          tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      if (viewWidth >= 320 &&
+          tester.platformDispatcher.textScaleFactor == 1 &&
+          ui.ImageFilter.isShaderFilterSupported) {
+        expect(actions, findsOneWidget);
+        expect(
+          find.descendant(
+            of: actions,
+            matching: find.byType(liquid.LiquidGlassLayer),
+          ),
+          findsOneWidget,
+        );
+      }
       final rest = await sample('rest');
-      expect(rest, greaterThan(190));
+      expect(rest.background, greaterThan(190));
+      for (final button in rest.buttons) {
+        expect(button.luma, greaterThan(165));
+      }
       final gesture = await tester.startGesture(const Offset(150, 170));
       await gesture.moveBy(const Offset(0, 40));
       for (final dy in [90.0, 110.0]) {
@@ -122,21 +184,44 @@ void main() {
           reason: 'the gesture must exercise Android stretch',
         );
         expect(scroll.pixels, scroll.minScrollExtent);
+        final held = await sample('held-${dy.toInt()}');
         expect(
-          await sample('held-${dy.toInt()}'),
-          closeTo(rest, 22),
+          held.background,
+          closeTo(rest.background, 22),
           reason: 'overview darkened during the pull',
         );
+        for (var i = 0; i < held.buttons.length; i++) {
+          expect(
+            held.buttons[i].luma,
+            closeTo(rest.buttons[i].luma, 24),
+            reason: 'action button $i darkened during the pull',
+          );
+          expect(
+            held.buttons[i].chroma,
+            lessThan(rest.buttons[i].chroma + 40),
+            reason: 'action button $i shifted colour during the pull',
+          );
+        }
       }
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(await sample('released'), closeTo(rest, 10));
+      final released = await sample('released');
+      expect(released.background, closeTo(rest.background, 10));
+      for (var i = 0; i < released.buttons.length; i++) {
+        expect(released.buttons[i].luma, closeTo(rest.buttons[i].luma, 12));
+      }
       await tester.drag(
         find.byType(SelectableText).first,
         const Offset(0, -160),
       );
       await tester.pumpAndSettle();
       expect(scroll.pixels, greaterThan(0));
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(actions, findsNothing);
+      expect(find.byTooltip('收藏'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
     skip: !Platform.isAndroid,

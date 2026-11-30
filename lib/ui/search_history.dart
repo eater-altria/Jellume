@@ -15,8 +15,10 @@ import 'servers.dart';
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
   final bool history, active;
+  final double bottomInset;
   const SearchHistoryPage({
     super.key,
+    this.bottomInset = 0,
     this.server,
     this.history = false,
     this.active = true,
@@ -120,13 +122,84 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     super.dispose();
   }
 
+  Widget pageTitle(BuildContext context) => PageTitle(
+    widget.history ? context.tr('观看记录') : context.tr('搜索'),
+    subtitle: widget.server?.name ?? context.tr('请先连接服务器'),
+  );
+
+  Widget results(BuildContext context, BoxConstraints constraints) {
+    final items = pager!.items;
+    const gap = 14.0;
+    final width = constraints.maxWidth - 36;
+    final columns = (width / 150).floor().clamp(2, 6);
+    final posterWidth = (width - gap * (columns - 1)) / columns;
+    bool horizontal(MediaItem item) =>
+        widget.history || item.isEpisode || item.type == 'MusicAlbum';
+    // Keep the server's order even when results of different shapes alternate.
+    final starts = <int>[];
+    for (var i = 0; i < items.length;) {
+      starts.add(i);
+      final start = i++;
+      if (!horizontal(items[start])) {
+        while (i < items.length &&
+            i - start < columns &&
+            !horizontal(items[i])) {
+          i++;
+        }
+      }
+    }
+    Widget card(MediaItem item) => MediaCard(
+      server: widget.server!,
+      item: item,
+      horizontal: horizontal(item),
+      landscape: item.isEpisode,
+      onTap: () => openMedia(context, widget.server!, item),
+    );
+    return CustomScrollView(
+      controller: scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        if (widget.history) SliverToBoxAdapter(child: pageTitle(context)),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          sliver: SliverList.separated(
+            itemCount: starts.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 18),
+            itemBuilder: (context, row) {
+              final first = starts[row];
+              if (horizontal(items[first])) {
+                return card(items[first]);
+              }
+              final end = row + 1 == starts.length
+                  ? items.length
+                  : starts[row + 1];
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = first; i < end; i++) ...[
+                    if (i > first) const SizedBox(width: gap),
+                    SizedBox(width: posterWidth, child: card(items[i])),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+        SliverToBoxAdapter(child: PagerFooter(pager: pager!)),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: widget.history ? 12 : widget.bottomInset + 12,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      PageTitle(
-        widget.history ? context.tr('观看记录') : context.tr('搜索'),
-        subtitle: widget.server?.name ?? context.tr('请先连接服务器'),
-      ),
+      if (!widget.history || pager?.items.isNotEmpty != true)
+        pageTitle(context),
       if (!widget.history)
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
@@ -175,6 +248,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
       Expanded(
         child: widget.server == null
             ? FeedbackPane(
+                bottomInset: widget.bottomInset,
                 title: context.tr('还没有连接服务器'),
                 message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
                 actionLabel: context.tr('添加服务器'),
@@ -182,6 +256,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
               )
             : pager == null
             ? FeedbackPane(
+                bottomInset: widget.bottomInset,
                 title: context.tr('找一部想看的'),
                 message: context.tr('搜索当前服务器中的电影、剧集与合集'),
                 icon: CupertinoIcons.search,
@@ -190,6 +265,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
             ? const Center(child: CircularProgressIndicator())
             : pager!.items.isEmpty
             ? FeedbackPane(
+                bottomInset: widget.bottomInset,
                 title: pager!.error != null
                     ? context.tr('加载失败')
                     : widget.history
@@ -200,30 +276,13 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                     : context.tr('试试其他内容'),
                 retry: pager!.error == null ? null : () => pager!.load(),
               )
-            : RefreshIndicator(
-                onRefresh: () => pager!.load(refresh: true),
-                child: CustomScrollView(
-                  controller: scroll,
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      sliver: SliverGrid.builder(
-                        itemCount: pager!.items.length,
-                        gridDelegate: MediaGridDelegate(context),
-                        itemBuilder: (context, i) => MediaCard(
-                          server: widget.server!,
-                          item: pager!.items[i],
-                          onTap: () => openMedia(
-                            context,
-                            widget.server!,
-                            pager!.items[i],
-                          ),
-                        ),
-                      ),
-                    ),
-                    SliverToBoxAdapter(child: PagerFooter(pager: pager!)),
-                    const SliverToBoxAdapter(child: SizedBox(height: 120)),
-                  ],
+            : Padding(
+                padding: EdgeInsets.only(
+                  bottom: widget.history ? widget.bottomInset : 0,
+                ),
+                child: RefreshIndicator(
+                  onRefresh: () => pager!.load(refresh: true),
+                  child: LayoutBuilder(builder: results),
                 ),
               ),
       ),

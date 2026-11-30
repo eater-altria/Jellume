@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/ui/theme.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/tab_bar_glass.dart';
 
 class _TrackedAppState extends AppState {
   final listeners = <VoidCallback>{};
@@ -41,6 +44,85 @@ class _SettingsProbe extends StatelessWidget {
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('removed accent migrates to white and other colors persist', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    const white = 0xffffffff;
+    const blue = 0xff0a84ff;
+    expect(accentPresets.first, white);
+    expect(accentPresets, isNot(contains(0xffff9f0a)));
+    SharedPreferences.setMockInitialValues({
+      'settings': jsonEncode({'accentColor': 0xffff9f0a}),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final app = AppState(prefs);
+    addTearDown(app.dispose);
+    await app.load();
+    expect(app.settings['accentColor'], white);
+    expect(jsonDecode(prefs.getString('settings')!)['accentColor'], white);
+    await app.setSetting('accentColor', blue);
+    final restored = AppState(prefs);
+    addTearDown(restored.dispose);
+    await restored.load();
+    expect(restored.settings['accentColor'], blue);
+    await restored.resetSettings();
+    expect(restored.settings['accentColor'], white);
+  });
+
+  testWidgets('phone tab selection reflects the appearance picker', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState(await SharedPreferences.getInstance())
+      ..settings['language'] = 'zh-Hans';
+    addTearDown(app.dispose);
+    await tester.pumpWidget(JellumeApp(app: app));
+    await tester.pumpAndSettle();
+
+    final bar = find.byType(TabBarGlass);
+    Finder tab(String label) =>
+        find.descendant(of: bar, matching: find.text(label));
+    Color foreground(String label) =>
+        tester.widget<Text>(tab(label)).style!.color!;
+    await tester.tap(tab('设置'));
+    await tester.pumpAndSettle();
+    final neutral = foreground('设置');
+    final inactive = foreground('首页');
+    expect(neutral, const Color(0xff202020));
+    for (final color in [0xffbf5af2, 0xffffffff]) {
+      await tester.tap(find.text('通用'));
+      await tester.pumpAndSettle();
+      final swatch = find.bySemanticsLabel('强调色 ${color.toRadixString(16)}');
+      await tester.ensureVisible(swatch);
+      await tester.tap(swatch);
+      await tester.pumpAndSettle();
+      expect(app.settings['accentColor'], color);
+      final backIcon = tester.element(
+        find.descendant(
+          of: find.byType(GlassBackButton),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(
+        IconTheme.of(backIcon).color,
+        glassControlForeground(Theme.of(backIcon).colorScheme),
+      );
+      await tester.tap(find.byType(GlassBackButton));
+      await tester.pumpAndSettle();
+      expect(foreground('首页'), inactive);
+      final selected = foreground('设置');
+      if (color == 0xffffffff) {
+        expect(selected, neutral);
+      } else {
+        expect(selected.r, greaterThan(selected.g));
+        expect(selected.b, greaterThan(selected.g));
+      }
+    }
   });
 
   test('interactive colors meet 4.5:1 over plain and selected surfaces', () {

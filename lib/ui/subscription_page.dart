@@ -60,52 +60,51 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                SettingsGroup(
-                  padding: const EdgeInsets.all(18),
-                  children: [
-                    Text(
-                      context.tr(title),
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(context.tr('一次购买，永久解锁客户端的媒体浏览与播放功能。媒体内容和服务器需要自行提供。')),
-                    if (!c.configured) ...[
-                      const SizedBox(height: 16),
-                      Text(context.tr('此版本暂不可使用。请等待正式版本。')),
-                    ] else if (c.hasLifetime) ...[
-                      const SizedBox(height: 16),
+                if (!c.configured || c.hasLifetime || active || plans.isEmpty)
+                  SettingsGroup(
+                    padding: const EdgeInsets.all(18),
+                    children: [
                       Text(
-                        context.tr(
-                          active
-                              ? '永久解锁无需续费。如有原订阅，请在商店确认已关闭自动续费。'
-                              : '已购买永久解锁，请联网刷新购买状态。',
-                        ),
+                        context.tr(title),
+                        style: Theme.of(context).textTheme.headlineSmall,
                       ),
-                    ] else if (c.isAppTrial) ...[
-                      const SizedBox(height: 16),
-                      Text(context.tr('7 天免费体验不会自动扣费，到期后需手动购买永久版。')),
-                      if (c.snapshot?.expiresAt case final expiration?)
-                        Text(
-                          context.tr('有效期至 {0}', [
-                            '${MaterialLocalizations.of(context).formatFullDate(expiration.toLocal())} '
-                                '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(expiration.toLocal()))}',
-                          ]),
-                        ),
-                    ] else if (active) ...[
-                      if (c.snapshot?.expiresAt case final expiration?) ...[
+                      if (!c.configured) ...[
+                        const SizedBox(height: 16),
+                        Text(context.tr('此版本暂不可使用。请等待正式版本。')),
+                      ] else if (c.hasLifetime) ...[
                         const SizedBox(height: 16),
                         Text(
-                          context.tr('有效期至 {0}', [
-                            MaterialLocalizations.of(context)
-                                .formatFullDate(expiration.toLocal()),
-                          ]),
+                          context.tr(
+                            active
+                                ? '永久解锁无需续费。如有原订阅，请在商店确认已关闭自动续费。'
+                                : '已购买永久解锁，请联网刷新购买状态。',
+                          ),
                         ),
+                      ] else if (c.isAppTrial) ...[
+                        const SizedBox(height: 16),
+                        Text(context.tr('7 天免费体验不会自动扣费，到期后需手动购买永久版。')),
+                        if (c.snapshot?.expiresAt case final expiration?)
+                          Text(
+                            context.tr('有效期至 {0}', [
+                              '${MaterialLocalizations.of(context).formatFullDate(expiration.toLocal())} '
+                                  '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(expiration.toLocal()))}',
+                            ]),
+                          ),
+                      ] else if (active) ...[
+                        if (c.snapshot?.expiresAt case final expiration?) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            context.tr('有效期至 {0}', [
+                              MaterialLocalizations.of(context)
+                                  .formatFullDate(expiration.toLocal()),
+                            ]),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Text(context.tr('可在商店管理或取消订阅。取消续费后，可使用至当前有效期结束。')),
                       ],
-                      const SizedBox(height: 12),
-                      Text(context.tr('可在商店管理或取消订阅。取消续费后，可使用至当前有效期结束。')),
                     ],
-                  ],
-                ),
+                  ),
                 if (c.supportsAppTrial && !c.hasLifetime && !active) ...[
                   const SizedBox(height: 18),
                   SettingsGroup(
@@ -118,16 +117,15 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 12),
-                      Text(
-                        context.tr(
-                          '免费体验从 Apple 确认领取时开始，连续 7 天可使用媒体浏览与播放功能。恢复购买不会重新计时。',
+                      if (!c.hasClaimedAppTrial) ...[
+                        Text(
+                          context.tr(
+                            'Apple 确认领取后可免费浏览和播放 7 天，到期后不会自动扣费。恢复购买不会延长体验期。',
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(context.tr('7 天免费体验不会自动扣费，到期后需手动购买永久版。')),
-                      Text(context.tr('免费体验到期后，媒体浏览与播放将暂停，购买永久版可继续使用。')),
-                      if (plans.firstOrNull case final lifetime?)
-                        Text(context.tr('永久版一次性价格：{0}', [lifetime.price])),
+                        if (plans.firstOrNull case final lifetime?)
+                          Text(context.tr('永久版一次性价格：{0}', [lifetime.price])),
+                      ],
                       const SizedBox(height: 12),
                       if (!c.hasClaimedAppTrial)
                         FilledButton(
@@ -160,46 +158,41 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                     children: [
                       if (c.busy && !c.loaded)
                         const Center(child: CircularProgressIndicator()),
-                      RadioGroup<String>(
-                        groupValue: selected?.id,
-                        onChanged: (id) {
-                          if (!c.busy) setState(() => _selected = id);
-                        },
-                        child: Column(
-                          children: [
-                            for (final plan in plans)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: RadioListTile<String>(
+                      if (plans.length == 1) ...[
+                        Text(
+                          plans.single.title,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          plans.single.price,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                      ] else if (plans.length > 1)
+                        RadioGroup<String>(
+                          groupValue: selected?.id,
+                          onChanged: (id) {
+                            if (!c.busy) setState(() => _selected = id);
+                          },
+                          child: Column(
+                            children: [
+                              for (final plan in plans)
+                                RadioListTile<String>(
                                   contentPadding: EdgeInsets.zero,
                                   value: plan.id,
                                   enabled: !c.busy,
-                                  title: Text(
-                                    plan.title,
-                                    maxLines: 3,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          plan.price,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge,
-                                        ),
-                                        Text(context.tr('一次购买，永久解锁')),
-                                      ],
-                                    ),
-                                  ),
+                                  title: Text(plan.title),
+                                  subtitle: Text(plan.price),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
+                      if (plans.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          context.tr('一次购买，永久解锁客户端的媒体浏览与播放功能。媒体内容和服务器需要自行提供。'),
+                        ),
+                      ],
                       if (!c.busy && plans.isEmpty)
                         Text(context.tr('暂无可用套餐，请稍后重试。')),
                       if (!c.config.hasLegalLinks)
@@ -218,8 +211,6 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                             : null,
                         child: Text(context.tr('永久解锁')),
                       ),
-                      const SizedBox(height: 12),
-                      Text(context.tr('一次性购买，无需续费。购买记录可通过同一商店账号恢复。')),
                     ],
                   ),
                 ],

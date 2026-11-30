@@ -149,6 +149,11 @@ BoxDecoration _playbackDecoration(
 }) {
   final night = isDark(context);
   final reduced = MediaQuery.highContrastOf(context);
+  final accent = Theme.of(context).colorScheme.surfaceTint;
+  // Limit the light passing through the controls over a bright video frame.
+  final videoTint = accent == Colors.white
+      ? Colors.black
+      : Color.lerp(Colors.black, accent, .12)!;
   return BoxDecoration(
     color: reduced
         ? (dark || night ? const Color(0xff202b3d) : Colors.white)
@@ -160,8 +165,8 @@ BoxDecoration _playbackDecoration(
             end: Alignment.bottomRight,
             colors: dark
                 ? [
-                    Colors.black.withValues(alpha: .36),
-                    Colors.black.withValues(alpha: .22),
+                    videoTint.withValues(alpha: .80),
+                    videoTint.withValues(alpha: .74),
                   ]
                 : night
                 ? [

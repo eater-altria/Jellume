@@ -60,11 +60,5 @@ class PlaybackTransportControls extends StatelessWidget {
   );
 
   Widget _button(String label, IconData icon, VoidCallback? action) =>
-      IconButton(
-        tooltip: label,
-        onPressed: action,
-        color: Colors.white,
-        disabledColor: Colors.white24,
-        icon: Icon(icon),
-      );
+      IconButton(tooltip: label, onPressed: action, icon: Icon(icon));
 }

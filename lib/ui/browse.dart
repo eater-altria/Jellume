@@ -61,6 +61,7 @@ class BrowsePage extends StatefulWidget {
 
   /// A /Views result is a library regardless of its server-provided Type.
   final bool libraryRoot;
+  final bool isLatest;
   final Json params;
   final PageFetcher? fetch;
   final int pageSize;
@@ -71,6 +72,7 @@ class BrowsePage extends StatefulWidget {
     required this.title,
     this.container,
     this.libraryRoot = false,
+    this.isLatest = false,
     this.params = const {},
     this.fetch,
     this.pageSize = 36,
@@ -90,7 +92,7 @@ class _BrowsePageState extends State<BrowsePage>
   late final _toolbarFade = _toolbar.drive(CurveTween(curve: Curves.easeInOut));
 
   bool _onBodyScroll(UserScrollNotification notification) {
-    if (widget.fetch != null ||
+    if ((widget.fetch != null && !widget.isLatest) ||
         notification.depth != 0 ||
         notification.metrics.axis != Axis.vertical) {
       return false;
@@ -412,6 +414,7 @@ class _BrowsePageState extends State<BrowsePage>
                 child: Glass(
                   // Ambient has already blurred the library backdrop.
                   effect: GlassEffect.surface,
+                  accentSurface: true,
                   padding: const EdgeInsets.all(16),
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -438,6 +441,9 @@ class _BrowsePageState extends State<BrowsePage>
             .where((s) => s.isNotEmpty),
       if (favorites) context.tr('仅看收藏'),
     ];
+    final compactTools =
+        MediaQuery.sizeOf(context).width < 520 ||
+        MediaQuery.textScalerOf(context).scale(14) > 21;
     final canExport =
         widget.fetch == null &&
         widget.container != null &&
@@ -452,11 +458,14 @@ class _BrowsePageState extends State<BrowsePage>
       },
     };
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
+    final topInset = widget.isLatest ? MediaQuery.paddingOf(context).top : 0.0;
+    final surface = Theme.of(context).colorScheme.surface;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Ambient(
         image: widget.backdrop,
         child: SafeArea(
+          top: !widget.isLatest,
           bottom: false,
           child: Stack(
             fit: StackFit.expand,
@@ -475,7 +484,7 @@ class _BrowsePageState extends State<BrowsePage>
                               canPop
                                   ? 14 + GlassNavigationButton.diameter + 12
                                   : 14,
-                              6,
+                              topInset + 6,
                               14 +
                                   GlassNavigationButton.diameter +
                                   12 +
@@ -495,91 +504,77 @@ class _BrowsePageState extends State<BrowsePage>
                             ),
                           ),
                           if (widget.fetch == null) ...[
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
+                            Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 6,
                               ),
-                              child: Row(
-                                children: [
-                                  ActionChip(
-                                    tooltip: context.tr('排序方式'),
-                                    label: Text(
-                                      "${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}",
-                                    ),
-                                    onPressed: selectSort,
-                                  ),
-                                  if (widget.container != null) ...[
-                                    const SizedBox(width: 8),
-                                    ActionChip(
-                                      label: Text(context.tr('筛选')),
-                                      onPressed: selectFilters,
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Wrap(
+                                  spacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (widget.container != null)
+                                      ActionChip(
+                                        label: Text(context.tr('筛选')),
+                                        avatar: summary.isEmpty
+                                            ? null
+                                            : FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  '${summary.length}',
+                                                ),
+                                              ),
+                                        onPressed: selectFilters,
+                                      ),
+                                    if (compactTools)
+                                      IconButton(
+                                        tooltip: context.tr('排序方式'),
+                                        icon: const Icon(
+                                          CupertinoIcons.arrow_up_arrow_down,
+                                        ),
+                                        onPressed: selectSort,
+                                      )
+                                    else
+                                      ActionChip(
+                                        tooltip: context.tr('排序方式'),
+                                        label: Text(
+                                          "${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}",
+                                        ),
+                                        onPressed: selectSort,
+                                      ),
+                                    PopupMenuButton<String>(
+                                      tooltip: context.tr('视图'),
+                                      initialValue: view,
+                                      onSelected: selectView,
+                                      itemBuilder: (_) => [
+                                        for (final entry in views.entries)
+                                          CheckedPopupMenuItem(
+                                            value: entry.key,
+                                            checked: view == entry.key,
+                                            child: Text(entry.value),
+                                          ),
+                                      ],
+                                      icon: compactTools
+                                          ? const Icon(
+                                              CupertinoIcons.square_grid_2x2,
+                                            )
+                                          : null,
+                                      child: compactTools
+                                          ? null
+                                          : Chip(
+                                              label: Text(views[view]!),
+                                              avatar: const Icon(
+                                                CupertinoIcons.chevron_down,
+                                                size: 14,
+                                              ),
+                                            ),
                                     ),
                                   ],
-                                  const SizedBox(width: 8),
-                                  PopupMenuButton<String>(
-                                    tooltip: context.tr('视图'),
-                                    initialValue: view,
-                                    onSelected: selectView,
-                                    itemBuilder: (_) => [
-                                      for (final entry in views.entries)
-                                        CheckedPopupMenuItem(
-                                          value: entry.key,
-                                          checked: view == entry.key,
-                                          child: Text(entry.value),
-                                        ),
-                                    ],
-                                    child: Chip(
-                                      label: Text(views[view]!),
-                                      avatar: const Icon(
-                                        CupertinoIcons.chevron_down,
-                                        size: 14,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
-                            if (summary.isNotEmpty)
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxHeight: 80,
-                                ),
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    18,
-                                    8,
-                                    18,
-                                    4,
-                                  ),
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: [
-                                      ...summary.map(
-                                        (label) => Chip(
-                                          label: Text(
-                                            label,
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => setState(() {
-                                          filters = {};
-                                          view = 'items';
-                                          createPager();
-                                        }),
-                                        child: Text(context.tr('清除筛选')),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
                           ],
                           if (!facetMode && page?.total != null)
                             Align(
@@ -687,12 +682,90 @@ class _BrowsePageState extends State<BrowsePage>
                             ),
                     ),
                   ),
+                  if (summary.isNotEmpty)
+                    SafeArea(
+                      top: false,
+                      left: false,
+                      right: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                        child: Glass(
+                          effect: GlassEffect.scrollOverlay,
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 12,
+                            end: 4,
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                '${summary.length}',
+                                style: Theme.of(context).textTheme.titleSmall,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextButton(
+                                  style: TextButton.styleFrom(
+                                    alignment: AlignmentDirectional.centerStart,
+                                  ),
+                                  onPressed: widget.container == null
+                                      ? null
+                                      : selectFilters,
+                                  child: Text(
+                                    summary.join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: secondaryText(context),
+                                        ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: context.tr('清除筛选'),
+                                icon: const Icon(CupertinoIcons.clear_circled),
+                                onPressed: () => setState(() {
+                                  filters = {};
+                                  view = 'items';
+                                  createPager();
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
+              if (topInset > 0)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: topInset,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            surface.withValues(alpha: .85),
+                            surface.withValues(alpha: .65),
+                            surface.withValues(alpha: 0),
+                          ],
+                          stops: const [0, .55, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               PositionedDirectional(
                 start: 14,
                 end: 14,
-                top: 6,
+                top: topInset + 6,
                 child: liquid.GlassBackdropGroup(
                   enabled:
                       canPop &&
@@ -704,6 +777,9 @@ class _BrowsePageState extends State<BrowsePage>
                       if (canExport) ...[
                         GlassNavigationButton(
                           child: PopupMenuButton<String>(
+                            iconColor: glassControlForeground(
+                              Theme.of(context).colorScheme,
+                            ),
                             tooltip: context.tr('更多操作'),
                             icon: const Icon(CupertinoIcons.ellipsis),
                             itemBuilder: (_) => [

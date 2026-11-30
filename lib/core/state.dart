@@ -44,7 +44,7 @@ class AppState extends ChangeNotifier {
   AppState(this.preferences, {FlutterSecureStorage? secure})
     : secure = secure ?? const FlutterSecureStorage();
   static const defaults = <String, dynamic>{
-    'accentColor': 0xff0a84ff,
+    'accentColor': 0xffffffff,
     'themeMode': 'system',
     'language': 'system',
     'defaultModule': 0,
@@ -120,6 +120,10 @@ class AppState extends ChangeNotifier {
     if (raw != null) {
       settings = {...defaults, ...object(_decode(raw))};
       var migrated = settings.remove('audioBoost') != null;
+      if (settings['accentColor'] == 0xffff9f0a) {
+        settings['accentColor'] = defaults['accentColor'];
+        migrated = true;
+      }
       for (final key in [
         'preferredAudioLanguage',
         'preferredSubtitleLanguage',
@@ -289,6 +293,24 @@ class AppState extends ChangeNotifier {
       userData.containsKey(_userDataKey(server, item.id))
       ? item.withUserData(userData[_userDataKey(server, item.id)]!)
       : item;
+  Future<void> toggleMediaStatus(
+    Server server,
+    MediaItem media,
+    RequestScope scope, {
+    required bool favorite,
+  }) async {
+    final item = current(server, media);
+    final next = favorite ? !item.favorite : !item.played;
+    if (favorite) {
+      await api(server).favorite(item.id, next, scope);
+    } else {
+      await api(server).played(item.id, next, scope);
+    }
+    scope.check();
+    final field = favorite ? 'IsFavorite' : 'Played';
+    updateUserData(server, item, {field: next});
+  }
+
   void updateUserData(Server server, MediaItem item, Json patch) {
     if (!servers.any(
       (s) =>

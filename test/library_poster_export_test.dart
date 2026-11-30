@@ -31,6 +31,25 @@ class PosterFixtureApi extends FixtureApi {
   }
 }
 
+class _CompletedRenderer extends PosterRenderer {
+  final PosterExportResult result;
+  _CompletedRenderer(super.strings, this.result);
+  @override
+  Future<PosterExportResult> export({
+    required MediaApi api,
+    required String title,
+    required List<MediaItem> items,
+    required RequestScope scope,
+    required void Function(int, int) onProgress,
+    int itemsPerFile = PosterRenderer.defaultItemsPerFile,
+    PosterExportFormat format = PosterExportFormat.jpeg,
+    Directory? temporaryDirectory,
+  }) async {
+    onProgress(result.count, result.missing);
+    return result;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final type in ['CollectionFolder', 'Folder', 'UserView', '']) {
@@ -330,6 +349,63 @@ void main() {
       await tester.tap(find.text('整库一张'));
       await tester.pump();
       expect(find.text('预计生成 1 张长图 · 最大 2160 × 194096 像素'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'finishing an export returns from the settings to the result and file actions',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 540);
+      tester.view.padding = const FakeViewPadding(top: 16, bottom: 12);
+      tester.view.viewPadding = const FakeViewPadding(top: 16, bottom: 12);
+      await tester.binding.setSurfaceSize(const Size(360, 540));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final api = FixtureApi()
+        ..onQuery = (_, _) async => MediaPage([media('one')], 1);
+      final app = FixtureApp(await SharedPreferences.getInstance(), api);
+      addTearDown(app.dispose);
+      final temp = Directory.systemTemp.createTempSync('jellume-result-test-');
+      addTearDown(() {
+        if (temp.existsSync()) temp.deleteSync(recursive: true);
+      });
+      final result = PosterExportResult(
+        temp,
+        [PosterExportFile(File('${temp.path}/one.png'), 2160, 1536, 1, 1)],
+        1,
+        0,
+      );
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: LibraryPosterExportPage(
+              server: fixtureServer,
+              library: library,
+              createRenderer: (strings) => _CompletedRenderer(strings, result),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(0));
+      await tester.tap(find.text('开始导出'));
+      await tester.pumpAndSettle();
+      expect(scroll.offset, 0);
+      expect(find.text('导出结果').hitTestable(), findsOneWidget);
+      expect(find.text('分享全部').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(find.text('保存图片'));
+      await tester.pumpAndSettle();
+      expect(find.text('保存图片').hitTestable(), findsOneWidget);
+      expect(find.text('重新生成').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

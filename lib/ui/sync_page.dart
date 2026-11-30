@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
@@ -21,6 +22,7 @@ class _SyncPageState extends State<SyncPage> {
       passphrase = TextEditingController();
   WebDav client = WebDav();
   bool initialized = false, busy = false;
+  bool hidePassword = true, hidePassphrase = true;
   (StatusKind, String)? status;
   Object? error;
   @override
@@ -171,6 +173,27 @@ class _SyncPageState extends State<SyncPage> {
     super.dispose();
   }
 
+  Widget secretField(
+    TextEditingController controller,
+    String label,
+    bool hidden,
+    VoidCallback toggle,
+  ) => TextField(
+    controller: controller,
+    enabled: !busy,
+    obscureText: hidden,
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(
+      labelText: label,
+      suffixIcon: IconButton(
+        tooltip: hidden ? context.tr('显示密码') : context.tr('隐藏密码'),
+        icon: Icon(hidden ? CupertinoIcons.eye : CupertinoIcons.eye_slash),
+        onPressed: busy ? null : toggle,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => GlassRoutePage(
     title: context.tr('WebDAV 服务器同步'),
@@ -210,20 +233,18 @@ class _SyncPageState extends State<SyncPage> {
               decoration: InputDecoration(labelText: context.tr('WebDAV 账号')),
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: password,
-              enabled: !busy,
-              obscureText: true,
-              decoration: InputDecoration(labelText: context.tr('WebDAV 密码')),
+            secretField(
+              password,
+              context.tr('WebDAV 密码'),
+              hidePassword,
+              () => setState(() => hidePassword = !hidePassword),
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: passphrase,
-              enabled: !busy,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: context.tr('加密口令（至少 10 字符）'),
-              ),
+            secretField(
+              passphrase,
+              context.tr('加密口令（至少 10 字符）'),
+              hidePassphrase,
+              () => setState(() => hidePassphrase = !hidePassphrase),
             ),
           ],
         ),

@@ -28,6 +28,7 @@ void main() {
       MediaKit.ensureInitialized();
       await Glass.initialize();
       final app = AppState(await SharedPreferences.getInstance());
+      const accent = Color(0xff007aff);
       const server = Server(
         id: 'player-fixture',
         name: '合成播放器测试',
@@ -87,7 +88,7 @@ void main() {
         AppScope(
           state: app,
           child: MaterialApp(
-            theme: createAppTheme(const Color(0xff007aff), Brightness.light),
+            theme: createAppTheme(accent, Brightness.light),
             home: Builder(
               builder: (context) => Scaffold(
                 body: Center(
@@ -128,9 +129,11 @@ void main() {
               ? 0
               : state.buffer.inMilliseconds.toDouble().clamp(0, duration),
         );
-        expect(slider.secondaryActiveColor!.r, 1);
-        expect(slider.secondaryActiveColor!.g, 1);
-        expect(slider.secondaryActiveColor!.b, 1);
+        expect(slider.activeColor!.b, greaterThan(slider.activeColor!.r));
+        expect(
+          slider.secondaryActiveColor!.withValues(alpha: 1),
+          slider.activeColor,
+        );
         expect(slider.secondaryActiveColor!.a, lessThan(slider.activeColor!.a));
         expect(
           slider.secondaryActiveColor!.a,
@@ -301,11 +304,8 @@ void main() {
         findsOneWidget,
       );
       expect(
-        Theme.of(tester.element(menuTitle)).colorScheme.primary,
-        ColorScheme.fromSeed(
-          seedColor: Colors.white,
-          brightness: Brightness.dark,
-        ).primary,
+        Theme.of(tester.element(menuTitle)).colorScheme.surfaceTint,
+        accent,
       );
       await capture('player-settings-landscape');
       await tester.tap(button('关闭'));

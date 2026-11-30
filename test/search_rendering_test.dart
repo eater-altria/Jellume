@@ -1,10 +1,12 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/search_history.dart';
+
 import 'support/fixture_api.dart';
 
 Future<FixtureApp> pumpSearch(WidgetTester tester, FixtureApi api) async {
@@ -23,6 +25,147 @@ Future<FixtureApp> pumpSearch(WidgetTester tester, FixtureApi api) async {
 }
 
 void main() {
+  testWidgets(
+    'history aligns mixed covers and keeps HDR and watched status outside the artwork',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 720);
+      await tester.binding.setSurfaceSize(const Size(320, 720));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.7;
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final items = List.generate(
+        20,
+        (i) => MediaItem({
+          'Id': 'item-$i',
+          'Name': 'Title $i',
+          'Type': i.isEven ? 'Movie' : 'Episode',
+          'MediaStreams': [
+            {
+              'Type': 'Video',
+              'VideoRangeType': i.isEven ? 'DOVI' : 'HDR10Plus',
+            },
+          ],
+          'UserData': {'Played': true, 'IsFavorite': true},
+        }),
+      );
+      final api = FixtureApi()
+        ..onQuery = (_, _) async => MediaPage(items, items.length);
+      SharedPreferences.setMockInitialValues({});
+      final app = FixtureApp(await SharedPreferences.getInstance(), api);
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: SearchHistoryPage(
+                server: fixtureServer,
+                history: true,
+                bottomInset: 96,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final titles = <Rect>[];
+      for (var i = 0; i < 2; i++) {
+        final card = find.byWidgetPredicate(
+          (w) => w is MediaCard && w.item.id == items[i].id,
+        );
+        final cover = tester.getRect(
+          find.descendant(of: card, matching: find.byType(AspectRatio)).first,
+        );
+        final title = tester.getRect(
+          find.descendant(of: card, matching: find.text('Title $i')).first,
+        );
+        final badge = tester.getRect(
+          find.descendant(
+            of: card,
+            matching: find.text(i == 0 ? 'Dolby Vision' : 'HDR10+'),
+          ),
+        );
+        final watched = tester.getRect(
+          find.descendant(
+            of: card,
+            matching: find.byWidgetPredicate(
+              (w) => w is Icon && w.semanticLabel == '已观看',
+            ),
+          ),
+        );
+        titles.add(title);
+        expect(
+          cover.width / cover.height,
+          closeTo(i == 0 ? 2 / 3 : 16 / 9, .01),
+        );
+        expect(badge.left, greaterThan(cover.right));
+        expect(badge.right, lessThanOrEqualTo(tester.getRect(card).right));
+        expect(badge.overlaps(watched), isFalse);
+      }
+      expect(titles.first.left, closeTo(titles.last.left, .1));
+      final list = find.byType(CustomScrollView);
+      expect(tester.getBottomLeft(list).dy, 720 - 96);
+      final gesture = await tester.startGesture(
+        tester.getBottomLeft(list) + const Offset(80, -24),
+      );
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(0, -60));
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('观看记录').hitTestable(), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'mixed search results preserve order and artwork proportions at 320px',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 800);
+      // Keep the native keyboard inset in the same logical coordinates as the simulated phone.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      tester.view.padding = const FakeViewPadding(top: 20);
+      await tester.binding.setSurfaceSize(const Size(320, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final items = [
+        for (final type in ['Movie', 'Series', 'Episode', 'MusicAlbum'])
+          MediaItem({'Id': type, 'Name': type, 'Type': type}),
+      ];
+      final api = FixtureApi()..onQuery = (_, _) async => MediaPage(items, 4);
+      final app = await pumpSearch(tester, api);
+      addTearDown(app.dispose);
+      await tester.enterText(find.byType(TextField), 'all');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      tester.view.viewInsets = const FakeViewPadding();
+      await tester.pumpAndSettle();
+      Rect art(MediaItem item) => tester.getRect(
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (w) => w is MediaCard && w.item.id == item.id,
+              ),
+              matching: find.byType(AspectRatio),
+            )
+            .first,
+      );
+      final frames = items.map(art).toList();
+      expect(frames[0].top, frames[1].top);
+      expect(frames[2].top, greaterThan(frames[1].bottom));
+      expect(frames[3].top, greaterThan(frames[2].bottom));
+      for (final (i, ratio) in [2 / 3, 2 / 3, 16 / 9, 1.0].indexed) {
+        expect(frames[i].width / frames[i].height, closeTo(ratio, .01));
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('scrolling the poster grid retains cards already on screen', (
     tester,
   ) async {

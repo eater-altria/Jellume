@@ -75,22 +75,18 @@ void main() {
       expect(find.textContaining('¥12.00'), findsNothing);
       expect(find.textContaining('¥100.00'), findsNothing);
       expect(find.textContaining('¥298.00'), findsOneWidget);
-      expect(find.byType(RadioListTile<String>), findsOneWidget);
+      expect(find.byType(RadioListTile<String>), findsNothing);
       expect(find.byType(MobileShell), findsNothing);
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 350)),
       );
       await binding.takeScreenshot('revenuecat-paywall-$language');
-      final permanent = find.byWidgetPredicate(
-        (w) => w is RadioListTile<String> && w.value == r'$rc_lifetime',
-      );
+      final permanent = find.text('¥298.00');
       await tester.scrollUntilVisible(
         permanent,
         160,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.pumpAndSettle();
-      await tester.tap(permanent);
       await tester.pumpAndSettle();
       final buy = find.byType(FilledButton);
       await tester.scrollUntilVisible(

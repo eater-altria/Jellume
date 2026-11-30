@@ -20,8 +20,10 @@ class HomePage extends StatefulWidget {
   final Server? server;
   final bool active;
   final VoidCallback search;
+  final double bottomInset;
   const HomePage({
     super.key,
+    this.bottomInset = 0,
     this.server,
     required this.search,
     this.active = true,
@@ -69,6 +71,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final server = widget.server;
     if (server == null) {
       return FeedbackPane(
+        bottomInset: widget.bottomInset,
         title: context.tr('故事，从连接开始'),
         message: context.tr('连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。'),
         icon: CupertinoIcons.play_rectangle,
@@ -234,6 +237,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                   final entry = sections[index];
                   return MediaSection(
                     key: ValueKey(entry.key),
+                    isLatest: entry.key != 'next',
                     active: isPageActive,
                     server: server,
                     title: entry.key == 'next'
@@ -257,7 +261,9 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                   message: context.tr('请先在服务器中添加媒体库，并授予当前账号访问权限。'),
                 ),
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 120)),
+            SliverToBoxAdapter(
+              child: SizedBox(height: widget.bottomInset + 12),
+            ),
           ],
         ),
       ),
@@ -339,18 +345,23 @@ class _HeroCarouselState extends State<HeroCarousel> {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, c) => SizedBox(
-      height:
-          (c.maxWidth < 600
-              ? (MediaQuery.sizeOf(context).height * .36).clamp(260.0, 340.0)
-              : 420.0) +
-          (MediaQuery.textScalerOf(context).scale(29) - 29).clamp(0, 160) * 5,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: Stack(
-          children: [
-            PageView.builder(
+  Widget build(BuildContext context) {
+    if (widget.items.isEmpty) return const SizedBox.shrink();
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width > size.height && size.height < 600;
+    final item = widget.items[index];
+    final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
+    final api = app.api(widget.server);
+    final metadata = [
+      item.localizedSubtitle(context.strings),
+      if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
+    ].where((s) => s.isNotEmpty).join('  ');
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(30),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: PageView.builder(
               controller: pages,
               itemCount: widget.items.length,
               onPageChanged: (i) {
@@ -358,101 +369,114 @@ class _HeroCarouselState extends State<HeroCarousel> {
                 widget.onChanged(widget.items[i]);
               },
               itemBuilder: (context, i) {
-                final item = widget.items[i];
-                final app = AppScope.select(
-                  context,
-                  (s) => s.flag('showPreviewImage'),
-                )!;
-                final api = app.api(widget.server);
+                final movie = widget.items[i];
                 return GestureDetector(
-                  onTap: () => openMedia(context, widget.server, item),
-                  onLongPress: () => mediaActions(context, widget.server, item),
-                  child: Stack(
-                    fit: StackFit.expand,
+                  onTap: () => openMedia(context, widget.server, movie),
+                  onLongPress: () =>
+                      mediaActions(context, widget.server, movie),
+                  child: Artwork(
+                    url: app.flag('showPreviewImage')
+                        ? api.artwork(movie, 'Backdrop', 1920) ??
+                              api.artwork(movie)
+                        : null,
+                  ),
+                );
+              },
+            ),
+          ),
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [.18, .65, 1],
+                    colors: [
+                      Colors.transparent,
+                      Color(0x5a101a2c),
+                      Color(0xf0122031),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: compact
+                  ? 170
+                  : (size.height * .36).clamp(210.0, 420.0),
+            ),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 16 : 20,
+                vertical: compact ? 8 : 14,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Artwork(
-                        url: app.flag('showPreviewImage')
-                            ? api.artwork(item, 'Backdrop', 1920) ??
-                                  api.artwork(item)
-                            : null,
-                      ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: [.18, .65, 1],
-                            colors: [
-                              Colors.transparent,
-                              Color(0x5a101a2c),
-                              Color(0xf0122031),
-                            ],
+                      Expanded(
+                        child: IgnorePointer(
+                          child: Text(
+                            context.tr('为你精选'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
-                      Positioned(
-                        left: 24,
-                        right: 24,
-                        bottom: 28,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              context.tr('为你精选'),
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: .4,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              item.localizedName(context.strings),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                      if (widget.items.length > 1)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: IgnorePointer(
+                            child: Text(
+                              '${index + 1} / ${widget.items.length}',
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 29,
-                                fontWeight: FontWeight.w600,
-                                height: 1.2,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              [
-                                item.localizedSubtitle(context.strings),
-                                if (item.rating > 0)
-                                  '★ ${item.rating.toStringAsFixed(1)}',
-                              ].where((s) => s.isNotEmpty).join('  '),
-                              style: const TextStyle(
-                                color: Colors.white70,
                                 fontSize: 12,
                               ),
                             ),
-                            const SizedBox(height: 18),
-                            ArtworkControlGlass(
-                              child: TextButton.icon(
-                                onPressed: () =>
-                                    openMedia(context, widget.server, item),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: ArtworkControlGlass.foreground,
-                                  minimumSize: const Size(48, 48),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                    vertical: 10,
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  CupertinoIcons.play_fill,
-                                  size: 17,
-                                ),
-                                label: Text(
-                                  context.tr('查看详情'),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
+                          ),
+                        ),
+                      ArtworkControlGlass(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: context.tr('上一张'),
+                              onPressed: widget.items.length < 2
+                                  ? null
+                                  : () => move(-1),
+                              color: ArtworkControlGlass.foreground(context),
+                              icon: const Icon(
+                                CupertinoIcons.chevron_left,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(
+                              height: 18,
+                              child: VerticalDivider(
+                                width: 1,
+                                thickness: .7,
+                                color: Color(0x3817191c),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: context.tr('下一张'),
+                              onPressed: widget.items.length < 2
+                                  ? null
+                                  : () => move(1),
+                              color: ArtworkControlGlass.foreground(context),
+                              icon: const Icon(
+                                CupertinoIcons.chevron_right,
+                                size: 18,
                               ),
                             ),
                           ],
@@ -460,65 +484,84 @@ class _HeroCarouselState extends State<HeroCarousel> {
                       ),
                     ],
                   ),
-                );
-              },
-            ),
-            Positioned(
-              right: 12,
-              top: 12,
-              child: ArtworkControlGlass(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: context.tr('上一张'),
-                      onPressed: widget.items.length < 2
-                          ? null
-                          : () => move(-1),
-                      color: ArtworkControlGlass.foreground,
-                      disabledColor: const Color(0x6617191c),
-                      icon: const Icon(CupertinoIcons.chevron_left, size: 18),
+                  Padding(
+                    padding: EdgeInsets.only(top: compact ? 4 : 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        IgnorePointer(
+                          child: Text(
+                            item.localizedName(context.strings),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: compact ? 23 : 29,
+                              fontWeight: FontWeight.w600,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                        if (metadata.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: IgnorePointer(
+                              child: Text(
+                                metadata,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ),
+                        SizedBox(height: compact ? 6 : 12),
+                        ArtworkControlGlass(
+                          child: TextButton.icon(
+                            onPressed: () =>
+                                openMedia(context, widget.server, item),
+                            style: TextButton.styleFrom(
+                              foregroundColor: ArtworkControlGlass.foreground(
+                                context,
+                              ),
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 10,
+                              ),
+                            ),
+                            icon: const Icon(
+                              CupertinoIcons.play_fill,
+                              size: 17,
+                            ),
+                            label: Text(
+                              context.tr('查看详情'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(
-                      height: 18,
-                      child: VerticalDivider(
-                        width: 1,
-                        thickness: .7,
-                        color: Color(0x3817191c),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: context.tr('下一张'),
-                      onPressed: widget.items.length < 2 ? null : () => move(1),
-                      color: ArtworkControlGlass.foreground,
-                      disabledColor: const Color(0x6617191c),
-                      icon: const Icon(CupertinoIcons.chevron_right, size: 18),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            if (widget.items.length > 1)
-              Positioned(
-                right: 20,
-                bottom: 24,
-                child: Text(
-                  '${index + 1} / ${widget.items.length}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 11),
-                ),
-              ),
-          ],
-        ),
+          ),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class MediaSection extends StatefulWidget {
   final Server server;
   final String title;
   final MediaPager pager;
-  final bool landscape, active;
+  final bool landscape, active, isLatest;
   const MediaSection({
     super.key,
     required this.server,
@@ -526,6 +569,7 @@ class MediaSection extends StatefulWidget {
     required this.pager,
     this.landscape = false,
     this.active = true,
+    this.isLatest = false,
   });
   @override
   State<MediaSection> createState() => _MediaSectionState();
@@ -588,6 +632,7 @@ class _MediaSectionState extends State<MediaSection> {
                       builder: (_) => BrowsePage(
                         server: widget.server,
                         title: widget.title,
+                        isLatest: widget.isLatest,
                         fetch: pager.fetch,
                         pageSize: pager.batchSize,
                       ),

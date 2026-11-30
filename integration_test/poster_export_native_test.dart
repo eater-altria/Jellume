@@ -176,6 +176,10 @@ void main() {
 
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await mount(const Size(390, 844));
+      if (Platform.isAndroid) {
+        await binding.convertFlutterSurfaceToImage();
+        await tester.pump();
+      }
       await Scrollable.ensureVisible(
         tester.element(find.byType(LibraryTile)),
         alignment: .5,
@@ -194,12 +198,16 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('poster-count')), '30');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('导出说明'), 200,
+        scrollable: find.byType(Scrollable).first);
+      expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView).last).controller!.offset, greaterThan(0));
       expect(find.text('开始导出').hitTestable(), findsOneWidget);
       await tester.tap(find.text('开始导出'));
       for (var i = 0; i < 300 && find.text('分享全部').evaluate().isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 200));
       }
       await tester.pumpAndSettle();
+      expect(find.text('导出结果').hitTestable(), findsOneWidget);
       expect(find.text('已生成 2 张长图 · 共 31 部'), findsOneWidget);
       expect(find.textContaining('2 部海报缺失'), findsOneWidget);
       expect(downloads, 31);

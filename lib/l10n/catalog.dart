@@ -68,6 +68,7 @@ const messageCatalog = <String, List<String>>{
     "作品数に応じて画像が長くなり、各ポスターのサイズは維持されます。一部の閲覧・共有アプリでは縮小されるため、元画像またはファイルとして送信してください。",
   ],
   "重新读取": ["Reload library", "重新讀取", "再読み込み"],
+  "导出结果": ["Export results", "匯出結果", "書き出し結果"],
   "导出海报长图": ["Export poster sheets", "匯出海報長圖", "ポスター一覧を書き出す"],
   "影视珍藏": ["SCREEN COLLECTION", "影視珍藏", "映像コレクション"],
   "共 {0} 部 · 第 {1}–{2} 部": [
@@ -177,6 +178,11 @@ const messageCatalog = <String, List<String>>{
   '7 天免费体验中': ['7-day trial active', '7 天免費體驗中', '7日間無料体験中'],
   '先免费体验 7 天': ['Try free for 7 days', '先免費體驗 7 天', 'まず7日間無料で体験'],
   '开始 7 天免费体验': ['Start 7-day free trial', '開始 7 天免費體驗', '7日間の無料体験を開始'],
+  'Apple 确认领取后可免费浏览和播放 7 天，到期后不会自动扣费。恢复购买不会延长体验期。': [
+    'Browse and play media free for 7 days from Apple’s confirmation. There is no automatic charge when the trial ends. Restoring purchases does not extend the trial.',
+    'Apple 確認領取後可免費瀏覽和播放 7 天，到期後不會自動扣費。恢復購買不會延長體驗期。',
+    'Appleの確認から7日間、無料でメディアの閲覧と再生ができます。終了時の自動請求はありません。購入を復元しても体験期間は延長されません。',
+  ],
   '免费体验已领取': ['Free trial already claimed', '免費體驗已領取', '無料体験は利用済みです'],
   '7 天免费体验不会自动扣费，到期后需手动购买永久版。': [
     'The 7-day trial does not charge automatically. Buy lifetime access separately after it ends.',
@@ -400,6 +406,7 @@ const messageCatalog = <String, List<String>>{
   ],
   '清空': ['Clear', '清空', 'クリア'],
   '应用筛选': ['Apply filters', '套用篩選', '絞り込みを適用'],
+  '已观看': ['Watched', '已觀看', '視聴済み'],
   '观看记录': ['Watch history', '觀看記錄', '視聴履歴'],
   '请先连接服务器': ['Connect to a server first', '請先連線伺服器', '先にサーバーに接続してください'],
   '电影、剧集、合集…': ['Movies, series, collections…', '電影、影集、合輯…', '映画、シリーズ、コレクション…'],

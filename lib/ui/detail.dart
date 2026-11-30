@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
@@ -27,6 +28,7 @@ class _DetailPageState extends State<DetailPage>
   late MediaItem media = widget.initial;
   RequestScope scope = RequestScope();
   bool detailsPending = false, similarPending = false;
+  RequestScope? favoriteRequest;
   RequestScope episodeScope = RequestScope();
   bool initialized = false,
       loading = true,
@@ -175,8 +177,27 @@ class _DetailPageState extends State<DetailPage>
     if (mounted) setState(() {});
   }
 
+  Future<void> toggleFavorite(MediaItem item) async {
+    if (favoriteRequest != null) return;
+    final work = RequestScope();
+    setState(() => favoriteRequest = work);
+    try {
+      await AppScope.read(context)
+          .toggleMediaStatus(widget.server, item, work, favorite: true);
+    } catch (error) {
+      if (mounted && isPageActive && !work.cancelled) {
+        toast(context, readableError(error, context.strings));
+      }
+    } finally {
+      if (mounted && identical(favoriteRequest, work)) {
+        setState(() => favoriteRequest = null);
+      }
+    }
+  }
+
   @override
   void dispose() {
+    favoriteRequest?.cancel();
     scope.cancel();
     episodeScope.cancel();
     super.dispose();
@@ -205,7 +226,14 @@ class _DetailPageState extends State<DetailPage>
       CupertinoColors.systemBackground,
       context,
     );
+    final padding = MediaQuery.paddingOf(context);
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width > size.height && size.height < 600;
+    final bodyMargin = EdgeInsets.symmetric(
+      horizontal: ((size.width - 840) / 2).clamp(0.0, double.infinity),
+    );
     final content = CustomScrollView(
+      scrollBehavior: _DetailScrollBehavior(ScrollConfiguration.of(context)),
       slivers: [
         SliverAppBar(
           pinned: true,
@@ -221,11 +249,10 @@ class _DetailPageState extends State<DetailPage>
           scrolledUnderElevation: 0,
           toolbarHeight: 60,
           automaticallyImplyLeading: false,
-          expandedHeight: backdrop != null
-              ? (MediaQuery.sizeOf(context).height * .8).clamp(
-                  60.0,
-                  MediaQuery.sizeOf(context).width < 600 ? 340.0 : 440.0,
-                )
+          expandedHeight: hasArtwork && compact
+              ? ((size.height - padding.vertical) * .27).clamp(60.0, 130.0)
+              : backdrop != null
+              ? (size.height * .8).clamp(60.0, size.width < 600 ? 340.0 : 440.0)
               : logo != null
               ? 178
               : null,
@@ -255,11 +282,11 @@ class _DetailPageState extends State<DetailPage>
                           child: Artwork(url: backdrop),
                         ),
                       if (logo != null)
-                        PositionedDirectional(
-                          start: 24,
-                          end: 24,
+                        Positioned(
+                          left: padding.left + 24,
+                          right: padding.right + 24,
                           bottom: 24,
-                          height: 90,
+                          height: compact ? 40 : 90,
                           child: Artwork(
                             url: logo,
                             fit: BoxFit.contain,
@@ -274,7 +301,7 @@ class _DetailPageState extends State<DetailPage>
                 top: 0,
                 left: 0,
                 right: 0,
-                height: MediaQuery.paddingOf(context).top + 16,
+                height: padding.top + 16,
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -293,372 +320,412 @@ class _DetailPageState extends State<DetailPage>
             ],
           ),
         ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (item.isEpisode && item.seriesId.isNotEmpty)
-                  TextButton(
-                    onPressed: () => openMedia(
-                      context,
-                      widget.server,
-                      MediaItem({
-                        'Id': item.seriesId,
-                        'Type': 'Series',
-                        'Name': item.seriesName,
-                      }),
-                    ),
-                    child: Text(item.seriesName),
-                  ),
-                SelectableText(
-                  item.localizedName(context.strings),
-                  style: const TextStyle(
-                    fontSize: 29,
-                    fontWeight: FontWeight.w600,
-                    height: 1.25,
-                    letterSpacing: -.7,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    if (item.rating > 0)
-                      Text(
-                        '★ ${item.rating.toStringAsFixed(1)}',
-                        style: TextStyle(
-                          color: isDark(context)
-                              ? const Color(0xffffcf73)
-                              : const Color(0xffbb8b28),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    Text(
-                      item.localizedSubtitle(context.strings),
-                      style: TextStyle(color: secondaryText(context)),
-                    ),
-                    if (string(item.data['OfficialRating']).isNotEmpty)
-                      Text(
-                        string(item.data['OfficialRating']),
-                        style: TextStyle(color: secondaryText(context)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: loading ? null : () => play(),
-                      icon: const Icon(CupertinoIcons.play_fill, size: 17),
-                      label: Text(
-                        !item.isSeries &&
-                                item.positionTicks > 0 &&
-                                app.flag('resumeFromLastPosition')
-                            ? context.tr('继续 {0}', [
-                                clockTime(
-                                  Duration(
-                                    microseconds: item.positionTicks ~/ 10,
-                                  ),
-                                ),
-                              ])
-                            : context.tr('播放'),
-                      ),
-                    ),
-                    IconButton.filledTonal(
-                      tooltip: item.favorite
-                          ? context.tr('取消收藏')
-                          : context.tr('收藏'),
-                      onPressed: () =>
-                          mediaActions(context, widget.server, item),
-                      icon: Icon(
-                        item.favorite
-                            ? CupertinoIcons.star_fill
-                            : CupertinoIcons.star,
-                      ),
-                    ),
-                    IconButton.filledTonal(
-                      tooltip: context.tr('更多操作'),
-                      onPressed: () => sheet(
-                        context,
-                        SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SheetHeader(context.tr('媒体操作')),
-                              ListTile(
-                                leading: const Icon(CupertinoIcons.restart),
-                                title: Text(context.tr('从头播放')),
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  play(restart: true);
-                                },
-                              ),
-                              ListTile(
-                                leading: const Icon(
-                                  CupertinoIcons.checkmark_circle,
-                                ),
-                                title: Text(context.tr('收藏与观看状态')),
-                                onTap: () {
-                                  Navigator.pop(context);
-                                  mediaActions(context, widget.server, item);
-                                },
-                              ),
-                              const SizedBox(height: 18),
-                            ],
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(CupertinoIcons.ellipsis),
-                    ),
-                  ],
-                ),
-                if (loading)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 16),
-                    child: LinearProgressIndicator(),
-                  ),
-                if (error != null)
-                  InlineStatus(
-                    StatusKind.error,
-                    readableError(error!, context.strings),
-                    retry: load,
-                  ),
-                if (item.sources.length > 1)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: DropdownButtonFormField<String>(
-                      initialValue: sourceId,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: context.tr('媒体版本'),
-                      ),
-                      items: item.sources
-                          .map(
-                            (s) => DropdownMenuItem(
-                              value: string(s['Id']),
-                              child: Text(
-                                string(s['Name'], string(s['Container'])),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (v) => setState(() => sourceId = v),
-                    ),
-                  ),
-                if (item.genres.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Text(
-                      item.genres.join(' · '),
-                      style: TextStyle(
-                        color: secondaryText(context),
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                if (item.overview.isNotEmpty) ...[
-                  const SizedBox(height: 15),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final style = DefaultTextStyle.of(context).style.copyWith(
-                        color: secondaryText(context),
-                        height: 1.6,
-                        fontSize: 15,
-                      );
-                      final measure = TextPainter(
-                        text: TextSpan(text: item.overview, style: style),
-                        textDirection: Directionality.of(context),
-                        textScaler: MediaQuery.textScalerOf(context),
-                        locale: Localizations.maybeLocaleOf(context),
-                        maxLines: 4,
-                        ellipsis: '…',
-                      )..layout(maxWidth: constraints.maxWidth);
-                      final canExpand = measure.didExceedMaxLines;
-                      measure.dispose();
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.overview,
-                            maxLines: overviewExpanded ? null : 4,
-                            overflow: overviewExpanded
-                                ? null
-                                : TextOverflow.ellipsis,
-                            style: style,
-                          ),
-                          if (canExpand)
-                            TextButton(
-                              onPressed: () => setState(
-                                () => overviewExpanded = !overviewExpanded,
-                              ),
-                              child: Text(
-                                overviewExpanded
-                                    ? context.tr('收起简介')
-                                    : context.tr('展开简介'),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        if (item.isSeries)
-          SliverToBoxAdapter(
+        SliverSafeArea(
+          minimum: bodyMargin,
+          top: false,
+          bottom: false,
+          sliver: SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  if (item.isEpisode && item.seriesId.isNotEmpty)
+                    TextButton(
+                      onPressed: () => openMedia(
+                        context,
+                        widget.server,
+                        MediaItem({
+                          'Id': item.seriesId,
+                          'Type': 'Series',
+                          'Name': item.seriesName,
+                        }),
+                      ),
+                      child: Text(item.seriesName),
+                    ),
+                  SelectableText(
+                    item.localizedName(context.strings),
+                    style: TextStyle(
+                      fontSize: compact ? 23 : 29,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                      letterSpacing: -.7,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: GlassPicker<String>(
-                            title: context.tr('选择季'),
-                            showTitle: false,
-                            value: seasonId,
-                            options: {
-                              for (final season in seasons)
-                                season.id: season.localizedName(
-                                  context.strings,
-                                ),
-                            },
-                            onChanged: (id) {
-                              setState(() => seasonId = id);
-                              loadEpisodes();
-                            },
+                      if (item.rating > 0)
+                        Text(
+                          '★ ${item.rating.toStringAsFixed(1)}',
+                          style: TextStyle(
+                            color: isDark(context)
+                                ? const Color(0xffffcf73)
+                                : const Color(0xff805b11),
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                      Text(
+                        item.localizedSubtitle(context.strings),
+                        style: TextStyle(color: secondaryText(context)),
                       ),
-                      TextButton(
-                        onPressed: episodes.isEmpty
-                            ? null
-                            : () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => BrowsePage(
-                                    server: widget.server,
-                                    title:
-                                        '${item.localizedName(context.strings)} · ${seasons.where((s) => s.id == seasonId).firstOrNull?.localizedName(context.strings) ?? context.tr('剧集')}',
-                                    backdrop: backdrop,
-                                    fetch: fullCollectionPages(
-                                      (scope) => api.episodes(
-                                        item.id,
-                                        seasonId,
-                                        scope,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                        child: Text(context.tr('查看全部')),
-                      ),
+                      if (string(item.data['OfficialRating']).isNotEmpty)
+                        Text(
+                          string(item.data['OfficialRating']),
+                          style: TextStyle(color: secondaryText(context)),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  if (episodesLoading)
+                  const SizedBox(height: 20),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final playLabel =
+                          !item.isSeries &&
+                              item.positionTicks > 0 &&
+                              app.flag('resumeFromLastPosition')
+                          ? context.tr('继续 {0}', [
+                              clockTime(
+                                Duration(
+                                  microseconds: item.positionTicks ~/ 10,
+                                ),
+                              ),
+                            ])
+                          : context.tr('播放');
+                      final controls = Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Glass(
+                            radius: GlassNavigationButton.diameter / 2,
+                            effect: GlassEffect.navigation,
+                            padding: EdgeInsets.zero,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.transparent,
+                                foregroundColor: glassControlForeground(
+                                  Theme.of(context).colorScheme,
+                                ),
+                                minimumSize: const Size(
+                                  0,
+                                  GlassNavigationButton.diameter,
+                                ),
+                              ),
+                              onPressed: loading ? null : () => play(),
+                              icon: const Icon(
+                                CupertinoIcons.play_fill,
+                                size: 17,
+                              ),
+                              label: Text(playLabel),
+                            ),
+                          ),
+                          GlassNavigationButton(
+                            child: IconButton(
+                              tooltip: item.favorite
+                                  ? context.tr('取消收藏')
+                                  : context.tr('收藏'),
+                              onPressed: favoriteRequest == null
+                                  ? () => toggleFavorite(item)
+                                  : null,
+                              icon: Icon(
+                                item.favorite
+                                    ? CupertinoIcons.star_fill
+                                    : CupertinoIcons.star,
+                              ),
+                            ),
+                          ),
+                          GlassNavigationButton(
+                            child: IconButton(
+                              tooltip: context.tr('更多操作'),
+                              onPressed: () => mediaActions(
+                                context,
+                                widget.server,
+                                item,
+                                onRestart: () => play(restart: true),
+                              ),
+                              icon: const Icon(CupertinoIcons.ellipsis),
+                            ),
+                          ),
+                        ],
+                      );
+                      if (!_fitsGlassActionRow(
+                        context,
+                        constraints.maxWidth,
+                        playLabel,
+                      )) {
+                        return controls;
+                      }
+                      return GlassNavigationGroup(
+                        dark: isDark(context),
+                        child: controls,
+                      );
+                    },
+                  ),
+                  if (loading)
                     const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: CircularProgressIndicator()),
+                      padding: EdgeInsets.only(top: 16),
+                      child: LinearProgressIndicator(),
                     ),
-                  if (episodeError != null)
+                  if (error != null)
                     InlineStatus(
                       StatusKind.error,
-                      readableError(episodeError!, context.strings),
-                      retry: loadEpisodes,
+                      readableError(error!, context.strings),
+                      retry: load,
                     ),
-                  if (!episodesLoading &&
-                      episodes.isEmpty &&
-                      episodeError == null)
+                  if (item.sources.length > 1)
                     Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text(context.tr('此季没有可用剧集')),
+                      padding: const EdgeInsets.only(top: 12),
+                      child: DropdownButtonFormField<String>(
+                        initialValue: sourceId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: context.tr('媒体版本'),
+                        ),
+                        items: item.sources
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: string(s['Id']),
+                                child: Text(
+                                  string(s['Name'], string(s['Container'])),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() => sourceId = v),
+                      ),
                     ),
-                  if (!episodesLoading && episodes.isNotEmpty)
-                    SizedBox(
-                      height: mediaCardExtent(context, 235, landscape: true),
-                      child: ListView.separated(
-                        key: ValueKey(seasonId),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: episodes.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (context, i) => SizedBox(
-                          width: 235,
-                          child: MediaCard(
-                            server: widget.server,
-                            item: episodes[i],
-                            landscape: true,
-                            onTap: () =>
-                                openMedia(context, widget.server, episodes[i]),
-                          ),
+                  if (item.genres.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Text(
+                        item.genres.join(' · '),
+                        style: TextStyle(
+                          color: secondaryText(context),
+                          fontSize: 13,
                         ),
                       ),
                     ),
+                  if (item.overview.isNotEmpty) ...[
+                    const SizedBox(height: 15),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final style = DefaultTextStyle.of(context).style
+                            .copyWith(
+                              color: secondaryText(context),
+                              height: 1.6,
+                              fontSize: 15,
+                            );
+                        final measure = TextPainter(
+                          text: TextSpan(text: item.overview, style: style),
+                          textDirection: Directionality.of(context),
+                          textScaler: MediaQuery.textScalerOf(context),
+                          locale: Localizations.maybeLocaleOf(context),
+                          maxLines: 4,
+                          ellipsis: '…',
+                        )..layout(maxWidth: constraints.maxWidth);
+                        final canExpand = measure.didExceedMaxLines;
+                        measure.dispose();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.overview,
+                              maxLines: overviewExpanded ? null : 4,
+                              overflow: overviewExpanded
+                                  ? null
+                                  : TextOverflow.ellipsis,
+                              style: style,
+                            ),
+                            if (canExpand)
+                              TextButton(
+                                onPressed: () => setState(
+                                  () => overviewExpanded = !overviewExpanded,
+                                ),
+                                child: Text(
+                                  overviewExpanded
+                                      ? context.tr('收起简介')
+                                      : context.tr('展开简介'),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
+        ),
+        if (item.isSeries)
+          SliverSafeArea(
+            minimum: bodyMargin,
+            top: false,
+            bottom: false,
+            sliver: SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: GlassPicker<String>(
+                              title: context.tr('选择季'),
+                              showTitle: false,
+                              value: seasonId,
+                              options: {
+                                for (final season in seasons)
+                                  season.id: season.localizedName(
+                                    context.strings,
+                                  ),
+                              },
+                              onChanged: (id) {
+                                setState(() => seasonId = id);
+                                loadEpisodes();
+                              },
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: episodes.isEmpty
+                              ? null
+                              : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => BrowsePage(
+                                      server: widget.server,
+                                      title:
+                                          '${item.localizedName(context.strings)} · ${seasons.where((s) => s.id == seasonId).firstOrNull?.localizedName(context.strings) ?? context.tr('剧集')}',
+                                      backdrop: backdrop,
+                                      fetch: fullCollectionPages(
+                                        (scope) => api.episodes(
+                                          item.id,
+                                          seasonId,
+                                          scope,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          child: Text(context.tr('查看全部')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (episodesLoading)
+                      const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (episodeError != null)
+                      InlineStatus(
+                        StatusKind.error,
+                        readableError(episodeError!, context.strings),
+                        retry: loadEpisodes,
+                      ),
+                    if (!episodesLoading &&
+                        episodes.isEmpty &&
+                        episodeError == null)
+                      Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(context.tr('此季没有可用剧集')),
+                      ),
+                    if (!episodesLoading && episodes.isNotEmpty)
+                      SizedBox(
+                        height: mediaCardExtent(context, 235, landscape: true),
+                        child: ListView.separated(
+                          key: ValueKey(seasonId),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: episodes.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 12),
+                          itemBuilder: (context, i) => SizedBox(
+                            width: 235,
+                            child: MediaCard(
+                              server: widget.server,
+                              item: episodes[i],
+                              landscape: true,
+                              onTap: () => openMedia(
+                                context,
+                                widget.server,
+                                episodes[i],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (item.people.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _DetailSection(
-              title: context.tr('演职人员'),
-              onAll: () => showPeople(context, item.people, widget.server),
-              child: SizedBox(
-                height: PersonCard.extent(context),
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: item.people.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 14),
-                  itemBuilder: (context, i) =>
-                      PersonCard(person: item.people[i], server: widget.server),
+          SliverSafeArea(
+            minimum: bodyMargin,
+            top: false,
+            bottom: false,
+            sliver: SliverToBoxAdapter(
+              child: _DetailSection(
+                title: context.tr('演职人员'),
+                onAll: () => showPeople(context, item.people, widget.server),
+                child: SizedBox(
+                  height: PersonCard.extent(context),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: item.people.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 14),
+                    itemBuilder: (context, i) => PersonCard(
+                      person: item.people[i],
+                      server: widget.server,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         if (similar.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _DetailSection(
-              title: context.tr('类似作品'),
-              onAll: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => BrowsePage(
-                    server: widget.server,
-                    title: context.tr('类似作品'),
-                    backdrop: backdrop,
-                    fetch: fullCollectionPages(
-                      (scope) => api.similar(item.id, scope),
+          SliverSafeArea(
+            minimum: bodyMargin,
+            top: false,
+            bottom: false,
+            sliver: SliverToBoxAdapter(
+              child: _DetailSection(
+                title: context.tr('类似作品'),
+                onAll: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => BrowsePage(
+                      server: widget.server,
+                      title: context.tr('类似作品'),
+                      backdrop: backdrop,
+                      fetch: fullCollectionPages(
+                        (scope) => api.similar(item.id, scope),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              child: SizedBox(
-                height: mediaCardExtent(context, 130),
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: similar.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 13),
-                  itemBuilder: (context, i) => SizedBox(
-                    width: 130,
-                    child: MediaCard(
-                      server: widget.server,
-                      item: similar[i],
-                      onTap: () =>
-                          openMedia(context, widget.server, similar[i]),
+                child: SizedBox(
+                  height: mediaCardExtent(context, 130),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    itemCount: similar.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 13),
+                    itemBuilder: (context, i) => SizedBox(
+                      width: 130,
+                      child: MediaCard(
+                        server: widget.server,
+                        item: similar[i],
+                        onTap: () =>
+                            openMedia(context, widget.server, similar[i]),
+                      ),
                     ),
                   ),
                 ),
@@ -666,80 +733,205 @@ class _DetailPageState extends State<DetailPage>
             ),
           ),
         if (similarError != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: InlineStatus(
-                StatusKind.error,
-                readableError(similarError!, context.strings),
-                retry: loadSimilar,
+          SliverSafeArea(
+            minimum: bodyMargin,
+            top: false,
+            bottom: false,
+            sliver: SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: InlineStatus(
+                  StatusKind.error,
+                  readableError(similarError!, context.strings),
+                  retry: loadSimilar,
+                ),
               ),
             ),
           ),
         if (item.sources.isNotEmpty ||
             objects(item.data['MediaStreams']).isNotEmpty ||
             number(item.data['Size']) > 0)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.tr('媒体信息'),
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 10),
-                  if (item.sources.isEmpty)
-                    SourceInformation(source: item.data, expanded: true)
-                  else
-                    for (final source in item.sources)
-                      SourceInformation(
-                        key: ValueKey(source['Id'] ?? source),
-                        source: source,
-                        fallback: item.sources.length == 1
-                            ? item.data
-                            : const {},
-                        expanded:
-                            item.sources.length == 1 ||
-                            sourceId != null && source['Id'] == sourceId,
+          SliverSafeArea(
+            minimum: bodyMargin,
+            top: false,
+            bottom: false,
+            sliver: SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr('媒体信息'),
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w600,
                       ),
-                ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (item.sources.isEmpty)
+                      SourceInformation(source: item.data, expanded: true)
+                    else
+                      for (final source in item.sources)
+                        SourceInformation(
+                          key: ValueKey(source['Id'] ?? source),
+                          source: source,
+                          fallback: item.sources.length == 1
+                              ? item.data
+                              : const {},
+                          expanded:
+                              item.sources.length == 1 ||
+                              sourceId != null && source['Id'] == sourceId,
+                        ),
+                  ],
+                ),
               ),
             ),
           ),
-        SliverToBoxAdapter(
-          child: SizedBox(height: 32 + MediaQuery.paddingOf(context).bottom),
-        ),
+        SliverToBoxAdapter(child: SizedBox(height: 32 + padding.bottom)),
       ],
     );
     return Scaffold(
-      body: Ambient.detail(
+      body: _DetailBackdropScope(
         image: backdrop,
-        child: SafeArea(
-          top: false,
-          bottom: false,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              content,
-              // Match the library toolbar: sample the composited page from a
-              // stationary overlay, outside the collapsing sliver's transform.
-              PositionedDirectional(
-                start: 14,
-                end: 14,
-                top: MediaQuery.paddingOf(context).top + 6,
-                child: liquid.GlassBackdropGroup(
-                  enabled: Theme.of(context).platform == TargetPlatform.android,
-                  child: const Row(children: [GlassBackButton(), Spacer()]),
-                ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            // Match the library toolbar: sample the composited page from a
+            // stationary overlay, outside the collapsing sliver's transform.
+            Positioned(
+              left: padding.left + 14,
+              right: padding.right + 14,
+              top: padding.top + 6,
+              child: liquid.GlassBackdropGroup(
+                enabled: Theme.of(context).platform == TargetPlatform.android,
+                child: const Row(children: [GlassBackButton(), Spacer()]),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+// Keep the original independent surfaces if the Wrap needs a second row,
+// accessibility changes the material, or the play label needs more height.
+bool _fitsGlassActionRow(BuildContext context, double width, String label) {
+  final theme = Theme.of(context);
+  final scaler = MediaQuery.textScalerOf(context);
+  if (theme.platform != TargetPlatform.android ||
+      Glass.navigationQuality != liquid.GlassQuality.premium ||
+      MediaQuery.highContrastOf(context) ||
+      MediaQuery.boldTextOf(context) ||
+      scaler.scale(14) != 14) {
+    return false;
+  }
+  final style = theme.filledButtonTheme.style;
+  final padding = style?.padding
+      ?.resolve({})
+      ?.resolve(Directionality.of(context));
+  if (padding == null) return false;
+  final text = TextPainter(
+    text: TextSpan(
+      text: label,
+      style: style?.textStyle?.resolve({}) ?? theme.textTheme.labelLarge,
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: scaler,
+    locale: Localizations.localeOf(context),
+    maxLines: 1,
+  )..layout();
+  final textWidth = text.width.ceilToDouble();
+  final textHeight = text.height;
+  text.dispose();
+  const diameter = GlassNavigationButton.diameter;
+  // The play button has a 17 pt icon, an 8 pt icon-label gap and the
+  // theme's horizontal padding. The two 48 pt buttons have 10 pt Wrap gaps.
+  return textHeight + padding.vertical <= diameter + 2 &&
+      width >= textWidth + padding.horizontal + 17 + 8 + 2 * (diameter + 10);
+}
+
+class _DetailBackdropScope extends InheritedWidget {
+  final String? image;
+  const _DetailBackdropScope({required this.image, required super.child});
+
+  static String? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DetailBackdropScope>()?.image;
+
+  @override
+  bool updateShouldNotify(_DetailBackdropScope oldWidget) =>
+      image != oldWidget.image;
+}
+
+class _DetailScrollBehavior extends ScrollBehavior {
+  final ScrollBehavior parent;
+  const _DetailScrollBehavior(this.parent);
+
+  @override
+  TargetPlatform getPlatform(BuildContext context) =>
+      parent.getPlatform(context);
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => parent.dragDevices;
+
+  @override
+  MultitouchDragStrategy getMultitouchDragStrategy(BuildContext context) =>
+      parent.getMultitouchDragStrategy(context);
+
+  @override
+  Set<LogicalKeyboardKey> get pointerAxisModifiers =>
+      parent.pointerAxisModifiers;
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => parent.buildScrollbar(context, child, details);
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    // Paint the page backdrop inside Android's StretchEffect ImageFiltered pass
+    // so scrolling glass controls sample the page background rather than
+    // transparent pixels when the user pulls past the edge.
+    return parent.buildOverscrollIndicator(
+      context,
+      _DetailAmbient(child: child),
+      details,
+    );
+  }
+
+  @override
+  GestureVelocityTrackerBuilder velocityTrackerBuilder(BuildContext context) =>
+      parent.velocityTrackerBuilder(context);
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      parent.getScrollPhysics(context);
+
+  @override
+  ScrollViewKeyboardDismissBehavior getKeyboardDismissBehavior(
+    BuildContext context,
+  ) => parent.getKeyboardDismissBehavior(context);
+
+  @override
+  bool shouldNotify(_DetailScrollBehavior oldDelegate) =>
+      parent != oldDelegate.parent;
+}
+
+class _DetailAmbient extends StatelessWidget {
+  final Widget child;
+  const _DetailAmbient({required this.child});
+
+  @override
+  Widget build(BuildContext context) =>
+      Ambient.detail(image: _DetailBackdropScope.of(context), child: child);
 }
 
 class _DetailSection extends StatelessWidget {
