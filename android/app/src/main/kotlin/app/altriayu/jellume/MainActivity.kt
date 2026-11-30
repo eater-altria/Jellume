@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private var playbackChannel: MethodChannel? = null
     private var active = false
     private var playing = false
+    private var resumed = false
     private var stopped = true
     private var transitioning = false
     private var sequence = 0
@@ -99,6 +100,7 @@ class MainActivity : FlutterActivity() {
                     "state" -> result.success(state())
                     "configure" -> {
                         active = call.argument<Boolean>("active") == true
+                        updateBrowsingRefreshRate()
                         volumeControlStream = if (active) AudioManager.STREAM_MUSIC else AudioManager.USE_DEFAULT_STREAM_TYPE
                         playing = call.argument<Boolean>("playing") == true
                         val width = call.argument<Int>("width") ?: 16
@@ -226,6 +228,38 @@ class MainActivity : FlutterActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun updateBrowsingRefreshRate(focused: Boolean = hasWindowFocus()) {
+        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val rate = if (resumed && focused && !stopped && !active && !isInPictureInPictureMode) {
+            val screen = display
+            val mode = screen?.mode
+            if (screen == null || mode == null) 0f else screen.supportedModes
+                .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+                .maxOfOrNull { it.refreshRate } ?: 0f
+        } else 0f
+        val attrs = window.attributes
+        if (attrs.preferredRefreshRate == rate) return
+        attrs.preferredRefreshRate = rate
+        window.attributes = attrs
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        updateBrowsingRefreshRate()
+    }
+
+    override fun onPause() {
+        resumed = false
+        updateBrowsingRefreshRate()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        updateBrowsingRefreshRate(hasFocus)
+    }
+
     override fun onStart() {
         super.onStart()
         stopped = false
@@ -235,6 +269,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         stopped = true
+        updateBrowsingRefreshRate()
         transitioning = false
         notifyState()
         updatePipParams()
@@ -243,6 +278,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
+        updateBrowsingRefreshRate()
         transitioning = false
         notifyState()
     }
