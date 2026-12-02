@@ -504,7 +504,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   bool get sharedBackdrop => _sharedBackdrop;
 
   @override
-  bool get allowsSinglePassFrost => !_sharesBackdrop && !_hasBacker;
+  bool get ownsFrostInput => !_sharesBackdrop && !_hasBacker;
   bool _sharedBackdrop = false;
   set sharedBackdrop(bool value) {
     if (_sharedBackdrop == value) return;
@@ -806,7 +806,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     _uniformsTransform = null;
     _uniformsPassRect = null;
-    final previousSinglePass = singlePassFrost;
+    final previousSampling = frostSampling;
     final prevFrostBase = frostRowsBasePath;
     final prevFrostPhaseY = frostRowsPhaseOffsetY;
     _updateScaleState(transform, super.captureOriginInScreenSpace);
@@ -815,7 +815,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       passLogical: passRect,
     );
     // uFrost.x switches on frostRowsBasePath; that needs the full paint.
-    if (previousSinglePass != singlePassFrost ||
+    if (previousSampling != frostSampling ||
         (frostRowsBasePath != null) != (prevFrostBase != null)) {
       return needsFullPaint();
     }
@@ -902,7 +902,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // unless the blur is wider than the shader takes.
     final frostBase = frostRowsBasePath;
     final frostPhaseY = frostRowsPhaseOffsetY;
-    if (!singlePassFrost &&
+    if (frostSampling != FrostSampling.direct &&
         settings.effectiveBlur > 0 &&
         (frostBase == null ||
             settings.effectiveBlur * devicePixelRatio >

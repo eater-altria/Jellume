@@ -55,7 +55,7 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 
 - 手机采用底部导航，平板采用侧栏，页面适配触控、SafeArea 和键盘输入。
 - 浏览界面使用基于 Liquid Glass Widgets 1.20.0 的[本地优化版](packages/liquid_glass_widgets)，最低支持 iOS 15。小型磨砂控件可在一次绘制中采样实时背景，Android 详情页同排的播放、收藏和更多按钮可共用这一层。在 120 Hz Android 模拟器上，详情页快速甩动两轮的实际平均帧率从原版的 66–67 fps 提升到约 120 fps，首页和媒体库约为 119–120 fps。真机和 iOS 上的提升幅度还需实测。播放器沿用独立的折射着色器，不支持着色器时改用模糊材质，高对比度模式下使用实色面板。测量方法和画面差异见[120 Hz 性能记录](PERFORMANCE.md#120-hz-模拟器上的实时玻璃)。
-- 首页的媒体分区，以及详情页的简介、剧集、演职人员和类似作品，都共用页面背景，靠标题、留白和对齐来分组。详情页的背景图延伸到屏幕顶边，返回按钮叠在图上，避开状态栏。上滑时，背景图的下缘随正文一起移动，渐渐融入带有影片色调的页面背景。返回按钮固定在顶部，正文可以从它下方滚过。设置首页把九个入口分成三组，同组条目共用半透明圆角底板，中间用细线隔开。设置子页、WebDAV 同步页和购买页沿用冰蓝波纹背景和分组样式。手机底部导航默认使用纯白强调色，选中项沿用白色玻璃透镜、灰阶图标和加粗标签。在“设置 → 通用 → 主题强调色”中选择其他颜色后，选中项的透镜、图标和标签会跟着着色，色调比较柔和。纯白排在色板第一位。旧版选用黄色的用户，升级后会切换到纯白。选季菜单、设置选择器弹层、服务器表单和海报导出页使用液态玻璃。海报标签仍使用轻量玻璃材质，影视海报和媒体库封面保留圆角高光。
+- 首页的媒体分区，以及详情页的简介、剧集、演职人员和类似作品，都共用页面背景，靠标题、留白和对齐来分组。详情页的背景图延伸到屏幕顶边，返回按钮叠在图上，避开状态栏。上滑时，背景图的下缘随正文一起移动，渐渐融入带有影片色调的页面背景。返回按钮固定在顶部，正文可以从它下方滚过。设置首页把九个入口分成三组，同组条目共用半透明圆角底板，中间用细线隔开。设置子页和 WebDAV 同步页沿用冰蓝波纹背景和分组样式。手机底部导航默认使用纯白强调色，选中项沿用白色玻璃透镜、灰阶图标和加粗标签。在“设置 → 通用 → 主题强调色”中选择其他颜色后，选中项的透镜、图标和标签会跟着着色，色调比较柔和。纯白排在色板第一位。旧版选用黄色的用户，升级后会切换到纯白。选季菜单、设置选择器弹层、服务器表单和海报导出页使用液态玻璃。海报标签仍使用轻量玻璃材质，影视海报和媒体库封面保留圆角高光。
 - 详情页的播放、收藏和更多操作按钮和返回按钮一样，都使用液态玻璃材质。从首页打开“最新电影”等分区的完整列表后，上滑会让标题和数量渐隐，海报可以滚到屏幕顶边。返回和刷新按钮始终浮在海报上方，下滑时标题和数量会重新出现。
 - 在“设置 → 通用 → 主题强调色”中切换颜色后，所选颜色会立刻应用到以下控件：页面的返回、刷新和更多按钮，首页海报上的操作按钮，详情页的播放和收藏按钮，玻璃选择器，以及播放器控件。海报上的浅色按钮会使用较深的同色图标，视频上的深色控制条会使用较亮的图标和进度条。选择纯白可恢复中性配色。
 - 在“设置 → 通用 → 外观”选择“跟随系统 / 浅色 / 深色”，默认跟随系统并实时响应系统夜间模式开关；手动选择持久保存。背景、玻璃面板、导航、输入框和媒体说明随主题切换，高对比度模式使用实色玻璃回退。
@@ -94,7 +94,7 @@ Jellume 是基于 Flutter 开发的独立移动客户端，面向 iOS 与 Androi
 
 2026-11-15 海报导出验证：`flutter analyze`、178 项 `flutter test`、`flutter build ios --simulator --debug`，以及完整的 `flutter build apk --release --flavor direct --target-platform android-arm64` 都已通过。单元 / 组件测试覆盖了分页原始偏移、未知总量、去重、异常分页、取消与迟到响应、失败重试、账号切换、自定义部数和整库尺寸计算、PNG 像素和不完整输出、损坏海报占位及失败清理，并用回环 HTTP 验证了代理前缀、跨域凭据边界和下载取消。在专用 iOS 模拟器上，用 31 部合成资源验证了每张 30 部生成两张原图（首张 2160 × 11976）、按行滚动预览、缺图计数、手机 / 平板尺寸和 1.5 倍字号，并检查了截图；系统分享面板已人工检查打开和取消操作，没有选择接收者。Android `direct` release 已校验发布签名、ARM64、无 Billing 权限和无 debug kernel，并在用户指定的 Xiaomi 15 上保留数据覆盖安装，冷启动正常。本轮没有验证真实影视服务器、数千部资源的耗时和存储峰值、Android 真机的完整导出流程，以及第三方分享接收端的兼容性。
 
-本地文件、网络链接和 IPTV 还没实现，设置里已经移除了对应的入口。以下部分还需要继续完善：播放器缓存与会话切换、字幕匹配和记忆、弹幕边界、部分设置映射，以及视觉细节。设置里的版本查询用来查看桌面参考项目的版本。
+本地文件、网络链接和 IPTV 还没实现，设置里已经移除了对应的入口。以下部分还需要继续完善：播放器缓存与会话切换、字幕匹配和记忆、弹幕边界、部分设置映射，以及视觉细节。通用设置里也移除了「关于与更新」分组。
 
 播放画面支持横向拖动实时快进 / 快退：向右前进、向左后退，拖动期间持续跳转真实视频并显示相对起点的 `+n 秒` / `-n 秒` 和目标时间，松手立即提交最终位置，保留原来的播放 / 暂停状态。设置 → 手势 → 横向拖动灵敏度默认 120 秒/屏宽，可调 30–300 秒/屏宽，数值越大，同样距离跳转越远；手机、平板和横竖屏按实际播放区域宽度换算，并限制在视频起止位置。纵向亮度 / 音量、点击和长按倍速手势保留，进度条和按钮独立接收触摸。
 
@@ -132,13 +132,13 @@ SenPlayer 对齐依据为桌面参考项目的源码和其 SenPlayer 6.2.2 连�
 
 更换包标识后，系统将其视为独立应用，不能直接覆盖旧包，也不会自动迁移旧包的安全存储、连接与设置。需要保留连接时，可在旧版通过 WebDAV 加密同步，再在 Jellume 中预览确认导入；普通设置仍需重新配置。现有本机签名密钥和 `android/key.properties` 不因品牌改名而重命名或替换，下面的密钥路径仅为新配置示例。
 
-应用品牌与连接兼容标识分别维护：已验证的 `SenPlayer/6.2.2` 请求标识继续保留；WebDAV 文件名 `myjellyfinclient-servers-v1.json`、格式标记和加密 AAD 保持兼容。桌面参考项目名称、目录和 GitHub 更新地址仍指向原项目。正式 Logo 采用方案 A 的蓝紫玻璃 j，主图位于 `assets/branding/jellume-icon.png`；已接入 Android（含自适应图标）、iOS 与 Web 图标。
+应用品牌和用于兼容连接的标识分开维护。已验证过的 `SenPlayer/6.2.2` 请求标识继续保留，WebDAV 文件名 `myjellyfinclient-servers-v1.json`、格式标记和加密 AAD 也保持兼容。桌面参考项目的名称和目录仍指向原项目。正式 Logo 采用方案 A 的蓝紫玻璃 j，主图位于 `assets/branding/jellume-icon.png`，已用于 Android（含自适应图标）、iOS 和 Web 图标。
 
 ## 开发环境
 
 - 本项目在 Flutter **3.50.1** 和 Dart **3.14.0** 环境下验证过。`pubspec.yaml` 要求 Flutter `>=3.50.1` 和 Dart `^3.14.0`。
 - iOS 开发需要 macOS、Xcode、iOS Simulator 和 CocoaPods。目前 `media_kit_video` 和 `media_kit_libs_ios_video` 仍然依赖 CocoaPods。Flutter 3.50.1 提示未来版本将要求使用 Swift Package Manager，之后升级时需要再检查这两个插件是否支持。在真机上运行还需要配置开发团队和签名。
-- Android 构建使用 Android SDK 36、Gradle 9.5.0、Android Gradle Plugin 9.3.1 和 Kotlin 2.4.20，仓库包含 Gradle Wrapper。请用 JDK 21 运行 Gradle，应用的 Java 和 Kotlin 编译目标仍为 17。如果用 JDK 17 运行，release lint 在检查 `url_launcher_android` 时会因为缺少 `List.removeLast()` 而失败。另外，Flutter 提示 `file_picker`、`package_info_plus`、`share_plus` 和 `wakelock_plus` 仍在使用独立的 Kotlin Gradle Plugin，后续升级时需要重新检查内置 Kotlin 支持。
+- Android 构建使用 Android SDK 36、Gradle 9.5.0、Android Gradle Plugin 9.3.1 和 Kotlin 2.4.20，仓库包含 Gradle Wrapper。请用 JDK 21 运行 Gradle，应用的 Java 和 Kotlin 编译目标仍为 17。另外，Flutter 提示 `file_picker`、`package_info_plus`、`share_plus` 和 `wakelock_plus` 仍在使用独立的 Kotlin Gradle Plugin，后续升级时需要重新检查内置 Kotlin 支持。
 - 合成集成测试另外需要 Node.js、Python 3、Pillow 和带 libx264 编码器的 ffmpeg；部分单元测试也使用 Node.js 校验加密互操作。
 
 先确认 Flutter 环境与目标设备：
@@ -191,33 +191,31 @@ python3 tool/verify_android_release.py
 
 自发行产物为 `build/app/outputs/flutter-apk/app-direct-release.apk`。release 配置只打包 ARMv8（`arm64-v8a`），不支持 32 位 ARM 或 x86 Android 设备；debug / profile 保留其他架构的测试能力。命令中的 `--target-platform android-arm64` 同时避免编译无用的 Dart AOT 架构。仓库不提供预编译安装包。
 
-### 发行渠道与购买接入状态
+发布变体还会排除插件携带的其他 ABI 原生库；仅传入 `--target-platform` 不足以约束这些依赖。2026-10-19 的 release 构建已检查 APK 内只有 `lib/arm64-v8a/`，包含 Flutter AOT、引擎及 mpv 库；本次没有连接 Android 设备，未复验安装、启动或真机帧率。
 
-Android 构建必须显式指定 `--flavor direct` 或 `--flavor play`，不设置会影响 iOS 命令的全局 `default-flavor`。下方历史验证中的无 flavor 命令是当时记录，不是当前 Android 构建命令。iOS 模拟器和原生测试保持原有命令。
+### 免费发行渠道
 
-| 渠道 | 包标识 | 当前行为 |
-| --- | --- | --- |
-| Android `direct` | `app.altriayu.jellume` | 免费自发行，不初始化或检查订阅；沿用原发布签名可覆盖旧版并保留数据 |
-| Android `play` | `app.altriayu.jellume.play` | 商店渠道，通过 RevenueCat 验证 `pro` 权益；未解锁时仅展示永久买断、购买和恢复入口 |
-| iOS release | `app.altriayu.jellume` | 商店渠道，通过 RevenueCat 验证 `pro` 权益 |
-| 未指定渠道的 debug / profile | 原平台标识 | 供开发与测试正常使用，不作为免费发布渠道 |
+Jellume 的 Android 自发行版、Google Play 版和 iOS 版都可以免费浏览和播放媒体。打开应用会直接进入主界面，连上自己的 Jellyfin 或 Emby 服务器就能用。新版移除了购买、试用、恢复购买、权益检查和 RevenueCat SDK。
 
-Play AAB 构建命令（需先完成下方 RevenueCat 配置和真实商店沙盒验证）：
+| 渠道 | 包标识 |
+| --- | --- |
+| Android `direct` | `app.altriayu.jellume` |
+| Android `play` | `app.altriayu.jellume.play` |
+| iOS | `app.altriayu.jellume` |
+
+构建 Android 版本时，请明确指定 `--flavor direct` 或 `--flavor play`。两个 Android 渠道可以同时安装，各自保存连接、安全存储和设置。需要转移连接时，可以用 WebDAV 加密同步并预览确认。覆盖升级沿用对应渠道的包标识和签名。
 
 ```sh
-flutter build appbundle --release --flavor play --target-platform android-arm64 \
-  --dart-define-from-file=.env.revenuecat.json
+flutter build appbundle --release --flavor play --target-platform android-arm64
+flutter build apk --release --flavor play --target-platform android-arm64
+python3 tool/verify_android_release.py --flavor play
 ```
 
-产物为 `build/app/outputs/bundle/playRelease/app-play-release.aab`。也可用 `flutter build apk --release --flavor play --target-platform android-arm64` 构建商店渠道测试 APK。两个 Android 版本可以共存，连接、安全存储和设置不会自动共享；需要转移连接时使用既有加密同步并预览确认。Google Play 的包名应登记为 `app.altriayu.jellume.play`，首次发布前确认，发布后不可随意更换。
+Play AAB 生成在 `build/app/outputs/bundle/playRelease/app-play-release.aab`。iOS 归档和提交步骤见 [iOS 免费版发布指南](IOS_RELEASE.md)。商店价格、旧商品和商店披露需要发布者在商店后台核对。双语隐私政策和使用条款的源码在 [`legal-site/`](legal-site/README.md)。
 
-发行策略集中在 `lib/core/distribution.dart`，来自编译渠道与运行平台，不读取安装来源、SharedPreferences 或 WebDAV 配置；未知 release 渠道不会默认放行。`lib/ui/distribution_gate.dart` 控制整个导航栈，权益失效后销毁已有媒体页面；播放器同时监听权益，停止播放、回传有效进度并清理会话。
+`test/distribution_test.dart` 测试了三个渠道直接进入主界面和打开通用设置的流程。原生测试在 `integration_test/distribution_native_test.dart`，只用内存设置和空连接，不需要模拟服务器。
 
-自发行版不配置或调用 RevenueCat，不展示购买入口，Android `direct` manifest 移除 Billing 权限。**当前共用 Flutter 依赖，已确认免费 release APK 仍包含 RevenueCat 类；这不是原生 SDK 的物理隔离。** 如需安装包完全不含支付 SDK，需要另行拆分宿主工程与依赖并检查产物。不要向自发行构建传入商店 SDK Key。
-
-### RevenueCat 配置
-
-首次 iOS 上架的后台操作、密钥区别、永久商品关联、本机配置、TestFlight 与审核步骤见 [iOS 上架与 RevenueCat 配置指南](IOS_RELEASE.md)。
+### iOS 文档选择器
 
 iOS 上，`file_picker` 只用来导入字幕 / 弹幕文档，以及把视频截图和海报长图保存到“文件”，不需要相机、照片库或位置权限。目前在 `ios/Podfile` 里用官方功能标志关闭了媒体和音频选择器，只保留文档功能。本项目也在 `pubspec.yaml` 里关闭了 Swift Package Manager，改用 CocoaPods，因为这个插件现有的 SwiftPM 配置会无条件带入媒体选择器。对应的 Pod 锁文件随配置一起维护，不修改本机插件缓存。未来 Flutter 移除 SwiftPM 退出选项时，需要升级到支持只保留文档功能的插件方案，并重新验收。
 
@@ -225,82 +223,7 @@ iOS 上，`file_picker` 只用来导入字幕 / 弹幕文档，以及把视频�
 
 2026-10-25 首次上传的 `1.0.0 (1)` 虽被 Xcode 接收，随后被 Apple 处理检查以 ITMS-90683 拒绝，原因是未使用的媒体选择器引用相机和照片库。上述文档功能裁剪用于修复此问题，不添加与实际功能不符的权限用途说明。当前 Flutter 的 iOS 插件生成逻辑尚不排除仅开发依赖，正式归档仍包含 `integration_test` 原生插件；这不同于 Android release 的开发插件过滤，不能将 Android 的无测试插件结论推广到 iOS。正式 Dart 入口保持 `lib/main.dart`。
 
-本轮配置调整后，`flutter analyze`、156 项单元 / 组件测试、主应用 iOS 模拟器 debug 构建及 `1.0.0 (2)` 发布 IPA 构建通过。检查发布包的实际 RevenueCat 参数与法律链接，不包含本地 StoreKit 配置、DKImagePicker / DKPhotoGallery 依赖或文件选择器中相机 / 照片库 / 位置类引用。构建 2 已通过 Xcode 官方命令上传，存在第三方播放库 dSYM 缺失警告；上传成功不等于审核通过。真实 Apple 商店交易和真机兼容仍需独立验收。
-
-Apple 随后的构建 2 通知确认交付成功，不再报告权限用途错误，仅提示 ITMS-90068：从 2027 年 4 月起新上传 / 提交的应用需要最低 iOS 15。该未来要求不阻止本次交付，后续发布前需安排部署目标调整及兼容验证。
-
-2026-10-25 15:23（Asia/Shanghai），App Store Connect 已接收同一审核提交中的 `iOS App 1.0.0 (2)` 和 `Jellume Pro Lifetime`，两项状态均为“等待审核”；提交 ID 为 `1fb00a9d-94cf-49df-91e7-c488fdd5c2ba`，尚未审核通过或上线，保留手动发布设置。已保存开发者提供的审核联系人、专用演示登录资料及系统计算的 4+ 年龄分级；演示账号通过 HTTPS 登录验证，确认为非管理员，未读取媒体内容。开发者确认合法内容访问和演示素材使用权后，已保存内容版权声明，并发布匿名购买历史用于分析及 App 功能的隐私申报。按开发者决定排除法国，供应范围为其余 174 个国家 / 地区，法国显示“未供应”；构建 2 不再提示缺少出口合规信息并通过提交校验。未来开放法国前仍需处理相应加密合规文稿要求，不能将独立 AES 实现申报为仅使用系统加密来跳过要求。Apple 保存的内购审核截图和美国商品价均已核对为 `$1.99`。审核联系资料、服务器地址、账号及提交截图不写入仓库。
-
-已接入 `purchases_flutter`，保留现有玻璃组件自绘订阅页。公开 SDK Key、权益和 Offering 通过编译参数注入，不提供用户开关，不持久化购买标记、试用起始时间或媒体账号作为计费身份。RevenueCat 使用独立匿名身份；可恢复同一商店账号的购买，匿名身份不保证 Android / iOS 之间共享订阅。跨平台共享需要另行建立应用账号与绑定 / 转移策略。
-
-1. 在 App Store Connect 和 Google Play Console 创建永久解锁的一次性商品及价格：Apple 使用 Non-Consumable，Google Play 的商品需在 RevenueCat 明确设为 non-consumable。当前不再提供年付、月付或新订阅试用，不要用消耗型商品或“超长周期订阅”代替永久解锁。
-2. 在同一个 RevenueCat 项目中连接上述两个商店应用，按官方指南配置 Apple In-App Purchase Key、Google 服务账号权限及通知。商店私钥、服务账号 JSON 和 RevenueCat 私有 API Key 只放后台，不能写进应用或 Git。
-3. 导入永久商品，绑定到权益 `pro`，创建 Offering 并添加标准 Lifetime Package（`$rc_lifetime`），关联两平台各自的永久商品及 Test Store 对应商品。不要关联年付或月付 Package；Google Play 的一次性商品必须明确配置为 non-consumable，避免被消耗后重复购买。客户端只展示 Lifetime 类型 Package 中的一次性商品，普通 custom 一次性 Package 不会自动识别为永久版。可使用后台 current Offering，或通过 `RC_OFFERING_ID` 指定；错填指定 ID 时不自动回退到其他 Offering。
-4. 复制并填写本机配置（`.env.revenuecat.json` 已被忽略，不提交）：
-
-```sh
-cp config/revenuecat.example.json .env.revenuecat.json
-```
-
-| 编译参数 | 内容 |
-| --- | --- |
-| `RC_APPLE_SDK_KEY` | RevenueCat iOS 应用的公开 `appl_...` SDK Key |
-| `RC_GOOGLE_SDK_KEY` | RevenueCat Google Play 应用的公开 `goog_...` SDK Key |
-| `RC_ENTITLEMENT_ID` | 默认 `pro`，与后台大小写一致 |
-| `RC_OFFERING_ID` | 留空读取 current，非空使用指定 Offering |
-| `SUBSCRIPTION_PRIVACY_URL` | 自己有效的 HTTPS 隐私政策地址 |
-| `SUBSCRIPTION_TERMS_URL` | 自己有效的 HTTPS 使用条款地址 |
-
-隐私政策与使用条款的中英文静态网站源码位于 [`legal-site/`](legal-site/README.md)，2026-10-23 已通过 Cloudflare Wrangler CLI 部署：[隐私政策](https://jellume.altriayu.uk/privacy)、[使用条款](https://jellume.altriayu.uk/terms)。公开开发者为 Altria Yu，联系邮箱为 `yualtria3@gmail.com`；生产构建会校验联系信息。已验证公共 DNS 解析及真实 Cloudflare 端点的 HTTPS 200；本机代理曾保留建站前的旧解析，若刚上线时连接失败需等待本地解析缓存更新。`config/revenuecat.example.json` 已包含这两个链接，正式构建仍需填入本机编译配置；已安装包不会自动更新。网站提供实际数据处理与永久解锁说明，不代替 App Store 隐私或 Play 数据安全申报。
-
-缺少或错误平台的 Key 时保持关闭，显示服务未开放；缺少有效法律链接时禁用购买，仍允许已配置服务的恢复购买和商店订阅管理。SDK Key 是公开客户端标识，编译参数不能隐藏它；不要用私有 `sk_...` Key 代替。release 拒绝 RevenueCat Test Store 的 `test_...` Key。未配置真实 Key 的构建仅用于验证渠道与失败路径，不能称为可上架的付费产品。
-
-```sh
-# iOS / Android 商店 debug 使用 Test Store 或真实商店沙盒；direct 始终免费。
-flutter run -d <专用iOS模拟器ID> --dart-define=RC_ENABLE_IN_DEBUG=true \
-  --dart-define-from-file=.env.revenuecat.json
-flutter run --flavor play -d <Android测试设备ID> \
-  --dart-define-from-file=.env.revenuecat.json
-
-# 正式 iOS 归档另需开发团队与发布签名，不可使用 Test Store Key。
-flutter build ipa --dart-define-from-file=.env.revenuecat.json
-```
-
-Test Store 请使用 debug，并在对应平台的 Key 字段填写 `test_...`；虽然 Dart 配置层在非 release 模式接受该前缀，原生 SDK 仍可能拒绝不可调试的 profile 构建。TestFlight 和 Play 测试轨道使用平台公开 `appl_...` / `goog_...` Key 与真实商店沙盒。`RC_ENABLE_IN_DEBUG=true` 只将 iOS 开发构建切到付费流程，不能改变 Android `direct` 的免费行为。原生自动测试使用合成 gateway，不需要这些参数或真实 Key。
-
-没有真机时，可使用 `ios/JellumeLocal.storekit` 和独立共享 Scheme **Jellume-StoreKit** 做 Xcode 本地购买测试。先运行以下命令生成带本机配置的 debug 构建，再打开 Xcode，选择该 Scheme 和专用 iOS 模拟器，点击 Run；不要用 `flutter run` 代替 Xcode 启动 StoreKit 配置：
-
-```sh
-flutter build ios --simulator --debug --dart-define=RC_ENABLE_IN_DEBUG=true \
-  --dart-define-from-file=.env.revenuecat.json
-open ios/Runner.xcworkspace
-```
-
-本地文件除免费体验商品外，还配置 `app.altriayu.jellume.pro.lifetime` 非消耗型商品，使用美国测试商店、测试价 `$1.99`，不会修改 Apple 后台价格或扣费。RevenueCat 仍使用真实 `appl_...` 公开 Key、实际权益 ID 与 Offering ID；例如后台权益是 `jellume_pro`、Offering 是 `default_2` 时，本机必须填写相同值，不能照抄 `pro` / `default` 示例。购买成功后由 SDK 向 RevenueCat 验证本地交易，可在后台 Sandbox Data 查看。`Jellume-StoreKit` 仅用于本地 Run；正式归档使用原有 **Runner** Scheme 或上方 `flutter build ipa` 命令，原有 Runner 未关联 StoreKit 测试文件。本地购买和撤销不能代替 Apple Sandbox / TestFlight 交易、Apple 服务器退款通知、真机解码或性能验收。
-
-iOS “购买”页提供“开始 7 天免费体验”和永久解锁。免费体验需要用户主动点击并由 Apple 确认领取，开始时间取商店原始交易日期；连续 7×24 小时后到期，不自动扣费，不会因为恢复购买、重新打开或重复领取重置。体验期间可手动购买永久版。体验权益及一次性交易必须同时有效且通过验证；退款或撤销后不放行。未取得免费商品和永久商品的有效商店价格时，不开放体验领取。所有自动续费、预付、分期订阅均不进入新购列表；历史订阅的有效权益不受销售列表影响。
-
-有效订阅用户可在设置中的“购买”购买永久版，页面明确提示这不会自动取消原订阅，仍需在商店关闭原订阅的自动续费；不提供新增年付 / 月付购买或应用内订阅换购。已有有效永久购买不再提供重复购买或新订阅按钮；永久权益由当前有效的 `pro`、无到期日及匹配的一次性交易共同识别，不以历史交易单独授权。永久购买可通过同一商店账号恢复；退款后依据 RevenueCat 当前权益撤销，若原订阅仍有效则继续使用订阅权益。
-
-当前付费商品仅售卖永久解锁，iOS 另提供独立的免费体验商品。年付 / 月付 / custom 订阅 Package 及其 Google option 均不可显示或购买；已有年付、月付的 `pro` 权益仍按商店状态验证、恢复和到期，不会因移除销售选项而被撤销。后台请从各 Offering 移除全部订阅 Package，保留历史商品、交易及其 `pro` 关联，以免影响老用户；这不同于在商店下架商品或停止续费。参见 [RevenueCat 移除 Package 说明](https://www.revenuecat.com/docs/offerings/overview#removing-packages)。本仓库变更不会直接修改 RevenueCat 或商店后台。
-
-永久版后台配置示例：Apple 在 In-App Purchases 中创建 `app.altriayu.jellume.pro.lifetime`（Non-Consumable）；Google Play 创建一次性商品 `jellume_pro_lifetime`，在 RevenueCat 设为 non-consumable；两者关联同一 `pro` 和 Offering 的 `$rc_lifetime`。这些 ID 是示例，客户端不硬编码实际商品 ID，价格由商店返回。一次性商品退款尤其依赖 Apple Server Notifications / Google RTDN，必须配置并检查 RevenueCat 的通知接收记录，不能只完成 Offering 配置。
-
-iOS 免费体验后台必须另建免费 Non-Consumable，显示名称为 7-day Trial，商品 ID 与 RC_APPLE_TRIAL_PRODUCT_ID 一致；RevenueCat 关联独立权益 RC_TRIAL_ENTITLEMENT_ID，并加入当前 Offering 的 custom Package。免费商品不得关联付费权益，也不得替换 Lifetime Package。未配置这两个编译参数时不显示免费体验入口。Android Play 尚未接入此免费体验方案；Android direct 保持免费。详情见 [iOS 配置指南](IOS_RELEASE.md)。
-
-2026-10-25 排查 TestFlight 无可用商品时，Apple Business 的付费 App 协议显示“新”，且要求先更新法律实体。随后用户完成双重认证、协议签署及资料提交；刷新核对付费 App 协议已显示“有效”、银行账户显示“可用”，两份美国税务表格显示“使用中”，国务院令第 810 号资料显示“有效”，欧盟 DSA 申报显示“正在审核”。账户的付费协议阻塞已解除，真实商店交易仍需独立验证。独立免费体验商品的零元定价、174 个地区（排除法国）、四语元数据和审核截图已在 Apple 保存，RevenueCat 已关联独立体验权益及 Custom Package；1.0.0 (3) 签名归档和 App Store IPA 已导出，核对实际 SDK / 体验参数已编入且未打包本地 StoreKit 测试文件，该版本已完成初次 TestFlight 外部 Beta 提交，后续已由 1.0.0 (4) 缓存修复版替换；正式 App Store 应用与内购审核尚未重新提交。Xcode 本地 StoreKit 会绕过实际商店的协议与商品可用性检查，因此本地交易通过不能证明 Apple Sandbox / TestFlight 可购买；必须完成真实账户的协议、税务及银行要求，并在 TestFlight 复验。
-
-永久买断同样保留以下最多 24 小时的验证缓存上限；无到期日代表购买权益不按月 / 年失效，不代表永久离线授权。缓存过旧时保留已知永久购买提示并要求联网刷新，不引导用户重新付款。
-
-启动、回到前台、前台每五分钟及权益截止时刷新状态；SDK 更新监听不是服务器主动推送。取消续费不会立即撤销仍有效权益，支持 SDK 返回的有效付款宽限期；退款 / 撤销在 SDK 拉取或收到更新后生效。客户端不维护第二套订单后台或自行重复确认交易，由 RevenueCat 验证并完成交易。SDK 缓存仅在确认时间起最多 24 小时、且不超过已知权益或宽限期截止时间内可继续使用；期间短暂验证失败不立即踢出。到期或缓存过旧时要求重新验证，不承诺离线启动和永久离线授权。会话内用单调计时防止修改系统时间延长已接受权益；客户端限制不能保证防修改 APK 或跨重装时钟作弊。不会将购买令牌、媒体服务器地址、密码或令牌发送给自己的计费服务。
-
-上架前需验证 Test Store、Apple Sandbox / TestFlight 和 Play 测试轨道的真实永久购买、恢复、付款取消 / 待确认、退款、重装和断网；已有订阅另验取消、到期和宽限期。完成隐私政策、App Store 隐私与 Play 数据安全申报，RevenueCat 的匿名计费身份和交易数据处理也应如实披露。代码接入和无 Key 构建成功不代表这些后台步骤已完成。
-
-渠道测试见 `test/distribution_test.dart`。原生四语提示页与免费入口回归不需要合成服务器，在专用 iOS 模拟器运行 `flutter drive --driver=test_driver/integration_test.dart --target=integration_test/distribution_native_test.dart -d <专用模拟器ID> --no-dds`；Android 使用 `python3 tool/run_android_test.py <设备ID> --target integration_test/distribution_native_test.dart --mode debug`，保留独立测试包保护。该原生测试在内存中注入渠道策略以检查界面，不代表真实商店购买验证。
-
-RevenueCat 免费体验测试见 test/app_trial_test.dart；其他测试见 `test/subscription_test.dart`、`test/revenuecat_gateway_test.dart`。`integration_test/revenuecat_native_test.dart` 需要下方回环合成服务器，检查实际 SDK 插件注册、四语购买页、合成购买 / 恢复 / 撤销及真实播放器停止和进度回传：`flutter drive --driver=test_driver/integration_test.dart --target=integration_test/revenuecat_native_test.dart -d <专用模拟器ID> --no-dds`。该测试不联系 RevenueCat 或发起真实商店交易，不读写私人连接或设置。
-
-发布变体还会排除插件携带的其他 ABI 原生库；仅传入 `--target-platform` 不足以约束这些依赖。2026-10-19 的 release 构建已检查 APK 内只有 `lib/arm64-v8a/`，包含 Flutter AOT、引擎及 mpv 库；本次没有连接 Android 设备，未复验安装、启动或真机帧率。
+2026-10-25 裁剪 iOS 文档选择器后，静态分析、156 项测试、iOS 模拟器构建和 `1.0.0 (2)` 发布 IPA 构建都已通过。检查过发布包，里面不再包含 DKImagePicker / DKPhotoGallery 依赖，文件选择器也不再引用相机、照片库和位置相关的类。Apple 处理构建 2 时，没有再报权限用途错误。
 
 各平台构建和原生集成测试应串行执行，避免共享生成文件互相覆盖。iOS 集成测试之后构建 Android release 时，使用完整发布命令重新生成插件注册文件，不复用 `--no-pub` 留下的测试插件配置。修改原生依赖或混淆规则后需重新验证 release 包，debug 构建不能代替此项检查。
 
@@ -316,25 +239,7 @@ python3 tool/run_android_test.py <设备ID> --target integration_test/detail_ove
 
 2026-11-15：首页、媒体库和设置页减轻玻璃效果的改动已通过 `flutter analyze`、187 项单元和组件测试，以及 `flutter build ios --simulator --debug`。在专用 iOS 模拟器上，玻璃滤镜切换与动态背景、合成媒体库图片、四种语言在手机和平板上的大字号布局、深色与高对比度布局，以及真实系统外观切换等回归检查均已通过；本轮的媒体库截图以及浅色、深色设置页截图也已复查。播放页代码和默认玻璃效果没有改动。随后用完整的 `flutter build apk --release --flavor direct --target-platform android-arm64 --build-number 8` 命令构建了免费版 release 包，核对原签名和 Dart AOT Build ID 后，在保留数据的情况下覆盖安装到用户指定的 Android 手机，冷启动成功。从手机回读的完整 APK 的 SHA-256 与本地构建的 APK 一致，Dart Build ID 为 `b7188509739c0aa6f90d3cfa99e2dc01`，与旧版不同，且和本次编译结果一致。目前还没有测量真机在优化前后的帧耗时，安装启动和模拟器结果不能代表真机上的性能提升幅度。
 
-2026-10-25 收到 TestFlight 免费体验按钮不可用、永久版可购买的反馈后，核对 RevenueCat 实际接口仍返回两项 SKU。在全新专用 iOS 26.5 模拟器中、不使用本地 StoreKit 商品文件，直接查到 Apple 返回的零元体验商品和 US$1.99 永久商品；使用生产计费 Controller / Gateway 的原生查询确认两项计划均加载且可开始体验，未发起领取或付款。发现既有“刷新购买状态”只强制刷新 CustomerInfo，套餐查询仍可能立即返回 SDK 的旧 Offering；现将启动和显式刷新传递给套餐层，调用 SDK 的 syncAttributesAndOfferingsIfNeeded 等待同步读取，保留 SDK 自身的频率限制，不写入客户属性或变更计费身份。免费商品未加载时改为独立提示，永久商品有效时保留其购买入口。通过静态分析、169 项单元 / 组件测试和带本机参数的 iOS 模拟器 debug 构建；版本升至 1.0.0 (4)，App Store IPA 编译、导出、签名及编译参数检查通过，未包含诊断程序或本地 StoreKit 商品文件。已上传并完成标准加密 / 不在法国分发的出口合规；内部组构建 4 为“正在测试”，外部组已替换构建 3 并提交构建 4，状态为“正在等待审核”，审核通过后自动通知现有测试员。构建 3 仅撤回 Beta 审核并从外部组移除，上传记录及内部测试保留。上传仍有既有第三方 dSYM 和 ITMS-90068 非阻塞警告。设备端旧缓存是否为原反馈的唯一原因尚未确认，真实 TestFlight 领取仍需更新后验收。
-
 2026-10-25 已上传构建 1.0.0 (3)，Apple 完成处理后按实际标准 AES 加密和不在法国分发填写出口合规；撤回旧构建 2 的 Beta 审核（未删除或使其过期），将构建 3 加入现有外部测试组并提交 Beta 审核，当时状态为“正在等待审核”（后续已撤回并替换为构建 4），保留现有 1 名测试员和审核通过后自动通知。Xcode 上传有第三方媒体框架 dSYM 缺失及 ITMS-90068（2027 年 4 月起最低 iOS 版本要求）的非阻塞警告，Apple 处理邮件未要求重新上传。
-
-2026-10-25 TestFlight 构建 1.0.0 (3) 发布前复核：修复免费体验待确认后收到 SDK 批准事件仍残留等待提示的边界，同时保留体验期间永久购买待确认的提示。静态分析通过；首次全量运行中既有封面缓存计时测试失败，该文件单独 12 项复跑通过，随后完整 167 项重跑全部通过；带本机参数的 iOS 模拟器 debug 构建和 App Store IPA 导出通过。核对公开 SDK Key、付费 / 体验权益、Offering、法律链接已编入，无本地 StoreKit 测试文件，归档签名校验通过；免费商品零元，美国永久价 $1.99、中国 ¥15，两项商品均排除法国。TestFlight 联系人、隐私链接、专用审核账号及测试说明已补齐；专用服务器账号通过 HTTPS 鉴权且非管理员，未读取私人媒体。中英文条款已同步七天方案并发布。真实 Apple Sandbox / TestFlight 交易仍待该构建安装后验证。
-
-2026-10-25 恢复 iOS 独立 7 天免费体验：通过静态分析、165 项单元 / 组件测试及带本机配置的 iOS 模拟器 debug 构建，覆盖显式领取、取消、商店原始交易时间、恢复不重置、精确到期边界、到期计时器、退款 / 验签失败、免费商品误绑付费权益、缺少永久价格不开放领取，以及四语手机 / 平板大字号布局。专用 iOS 26.5 模拟器使用实际 RevenueCat SDK 和 Xcode 本地 StoreKit，验证免费商品与 $1.99 永久版并列、取消领取不解锁、Apple 零元确认后进入主界面，以及购买页显示原始领取后 7 天的截止时间。恢复操作已发起，但原生窗口随后不可用，未复核原生恢复结果；恢复和到期逻辑有自动测试覆盖。本轮未验证真实 Apple Sandbox / TestFlight 免费交易、服务器退款通知、真机和 Android；Apple 付费协议已有效且银行账户可用，仍需后续商店验证，不能将本地测试视为商店交易已通过。
-
-2026-10-25 使用 Computer Use 在专用 iOS 26.5 / iPhone 17 Pro 模拟器验证实际 RevenueCat SDK 与 Xcode StoreKit 本地交易，未注入合成 gateway。核对后台实际权益和 Lifetime Package，将本机 Offering ID 从示例值修正为实际值；验证 `$1.99` 商品展示、两项法律链接、无交易恢复不放行、购买取消、购买后解锁、已购恢复、进程重启保持权益、重复购买入口隐藏，以及 Xcode 本地退款后重新要求购买且恢复不会重新放行。RevenueCat Sandbox Data 中出现对应一次性测试交易。`flutter analyze` 和带本机参数的 iOS 模拟器 debug 构建通过；首次全量测试有一项封面缓存测试失败，该项单独复跑通过，随后完整 156 项重跑全部通过。本轮未验证 Apple Sandbox / TestFlight 的真实商店交易、Apple 服务器退款通知、重装恢复、断网缓存时限、真实媒体服务器或真机解码；本地测试价不是 App Store 正式定价验收。截图仅保存在被忽略的 `.tmp/` 中。
-
-2026-10-22 移除年付、仅保留永久买断通过 `flutter analyze`、156 项单元 / 组件测试、`flutter build ios --simulator --debug` 和完整 Play ARM64 release APK 构建。新购仅接受 Lifetime 一次性商品，已删除订阅 option 购买与试用资格查询；测试覆盖年付 / 月付 / custom 订阅拒购、历史年付及月付权益验证和恢复、永久购买 / 重复购买保护 / 退款撤销 / 缓存边界。专用 iPhone 模拟器通过四语 1.5 倍字号的单个永久选项、一次性价格与购买文案、永久购买 / 恢复 / 等待确认 / 撤销及播放器清理，也通过无 Key 的购买服务提示和免费入口回归；复查中英文原生截图。后台 Offering 未修改，真实商店交易及 Android 真机未验证。
-
-2026-10-22 移除月付销售选项通过 `flutter analyze`、156 项单元 / 组件测试、`flutter build ios --simulator --debug` 和完整 Play ARM64 release APK 构建。新增测试验证标准 / custom 月付 Package、Google 实际月度收费 option 均不可购买，以及旧月付权益仍可验证与恢复；年付试用和永久购买相关回归保留。专用 iPhone 模拟器通过四语 1.5 倍字号下仅年付与永久两个选项、永久购买 / 恢复 / 等待确认 / 撤销及真实播放器清理流程，并复查中英文原生截图。Play APK 包名及无集成测试插件注册已检查。本轮未连接 RevenueCat 或真实商店，后台 Offering 未修改；未验证 Android 真机和真实交易。
-
-2026-10-21 永久解锁扩展通过 `flutter analyze`、153 项单元 / 组件测试及 `flutter build ios --simulator --debug`。新增覆盖 Lifetime 商品展示和真实 Dart SDK 的 Package 购买 / 恢复适配、有效权益与一次性交易关联、退款撤销、订阅转永久的取消 / 等待确认、旧订阅继续有效、重复购买拦截、迟到结果及 24 小时旧缓存不续期。专用 iPhone 模拟器通过四语 1.5 倍字号的永久价格 / 原订阅取消提示 / 永久状态页、合成购买等待后确认及恢复，并验证永久权益撤销后的真实播放器停止和有效进度回传；复查原生截图后缩短了英日页面标题。手机 / 平板大字号布局另有组件测试。最终串行通过 Play / direct ARM64 release APK 构建，检查包名、Billing 权限差异、仅 ARM64 原生库及无集成测试插件。本轮未提供真实 RevenueCat Key，未发起真实商店购买、恢复或退款；没有 Android 设备，未验证 Android 安装启动或真机购买，商店商品与通知配置仍需按上文完成。
-
-2026-10-21 RevenueCat 接入通过 `flutter analyze`、145 项单元 / 组件测试和 `flutter build ios --simulator --debug`。新增测试覆盖配置边界、真实 Dart SDK MethodChannel 适配、同一 Google 试用 option 的报价与购买、Apple 试用资格、验签失败、宽限期、取消 / 待确认 / 恢复、到期与旧缓存不续期、迟到响应、销毁、整个路由栈撤销及四语小屏 / 平板大字号价格与控件。专用 iPhone 模拟器通过真实插件注册调用、合成网关购买 / 恢复 / 撤销、四语 1.5 倍字号订阅页，并复查截图；真实原生播放器在撤销权益后立即停止，回环服务器确认收到有效停止进度。随后串行通过免费 / Play ARM64 release APK 及 Play AAB 构建，验证两包标识、原签名、无测试插件、仅 ARM64 原生库，免费 APK 无 Billing 权限、Play APK / AAB 有 Billing 权限；两 APK 均保留 RevenueCat 类。本轮未提供真实 SDK Key，未联系 RevenueCat 或发起商店交易；未验证 Android 安装启动、实际购买 / 续费 / 退款、跨重装恢复、真实宽限期或 App Store 发布签名，后台及隐私申报仍需配置。
-
-2026-10-21 发行渠道拆分通过 `flutter analyze`、130 项单元 / 组件测试和 `flutter build ios --simulator --debug`。渠道测试覆盖未知或拼错渠道的发布默认值、iOS release 不受 Android 免费渠道影响、普通设置与返回操作不能放行、主界面不提前创建，以及四语手机 / 平板和大字号布局。专用 iPhone 模拟器通过四语 1.5 倍字号提示页及免费入口回归，并复查原生截图；该流程注入渠道策略，不是 iOS release 或真实购买验收。Android 串行构建独立 `direct` debug 测试 APK、完整 `direct` / `play` ARM64 release APK 和 `play` AAB，验证独立测试包名、两种发布包名与显示名称、原发布签名、仅含 ARM64 原生库以及无 Billing 权限和测试插件。运行器隔离保护另经模拟命令验证。本轮没有 Android 设备或可用 Android 模拟器，未验证安装启动、原生付费或 Play 后台上传；RevenueCat、真实交易和 App Store release 签名 / 上架仍未接入或验证。
 
 基础检查在项目根目录运行：
 
@@ -402,7 +307,7 @@ node tool/fixture_server.cjs
 ```
 
 ```sh
-# 用合成数据检查搜索、记录、服务器表单、设置、同步、海报导出和购买页面
+# 用合成数据检查搜索、记录、服务器表单、设置、同步和海报导出
 flutter drive --driver=test_driver/integration_test.dart \
   --target=integration_test/glass_pages_native_test.dart -d <iOS模拟器UDID> --no-dds
 ```
@@ -561,6 +466,22 @@ python3 tool/run_android_test.py <Android设备ID> --mode debug \
 # 额外临时监听本机 127.0.0.1:5278，退出时移除对应的 reverse 映射
 # 需 Pillow；仅保存合成视频小窗区域，HyperOS 菜单按已验证位置操作
 .tmp/venv/bin/python tool/run_playback_window_test.py <Android设备ID>
+```
+
+### 添加服务器抽屉的 120 Hz 实测
+
+本地玻璃库 `1.20.0+jellume.3` 在大面板上保留一次原生高斯模糊，在折射着色器内采样第二层磨砂。在 Android 上打开或关闭抽屉时，服务器列表和底栏会临时共用一张页面快照，滑动期间，表单和边缘折射继续渲染。打开、关闭或拖动回弹结束时，页面恢复实时绘制。
+
+2026-12-01 在 1080 × 2400、120 Hz 的 Android 15 ARM64 模拟器上，用五个内存中生成的连接和独立 profile 包复测了「添加服务器」。帧率由 SurfaceFlinger 统计，计算范围是从点击到路由动画结束之间的实际呈现时间。预热后，旧版打开和关闭的平均帧率分别为 76.60 和 78.20 fps。新版分两次独立启动，每次各测五轮，打开为 119.82–119.96 fps，关闭为 119.79–119.99 fps。新版首次打开的帧率为 84.32 和 100.11 fps。预热后的呈现帧间隔 P99 仍在 13.57–13.75 ms（打开）和 16.63–19.13 ms（关闭），超过了 120 Hz 对应的 8.33 ms 预算。真机帧率仍待实测。
+
+复测只需要一台专用 Android 设备，测试数据由内存提供。
+
+```sh
+python3 tool/run_android_test.py <Android设备ID> --mode profile \
+  --target integration_test/sheet_performance_test.dart \
+  --output .tmp/performance/sheet.json \
+  --surface-timings .tmp/performance/sheet-surface.json
+python3 tool/performance_report.py .tmp/performance/sheet.json .tmp/performance/sheet-surface.json
 ```
 
 ## 项目结构

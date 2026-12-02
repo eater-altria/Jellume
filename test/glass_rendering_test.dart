@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/playback_glass.dart';
 import 'package:jellume/ui/theme.dart';
 import 'package:jellume/ui/media_artwork_frame.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
@@ -14,6 +15,17 @@ void main() {
     'accented controls stay legible over extreme artwork and video frames',
     (tester) async {
       const key = ValueKey('playback action');
+      final videoFrame = GlobalKey();
+      void expectContrast(Color foreground, Color background, String reason) {
+        final surface = background.computeLuminance() + .05;
+        final ink = foreground.computeLuminance() + .05;
+        expect(
+          ink > surface ? ink / surface : surface / ink,
+          greaterThanOrEqualTo(4.5),
+          reason: reason,
+        );
+      }
+
       for (final preset in accentPresets) {
         await tester.pumpWidget(
           MaterialApp(
@@ -23,12 +35,26 @@ void main() {
                 const ArtworkControlGlass(
                   child: SizedBox.square(dimension: 48),
                 ),
-                Glass(
-                  effect: GlassEffect.playback,
-                  dark: true,
-                  child: IconButton(
-                    onPressed: () {},
-                    icon: const Icon(Icons.play_arrow, key: key),
+                RepaintBoundary(
+                  key: videoFrame,
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: SizedBox(
+                      width: 96,
+                      height: 64,
+                      child: PlaybackGlass.controls(
+                        radius: 24,
+                        child: IconButton(
+                          onPressed: () {},
+                          // Read the control's ink from its theme and sample the
+                          // painted surface where that ink would appear.
+                          icon: const Opacity(
+                            opacity: 0,
+                            child: Icon(Icons.play_arrow, key: key),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -37,40 +63,49 @@ void main() {
         );
         await tester.pumpAndSettle();
         final poster = find.byType(ArtworkControlGlass);
-        final playback = find.byType(Glass);
-        for (final (control, foreground, backdrop) in [
-          (
-            poster,
+        final decoration = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(of: poster, matching: find.byType(DecoratedBox)),
+            )
+            .map((box) => box.decoration)
+            .whereType<BoxDecoration>()
+            .singleWhere((box) => box.gradient != null);
+        final accent = preset.toRadixString(16);
+        for (final stop in decoration.gradient!.colors) {
+          expectContrast(
             ArtworkControlGlass.foreground(tester.element(poster)),
-            Colors.black,
-          ),
-          (
-            playback,
-            IconTheme.of(tester.element(find.byKey(key))).color!,
-            Colors.white,
-          ),
-        ]) {
-          final decoration = tester
-              .widgetList<DecoratedBox>(
-                find.descendant(
-                  of: control,
-                  matching: find.byType(DecoratedBox),
-                ),
-              )
-              .map((box) => box.decoration)
-              .whereType<BoxDecoration>()
-              .singleWhere((box) => box.gradient != null);
-          for (final stop in decoration.gradient!.colors) {
-            final surface =
-                Color.alphaBlend(stop, backdrop).computeLuminance() + .05;
-            final ink = foreground.computeLuminance() + .05;
-            expect(
-              ink > surface ? ink / surface : surface / ink,
-              greaterThanOrEqualTo(4.5),
-              reason:
-                  'accent ${preset.toRadixString(16)} over $backdrop',
-            );
+            Color.alphaBlend(stop, Colors.black),
+            'accent $accent over black artwork',
+          );
+        }
+        final playbackInk = IconTheme.of(
+          tester.element(find.byKey(key)),
+        ).color!;
+        final frame =
+            videoFrame.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        final surfaces = (await tester.runAsync(() async {
+          final image = await frame.toImage();
+          try {
+            final pixels = (await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            ))!;
+            return [(40, 24), (56, 24), (48, 32), (40, 40), (56, 40)].map((point) {
+              final (x, y) = point;
+              final offset = (y * image.width + x) * 4;
+              return Color.fromRGBO(
+                pixels.getUint8(offset),
+                pixels.getUint8(offset + 1),
+                pixels.getUint8(offset + 2),
+                1,
+              );
+            }).toList();
+          } finally {
+            image.dispose();
           }
+        }))!;
+        for (final surface in surfaces) {
+          expectContrast(playbackInk, surface, 'accent $accent over white video');
         }
       }
     },

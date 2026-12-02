@@ -255,14 +255,28 @@ class Glass extends StatelessWidget {
   }
 }
 
-/// A clipped, light frosted surface for the controls on a carousel poster.
+/// A clear lens over the carousel artwork, with dark ink in both themes.
 class ArtworkControlGlass extends StatelessWidget {
-  static Color foreground(BuildContext context) => glassControlForeground(
-    Theme.of(context).colorScheme,
-    brightness: Brightness.light,
-  );
+  static Color foreground(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.surfaceTint;
+    const ink = Color(0xff080c12);
+    return accent == Colors.white ? ink : Color.lerp(ink, accent, .10)!;
+  }
+
   static const radius = 24.0;
-  static final _frost = ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5);
+  static final _fallbackBlur = ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2);
+  static final _lens = liquid.LiquidGlassSettings.ios27Light.copyWith(
+    glassColor: const Color(0x08ffffff),
+    blur: .6,
+    frost: 2,
+    frostOpacity: .08,
+    saturation: 1.1,
+    thickness: 24,
+    refractiveIndex: 1.38,
+    lightIntensity: .45,
+    fresnelStrength: .55,
+    rimLight: 1.35,
+  );
   final Widget child;
   const ArtworkControlGlass({super.key, required this.child});
 
@@ -271,7 +285,7 @@ class ArtworkControlGlass extends StatelessWidget {
     final tint = Color.lerp(
       Colors.white,
       Theme.of(context).colorScheme.surfaceTint,
-      .22,
+      .08,
     )!;
     if (MediaQuery.highContrastOf(context)) {
       return Material(
@@ -281,27 +295,42 @@ class ArtworkControlGlass extends StatelessWidget {
         child: child,
       );
     }
+    final face = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0, .48, 1],
+          colors: [
+            tint.withValues(alpha: .62),
+            tint.withValues(alpha: .54),
+            tint.withValues(alpha: .57),
+          ],
+        ),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+    if (Glass.shadersReady && ui.ImageFilter.isShaderFilterSupported) {
+      const shape = liquid.LiquidRoundedSuperellipse(borderRadius: radius);
+      // Clip the refraction pass as well as its child to the button outline.
+      return ClipRSuperellipse(
+        borderRadius: shape.toBorderRadius(),
+        child: liquid.GlassContainer(
+          shape: shape,
+          quality: liquid.GlassQuality.premium,
+          useOwnLayer: true,
+          settings: _lens,
+          child: face,
+        ),
+      );
+    }
     return ClipRSuperellipse(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
-        filter: _frost,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              stops: const [0, .48, 1],
-              colors: [
-                tint.withValues(alpha: .91),
-                tint.withValues(alpha: .85),
-                tint.withValues(alpha: .87),
-              ],
-            ),
-          ),
-          child: CustomPaint(
-            foregroundPainter: const _PanelRim(radius, false),
-            child: Material(type: MaterialType.transparency, child: child),
-          ),
+        filter: _fallbackBlur,
+        child: CustomPaint(
+          foregroundPainter: const _PanelRim(radius, false),
+          child: face,
         ),
       ),
     );
@@ -507,6 +536,7 @@ class _AmbientStillState extends State<_AmbientStill>
 }
 
 class Artwork extends StatelessWidget {
+  final MediaApi? api;
   final bool _ambient;
   final bool retainFrame;
   final String? url;
@@ -514,6 +544,7 @@ class Artwork extends StatelessWidget {
   final AlignmentGeometry alignment;
   final Widget? fallback;
   const Artwork({
+    this.api,
     this.retainFrame = false,
     super.key,
     this.url,
@@ -523,7 +554,8 @@ class Artwork extends StatelessWidget {
   }) : _ambient = false;
 
   const Artwork._ambient({required this.url})
-    : _ambient = true,
+    : api = null,
+      _ambient = true,
       retainFrame = true,
       fit = BoxFit.cover,
       alignment = Alignment.center,
@@ -554,17 +586,17 @@ class Artwork extends StatelessWidget {
     final placeholder = _ambient ? _ambientBlur(empty) : empty;
     if (url == null) return placeholder;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final app = AppScope.select(context, (s) => s.active);
+    final app = api == null ? AppScope.select(context, (s) => s.active) : null;
     final server = app?.active;
-    final api = server == null ? null : app!.api(server);
-    final account = api?.artworkAccount ?? '';
+    final source = api ?? (server == null ? null : app!.api(server));
+    final account = source?.artworkAccount ?? '';
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
         final provider = CachedArtworkImage(
           url!,
           account: account,
-          headers: api?.resourceHeaders(Uri.parse(url!)) ?? const {},
+          headers: source?.resourceHeaders(Uri.parse(url!)) ?? const {},
         );
         final decoded = size.isFinite && !size.isEmpty
             ? ArtworkImage(

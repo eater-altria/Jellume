@@ -146,6 +146,84 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('server backdrop is cached only while an Android sheet moves', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final ready = Glass.shadersReady;
+    Glass.shadersReady = true;
+    addTearDown(() => Glass.shadersReady = ready);
+    SharedPreferences.setMockInitialValues({});
+    final app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi())
+      ..settings['defaultModule'] = 1;
+    app.servers = [
+      fixtureServer,
+      for (var i = 0; i < 10; i++)
+        Server.fromJson({...fixtureServer.toJson(), 'id': 'fixture-$i'}),
+    ];
+    addTearDown(app.dispose);
+    await tester.pumpWidget(JellumeApp(app: app));
+    await tester.pumpAndSettle();
+    final shell = tester.element(find.byType(MobileShell));
+    final backdrop = NavigationActivity.of(shell)!.sheetBackdrop;
+    expect(
+      find.descendant(
+        of: find.byType(MobileShell),
+        matching: find.byWidgetPredicate(
+          (w) => w is SnapshotWidget && identical(w.controller, backdrop),
+        ),
+      ),
+      findsOneWidget,
+    );
+    final list = find.descendant(
+      of: find.byType(ReorderableListView),
+      matching: find.byType(Scrollable),
+    );
+    final scroll = tester.state<ScrollableState>(list).position;
+    scroll.jumpTo(75);
+    await tester.pumpAndSettle();
+    expect(backdrop.allowSnapshotting, isFalse);
+
+    Future<void> expectMovingThenSettled() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 45));
+      expect(backdrop.allowSnapshotting, isTrue);
+      await tester.pumpAndSettle();
+      expect(backdrop.allowSnapshotting, isFalse);
+    }
+
+    await tester.tap(find.byTooltip('服务器操作').hitTestable().first);
+    await expectMovingThenSettled();
+    // Editing replaces an exiting actions sheet with the form immediately.
+    await tester.tap(find.text('编辑服务器'));
+    await expectMovingThenSettled();
+    final field = find.byType(TextFormField).first;
+    await tester.enterText(field, 'Edited fixture');
+    final form = tester.state<FormFieldState<String>>(field);
+    // Start in the sheet's side gutter, outside the form's scroll view.
+    final grip =
+        tester.getTopLeft(find.byType(BottomSheet)) + const Offset(4, 35);
+    final drag = await tester.startGesture(grip);
+    await drag.moveBy(const Offset(0, 25));
+    await tester.pump(const Duration(milliseconds: 80));
+    await drag.moveBy(const Offset(0, 25));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(backdrop.allowSnapshotting, isTrue);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(backdrop.allowSnapshotting, isFalse);
+    expect(tester.state(field), same(form));
+    expect(form.value, 'Edited fixture');
+
+    await tester.tap(find.byTooltip('关闭'));
+    await expectMovingThenSettled();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(tester.state<ScrollableState>(list).position, same(scroll));
+    expect(scroll.pixels, 75);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   test(
     'refresh retains items, deduplicates presses, resumes the original operation and rejects late responses',
     () async {

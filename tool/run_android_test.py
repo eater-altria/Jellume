@@ -99,6 +99,11 @@ def main():
         if report.exists() and report.stat().st_mtime_ns != previous_report_time:
             # Only copy a report after successful test completion.
             data = json.loads(report.read_text())
+            if sampler:
+                for name, segment in sampler.segments.items():
+                    timing = data.get(name)
+                    if isinstance(timing, dict) and 'tap_ns' in timing and 'route_end_ns' in timing:
+                        segment['route_window_ns'] = [timing['tap_ns'], timing['route_end_ns']]
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(data, indent=2))
             print(f"Report: {args.output}", flush=True)

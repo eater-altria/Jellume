@@ -1,22 +1,15 @@
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
-
 import 'dart:async';
-import 'dart:convert';
+
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/strings.dart';
-import '../core/models.dart';
 import '../core/client_identity.dart';
 import '../core/state.dart';
 import 'components.dart';
 import 'artwork_cache_settings.dart';
-import 'subscription_scope.dart';
-import 'subscription_page.dart';
 import 'theme.dart';
 import 'settings_material.dart';
 import 'sync_page.dart';
@@ -195,15 +188,6 @@ class SettingsPage extends StatelessWidget {
                     SettingsGroup(
                       divided: true,
                       children: [
-                        if (identical(section, _sections.first))
-                          if (SubscriptionScope.maybeOf(context)
-                              case final subscription?)
-                            row(
-                              context,
-                              context.tr('购买'),
-                              CupertinoIcons.creditcard,
-                              () => SubscriptionPage(controller: subscription),
-                            ),
                         for (final entry in section.entries)
                           row(
                             context,
@@ -244,64 +228,6 @@ class SettingsDetail extends StatefulWidget {
 }
 
 class _SettingsDetailState extends State<SettingsDetail> {
-  late final _version = PackageInfo.fromPlatform().then((info) => info.version);
-  http.Client? client;
-  bool checking = false;
-  AppMessage? updateMessage;
-  String? releaseVersion;
-  @override
-  void dispose() {
-    client?.close();
-    super.dispose();
-  }
-
-  Future<void> checkUpdate() async {
-    if (checking) return;
-    setState(() {
-      checking = true;
-      updateMessage = null;
-      releaseVersion = null;
-    });
-    final work = http.Client();
-    client = work;
-    try {
-      final response = await work
-          .get(
-            Uri.parse(
-              'https://api.github.com/repos/eater-altria/MyJellyfinClient/releases/latest',
-            ),
-            headers: {'Accept': 'application/vnd.github+json'},
-          )
-          .timeout(const Duration(seconds: 15));
-      if (!mounted) return;
-      if (response.statusCode == 404) {
-        updateMessage = AppMessage('上游项目尚无正式版本');
-      } else if (response.statusCode == 403 || response.statusCode == 429) {
-        updateMessage = AppMessage('GitHub 请求受限，请稍后重试');
-      } else if (response.statusCode != 200) {
-        updateMessage = AppMessage('检查失败（HTTP {0}）', [response.statusCode]);
-      } else {
-        final data = object(jsonDecode(response.body));
-        final version = string(data['tag_name']);
-        if (data['draft'] == true ||
-            data['prerelease'] == true ||
-            !RegExp(r'^v?\d+\.\d+\.\d+$').hasMatch(version)) {
-          updateMessage = AppMessage('上游返回了无效的正式版本信息');
-        } else {
-          releaseVersion = version;
-          updateMessage = AppMessage('桌面参考项目最新正式版本：{0}。移动版安装包尚未发布。', [version]);
-        }
-      }
-    } on TimeoutException {
-      if (mounted) updateMessage = AppMessage('检查超时，请重试');
-    } catch (_) {
-      if (mounted) updateMessage = AppMessage('无法连接 GitHub，请检查网络后重试');
-    } finally {
-      work.close();
-      if (mounted) setState(() => checking = false);
-    }
-  }
-
   TextStyle? get rowStyle => Theme.of(context).textTheme.bodyLarge;
   TextStyle? get descriptionStyle =>
       Theme.of(context).textTheme.bodyMedium
@@ -578,48 +504,6 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ),
           ],
         ),
-        group(context.tr('关于与更新'), [
-          ListTile(
-            title: Text('Jellume'),
-            subtitle: FutureBuilder<String>(
-              future: _version,
-              builder: (context, value) =>
-                  Text(context.tr('{0} · Flutter 移动版', [value.data ?? '…'])),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                OutlinedButton(
-                  onPressed: checking ? null : checkUpdate,
-                  child: Text(
-                    checking ? context.tr('正在检查…') : context.tr('检查参考项目更新'),
-                  ),
-                ),
-                if (updateMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                      updateMessage!.resolve(context.strings),
-                      style: descriptionStyle,
-                    ),
-                  ),
-                if (releaseVersion != null)
-                  TextButton(
-                    onPressed: () => launchUrl(
-                      Uri.parse(
-                        'https://github.com/eater-altria/MyJellyfinClient/releases',
-                      ),
-                      mode: LaunchMode.externalApplication,
-                    ),
-                    child: Text(context.tr('前往 GitHub Release')),
-                  ),
-              ],
-            ),
-          ),
-        ]),
       ],
       'list' => [
         group(context.tr('媒体库封面'), [
@@ -775,7 +659,6 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ['JPEG', 'PNG'],
             values: ['jpg', 'png'],
           ),
-          note(context.tr('HDR 显示和色彩准确性需在支持的真机上单独验证。')),
         ]),
       ],
       'audio' => [

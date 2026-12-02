@@ -9,8 +9,7 @@ enum DistributionChannel {
   unsupported,
 }
 
-/// Build identity, never a preference or a value imported by connection sync.
-/// This describes the required access policy; it does not verify purchases.
+/// Distribution identity derived from the build and runtime platform.
 class DistributionPolicy {
   final DistributionChannel channel;
   const DistributionPolicy._(this.channel);
@@ -20,7 +19,6 @@ class DistributionPolicy {
     flavor: appFlavor,
     release: !kDebugMode,
     web: kIsWeb,
-    storeDevelopment: const bool.fromEnvironment('RC_ENABLE_IN_DEBUG'),
   );
 
   static DistributionPolicy resolve({
@@ -28,7 +26,6 @@ class DistributionPolicy {
     required String? flavor,
     required bool release,
     bool web = false,
-    bool storeDevelopment = false,
   }) {
     if (!web && platform == TargetPlatform.android) {
       if (flavor == 'direct') {
@@ -38,24 +35,14 @@ class DistributionPolicy {
         return const DistributionPolicy._(DistributionChannel.googlePlay);
       }
     }
-    if (!web &&
-        platform == TargetPlatform.iOS &&
-        (release || storeDevelopment)) {
+    if (!web && platform == TargetPlatform.iOS && release) {
       return const DistributionPolicy._(DistributionChannel.appStore);
     }
-    // Permit unflavored development/tests, but never treat an unknown release
-    // or a misspelled Android flavor as the free self-distributed product.
     if (!release && flavor == null) {
       return const DistributionPolicy._(DistributionChannel.development);
     }
     return const DistributionPolicy._(DistributionChannel.unsupported);
   }
 
-  bool get requiresSubscription =>
-      channel == DistributionChannel.googlePlay ||
-      channel == DistributionChannel.appStore;
-
-  bool get allowsUnsubscribedAccess =>
-      channel == DistributionChannel.direct ||
-      channel == DistributionChannel.development;
+  bool get isSupported => channel != DistributionChannel.unsupported;
 }

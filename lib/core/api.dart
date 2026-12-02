@@ -423,8 +423,20 @@ class MediaApi {
       final parent = string(item.data['ParentBackdropItemId']);
       if (parent.isNotEmpty) return image(parent, type, width: width, index: 0);
     }
-    if (tags[type] is String) {
-      return image(item.id, type, tag: tags[type], width: width);
+    final tag = string(tags[type]);
+    if (tag.isNotEmpty) {
+      return image(item.id, type, tag: tag, width: width);
+    }
+    if (type == 'Logo') {
+      final parent = string(item.data['ParentLogoItemId']);
+      if (parent.isNotEmpty) {
+        return image(
+          parent,
+          type,
+          tag: string(item.data['ParentLogoImageTag']),
+          width: width,
+        );
+      }
     }
     if (type == 'Thumb') {
       return artwork(item, 'Backdrop', width) ??

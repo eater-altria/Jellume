@@ -5,12 +5,15 @@ import 'package:material_ui/material_ui.dart';
 
 class PlaybackTransportControls extends StatelessWidget {
   final bool playing, showSwitch;
+  final int rewindSeconds, forwardSeconds;
   final VoidCallback? onPlayPause, onPrevious, onNext, onRewind, onForward;
   final List<Widget> actions;
   const PlaybackTransportControls({
     super.key,
     required this.playing,
     required this.showSwitch,
+    required this.rewindSeconds,
+    required this.forwardSeconds,
     this.onPlayPause,
     this.onPrevious,
     this.onNext,
@@ -32,7 +35,12 @@ class PlaybackTransportControls extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             if (onRewind != null)
-              _button(context.tr('后退'), CupertinoIcons.gobackward, onRewind),
+              _seekButton(
+                context,
+                rewindSeconds,
+                forward: false,
+                action: onRewind!,
+              ),
             if (showSwitch)
               _button(
                 context.tr('上一个视频'),
@@ -51,7 +59,12 @@ class PlaybackTransportControls extends StatelessWidget {
                 onNext,
               ),
             if (onForward != null)
-              _button(context.tr('前进'), CupertinoIcons.goforward, onForward),
+              _seekButton(
+                context,
+                forwardSeconds,
+                forward: true,
+                action: onForward!,
+              ),
             ...actions,
           ],
         ),
@@ -61,4 +74,24 @@ class PlaybackTransportControls extends StatelessWidget {
 
   Widget _button(String label, IconData icon, VoidCallback? action) =>
       IconButton(tooltip: label, onPressed: action, icon: Icon(icon));
+
+  Widget _seekButton(
+    BuildContext context,
+    int seconds, {
+    required bool forward,
+    required VoidCallback action,
+  }) => IconButton(
+    tooltip: context.tr(forward ? '快进 {0} 秒' : '快退 {0} 秒', [seconds]),
+    onPressed: action,
+    icon: SizedBox(
+      width: 36,
+      height: 32,
+      child: Center(
+        child: Icon(
+          forward ? CupertinoIcons.forward_fill : CupertinoIcons.backward_fill,
+          size: 18,
+        ),
+      ),
+    ),
+  );
 }

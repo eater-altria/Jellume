@@ -202,6 +202,8 @@ void main() {
                     child: PlaybackTransportControls(
                       playing: true,
                       showSwitch: true,
+                      rewindSeconds: 5,
+                      forwardSeconds: 120,
                       onNext: () => next++,
                       onPlayPause: () {},
                       onRewind: () {},
@@ -245,6 +247,10 @@ void main() {
               .onPressed,
           isNull,
         );
+        expect(find.byTooltip('快退 5 秒'), findsOneWidget);
+        expect(find.text('5 秒'), findsNothing);
+        expect(find.byTooltip('快进 120 秒'), findsOneWidget);
+        expect(find.text('120 秒'), findsNothing);
         await tester.tap(find.byTooltip('下一个视频'));
         expect(next, 1);
         await tester.ensureVisible(find.byTooltip('小窗播放'));

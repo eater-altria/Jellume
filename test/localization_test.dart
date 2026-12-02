@@ -173,6 +173,15 @@ void main() {
       dispatcher.localesTestValue = const [Locale('de')];
       await tester.pumpAndSettle();
       expect(find.text('Language'), findsOneWidget);
+      final scrollable = find.descendant(
+        of: find.byType(SettingsDetail),
+        matching: find.byType(Scrollable),
+      );
+      await tester.drag(scrollable, const Offset(0, -1000));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset settings'), findsOneWidget);
+      expect(find.text('About and updates'), findsNothing);
+      expect(find.text('Check reference project updates'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -350,6 +359,10 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
             body: PlaybackTransportControls(
               playing: false,
               showSwitch: true,
+              rewindSeconds: 10,
+              forwardSeconds: 30,
+              onRewind: () {},
+              onForward: () {},
               onPlayPause: () {},
               onPrevious: () {},
               onNext: () {},
@@ -361,6 +374,8 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
       expect(find.byTooltip(strings.text('上一个视频')), findsOneWidget);
       expect(find.byTooltip(strings.text('播放')), findsOneWidget);
       expect(find.byTooltip(strings.text('下一个视频')), findsOneWidget);
+      expect(find.byTooltip(strings.text('快退 {0} 秒', [10])), findsOneWidget);
+      expect(find.byTooltip(strings.text('快进 {0} 秒', [30])), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });

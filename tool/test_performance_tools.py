@@ -43,6 +43,18 @@ class PresentationTests(unittest.TestCase):
             self.assertIn('INVALID presentation sample', result)
             self.assertNotIn('Actual SurfaceView presents:', result)
 
+    def test_sheet_report_uses_only_presents_during_the_route(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'frames.json'
+            report.write_text(json.dumps({'open/0': {
+                'present_ns': [t * 1000000 for t in [10, 50, 100, 110, 130, 200, 260]],
+                'route_window_ns': [100000000, 130000000],
+            }}))
+            result = subprocess.check_output([
+                sys.executable, str(Path(__file__).with_name('performance_report.py')), str(report),
+            ], text=True)
+            self.assertIn('open | 1 | 3 | 66.67 | 66.67 | 20.00 | 20.00', result)
+
     def test_unsupported_native_touch_log_cannot_report_a_passing_fps(self):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / 'frames.json'

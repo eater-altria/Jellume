@@ -39,6 +39,11 @@ def main():
         for name, result in data.items():
             if isinstance(result, dict) and 'present_ns' in result:
                 samples = result['present_ns']
+                # The host starts sampling before a sheet tap and drains the
+                # compositor after completion. Both bounds use the device clock.
+                if 'route_window_ns' in result:
+                    start, end = result['route_window_ns']
+                    samples = [t for t in samples if start <= t <= end]
                 native = result.get('native_input_ns', {})
                 if result.get('native_input') and ('DOWN' not in native or
                         ('_scroll/' in name and 'UP' not in native)):

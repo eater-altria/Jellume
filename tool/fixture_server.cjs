@@ -17,6 +17,8 @@ const movie = i => ({Id:`movie-${i}`,Name:i===0?'星际漫游':`远方的故事 
   Chapters:[{Name:'启程',StartPositionTicks:0,ImageTag:'art-0'},{Name:'远方',StartPositionTicks:200000000,ImageTag:'art-2'}]});
 const series = {Id:'series-1',Name:'群星之间',Type:'Series',ProductionYear:2025,Overview:'合成剧集，用于验证选季、单集详情与相邻播放。',Genres:['科幻'],ImageTags:{Primary:'art-2'},BackdropImageTags:['art-2']};
 const episodes = Array.from({length:8},(_,i)=>({...movie(i),Id:`episode-${i}`,Name:`第 ${i+1} 次启航`,Type:'Episode',SeriesId:series.Id,SeriesName:series.Name,ParentIndexNumber:1,IndexNumber:i+1,MediaSources:[source(`episode-${i}`)]}));
+episodes[0].ParentLogoItemId = series.Id;
+episodes[0].ParentLogoImageTag = 'orbit-logo';
 const movies = () => Array.from({length:74},(_,i)=>movie(i));
 const boxes = Array.from({length:8},(_,i)=>({Id:`box-${i}`,Name:`旅行合集 ${i+1}`,Type:'BoxSet',ImageTags:{Primary:`art-${i%6}`}}));
 const libraries = [{Id:'lib-movies',Name:'电影',Type:'CollectionFolder',CollectionType:'movies',ImageTags:{Primary:'art-0'}},{Id:'lib-series',Name:'剧集',Type:'CollectionFolder',CollectionType:'tvshows',ImageTags:{Primary:'art-2'}},{Id:'lib-boxes',Name:'合集',Type:'CollectionFolder',CollectionType:'boxsets',ImageTags:{Primary:'art-3'}}];
@@ -31,6 +33,12 @@ const server = http.createServer(async(req,res)=>{
   if (route === '/fixture/events') return json(events);
   if (route === '/fixture/reset') { events.length=0;userData.clear();control={delayViews:0,delayItems:0};return json({ok:true}); }
   if (route === '/fixture/control') {let raw='';for await(const chunk of req)raw+=chunk;control={...control,...JSON.parse(raw||'{}')};return json({ok:true});}
+  if (route === '/Items/series-1/Images/Logo') {
+    const file = path.join(root, 'orbit-logo.png');
+    if (!fs.existsSync(file)) return json({}, 404);
+    res.writeHead(200, {'Content-Type': 'image/png'});
+    return fs.createReadStream(file).pipe(res);
+  }
   if (route.includes('/Images/')) {const tag=url.searchParams.get('tag')||'art-0';const file=path.join(root,`${/^art-[0-5]$/.test(tag)?tag:'art-0'}.jpg`);res.writeHead(200,{'Content-Type':'image/jpeg'});return fs.createReadStream(file).pipe(res);}
   if (route.startsWith('/Videos/') && !route.endsWith('ActiveEncodings')) {
     const file=path.join(root,'sample.mp4');const size=fs.statSync(file).size;const match=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);const start=match?Number(match[1]):0,end=match&&match[2]?Math.min(Number(match[2]),size-1):size-1;

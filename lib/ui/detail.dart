@@ -463,11 +463,6 @@ class _DetailPageState extends State<DetailPage>
                       );
                     },
                   ),
-                  if (loading)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 16),
-                      child: LinearProgressIndicator(),
-                    ),
                   if (error != null)
                     InlineStatus(
                       StatusKind.error,

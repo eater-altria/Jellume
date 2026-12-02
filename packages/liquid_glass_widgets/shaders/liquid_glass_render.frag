@@ -150,6 +150,8 @@ uniform vec2 uDirectFrost; // cloud sigma in physical pixels, white-to-black wei
 uniform vec4 uGhostOffsets; // fractional sample positions in physical pixels
 uniform vec4 uGhostWeights; // normalized weights per symmetric side
 uniform float uGhostCenter; // normalized center weight of the narrow blur
+uniform float uPreblurredFrost; // nonzero when the native blur supplied the ghost
+uniform vec4 uOpaqueFrostCore; // (left, top, right, bottom) relative to the matte
 
 uniform sampler2D uBackgroundTexture;
 uniform sampler2D uGeometryTexture;
@@ -329,6 +331,55 @@ vec3 directFrostAt(vec2 p, vec2 q, vec2 invSize) {
         return cloud;
     }
     vec3 ghost = narrowGhost(p, invSize);
+    float k = uFrost.y;
+    vec3 held = k > 0.0 ? max(ghost, cloud - k) : k < 0.0 ? min(ghost, cloud - k) : ghost;
+    return mix(held, cloud, uFrost.x);
+}
+
+// Integrate the second Gaussian over the already blurred scene. These three
+// symmetric nodes per axis match the second and fourth moments of E(x) =
+// exp(-x*x/2) truncated to the native kernel's +/-sqrt(3) support. This
+// sparse rule is only used when the first blur is wide enough for that grid.
+vec3 preblurredFrostAt(vec2 p, vec2 q, vec2 invSize) {
+    const vec3 weights = vec3(.22428768, .55142464, .22428768);
+    float spacing = 1.2163145 * uDirectFrost.x;
+    float base = min(1.0, 1.0 / uDirectFrost.y);
+    float slope = base * (uDirectFrost.y - 1.0);
+    // Across the flat middle, every sample in the kernel is inside both
+    // the opaque matte and the backdrop. Use the actual shape core rather
+    // than the clamped rim distance (which stops at the bevel thickness).
+    vec2 lo = q - spacing;
+    vec2 hi = q + spacing;
+    bool interior = all(greaterThanEqual(lo, max(vec2(0.5), uGeometryOffset + uOpaqueFrostCore.xy)))
+                 && all(lessThanEqual(hi, min(uSize - 0.5, uGeometryOffset + uOpaqueFrostCore.zw)));
+    vec4 center = vec4(0.0);
+    vec4 sum = vec4(0.0);
+    for (int j = 0; j < 3; j++) {
+        for (int i = 0; i < 3; i++) {
+            vec2 at = q + spacing * vec2(float(i - 1), float(j - 1));
+            vec4 c;
+            float coverage = 1.0;
+            if (interior) {
+                vec2 uv = at * invSize;
+                #ifdef LGR_GLES_FLIP_SAMPLE_Y
+                    uv.y = 1.0 - uv.y;
+                #endif
+                c = texture(uBackgroundTexture, uv);
+            } else {
+                c = sourceAt(at, invSize);
+                coverage = matteAt(at);
+            }
+            if (i == 1 && j == 1) center = c;
+            float luma = dot(c.rgb, LUMA_WEIGHTS) / max(c.a, 1e-5);
+            // The native weight pass is clipped to the lens. Taps beyond its
+            // outline retain their unmodified backdrop weight.
+            float w = clamp(c.a * base + luma * slope, 0.0, 1.0);
+            sum += c * (weights[i] * weights[j] * mix(1.0, w, coverage));
+        }
+    }
+    vec3 cloud = sum.rgb / max(sum.a, 1e-5);
+    vec4 c = all(equal(p, q)) ? center : sourceAt(p, invSize);
+    vec3 ghost = c.rgb / max(c.a, 1e-5);
     float k = uFrost.y;
     vec3 held = k > 0.0 ? max(ghost, cloud - k) : k < 0.0 ? min(ghost, cloud - k) : ghost;
     return mix(held, cloud, uFrost.x);
@@ -1032,9 +1083,14 @@ void main() {
             vec2 p = fragCoord + uCaptureOffset + lensDisplacement;
             vec2 inward = rimN * max(0.0, 4.0 * dprScale - rimDist);
             vec2 q = fragCoord + uCaptureOffset - inward;
-            vec3 frost = uDirectFrost.x > 0.0
-                ? directFrostAt(p, q, invTexSize)
-                : frostAt(p, q, invTexSize);
+            vec3 frost;
+            if (uPreblurredFrost > 0.5) {
+                frost = preblurredFrostAt(p, q, invTexSize);
+            } else if (uDirectFrost.x > 0.0) {
+                frost = directFrostAt(p, q, invTexSize);
+            } else {
+                frost = frostAt(p, q, invTexSize);
+            }
             refractColor.rgb = mix(frost, refractColor.rgb, hairline);
         }
         // A frostWeight leaves its weight in the backdrop's alpha; only

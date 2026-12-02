@@ -9,6 +9,20 @@ import 'package:jellume/ui/components.dart';
 
 import '../test/glass_rendering_test.dart' as regression;
 
+int backdropPasses(Layer layer) {
+  var count = layer is BackdropFilterLayer ? 1 : 0;
+  if (layer is ContainerLayer) {
+    for (
+      Layer? child = layer.firstChild;
+      child != null;
+      child = child.nextSibling
+    ) {
+      count += backdropPasses(child);
+    }
+  }
+  return count;
+}
+
 Future<void> main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   await Glass.initialize();
@@ -113,20 +127,6 @@ Future<void> main() async {
       picture.dispose();
       addTearDown(captured.dispose);
 
-      int backdropPasses(Layer layer) {
-        var count = layer is BackdropFilterLayer ? 1 : 0;
-        if (layer is ContainerLayer) {
-          for (
-            Layer? child = layer.firstChild;
-            child != null;
-            child = child.nextSibling
-          ) {
-            count += backdropPasses(child);
-          }
-        }
-        return count;
-      }
-
       Future<List<int>> draw({
         bool sibling = false,
         bool capture = false,
@@ -218,4 +218,145 @@ Future<void> main() async {
     },
     skip: !ui.ImageFilter.isShaderFilterSupported,
   );
+
+  testWidgets('a translated sheet samples live frost and retains its form', (
+    tester,
+  ) async {
+    final lens = LayerLink();
+    final boundary = GlobalKey();
+    final field = Material(
+      type: MaterialType.transparency,
+      child: TextFormField(initialValue: 'Fixture', readOnly: true),
+    );
+
+    Future<List<int>> draw({
+      bool reference = false,
+      bool swapColors = false,
+      bool dark = true,
+      double dy = 24,
+    }) async {
+      final settings = Glass.navigationSettings(dark: dark).copyWith(
+        glassColor: dark ? const Color(0x76233248) : const Color(0x91f3f8ff),
+        blur: 8,
+        thickness: 28,
+        // An explicit PlatformView fallback keeps the full frost passes.
+        // A transparent fallback contributes nothing on this opaque backdrop.
+        platformViewFallbackColor: reference ? Colors.transparent : null,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RepaintBoundary(
+            key: boundary,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(color: swapColors ? Colors.amber : Colors.indigo),
+                for (var i = 0; i < 5; i++)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 58.0 * i,
+                    height: 26,
+                    child: ColoredBox(
+                      color: swapColors ? Colors.indigo : Colors.amber,
+                    ),
+                  ),
+                Positioned(
+                  left: 12,
+                  top: 0,
+                  child: Transform.translate(
+                    offset: Offset(0, dy),
+                    child: CompositedTransformTarget(
+                      link: lens,
+                      child: liquid.GlassContainer(
+                        settings: settings,
+                        quality: liquid.GlassQuality.premium,
+                        useOwnLayer: true,
+                        shape: const liquid.LiquidRoundedSuperellipse(
+                          borderRadius: 26,
+                        ),
+                        child: SizedBox(
+                          width: 240,
+                          height: 244,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: field,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final root =
+          boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final dpr = tester.view.devicePixelRatio;
+      return (await tester.runAsync(() async {
+        final image = await root.toImage(pixelRatio: dpr);
+        try {
+          final data = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          final bytes = data.buffer.asUint8List(
+            data.offsetInBytes,
+            data.lengthInBytes,
+          );
+          // Sample the panel in its local coordinates, away from the form.
+          // Moving the panel relative to the stripes must change these pixels.
+          final samples = <int>[];
+          for (var y = 8; y < 178; y += 2) {
+            final row = ((y + dy) * dpr).floor() * image.width;
+            for (var x = 28; x < 212; x += 4) {
+              final pixel = (row + ((x + 12) * dpr).floor()) * 4;
+              samples.addAll(bytes.getRange(pixel, pixel + 3));
+            }
+          }
+          return samples;
+        } finally {
+          image.dispose();
+        }
+      }))!;
+    }
+
+    double meanError(List<int> a, List<int> b) {
+      var sum = 0;
+      for (var i = 0; i < a.length; i++) {
+        sum += (a[i] - b[i]).abs();
+      }
+      return sum / a.length;
+    }
+
+    for (final dark in [true, false]) {
+      final opening = await draw(dark: dark);
+      expect(backdropPasses(lens.leader!), 2);
+      final form = tester.state<FormFieldState<String>>(
+        find.byType(TextFormField),
+      );
+      form.didChange('Edited fixture');
+      final moved = await draw(dy: 47, dark: dark);
+      expect(backdropPasses(lens.leader!), 2);
+      expect(meanError(opening, moved), greaterThan(2));
+      final changed = await draw(dy: 47, dark: dark, swapColors: true);
+      expect(meanError(moved, changed), greaterThan(2));
+      final original = await draw(
+        dy: 47,
+        dark: dark,
+        swapColors: true,
+        reference: true,
+      );
+      expect(backdropPasses(lens.leader!), greaterThan(2));
+      final error = meanError(changed, original);
+      debugPrint('Sheet frost RGB mean error (dark=$dark): $error / 255');
+      expect(error, lessThan(4));
+      expect(await draw(dark: dark), orderedEquals(opening));
+      expect(backdropPasses(lens.leader!), 2);
+      expect(tester.state(find.byType(TextFormField)), same(form));
+      expect(form.value, 'Edited fixture');
+    }
+  }, skip: !ui.ImageFilter.isShaderFilterSupported);
 }

@@ -89,7 +89,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final sections =
         controller?.sections.where((entry) => entry.key != 'resume').toList() ??
         [];
-    return Ambient(
+    final home = Ambient(
       contentBackground: true,
       image: hero == null ? null : api.artwork(hero, 'Backdrop', 480),
       child: RefreshIndicator(
@@ -267,6 +267,18 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
           ],
         ),
       ),
+    );
+    if (Theme.of(context).platform != TargetPlatform.android) return home;
+    return NotificationListener<OverscrollIndicatorNotification>(
+      onNotification: (notification) {
+        // RefreshIndicator owns the top pull. A second, stretched rendering
+        // pass moves the poster relative to the lenses' screen-space samples.
+        if (notification.depth == 0 && notification.leading) {
+          notification.disallowIndicator();
+        }
+        return false;
+      },
+      child: home,
     );
   }
 }

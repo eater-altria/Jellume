@@ -16,8 +16,6 @@ import '../ui/detail.dart';
 import '../ui/theme.dart';
 import 'danmaku.dart';
 import 'session.dart';
-import '../core/subscription/controller.dart';
-import '../ui/subscription_scope.dart';
 import 'queue.dart';
 import 'brightness.dart';
 import 'volume.dart';
@@ -48,7 +46,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   ThemeData? _hostTheme;
   late ThemeData _playbackTheme;
   PlaybackSession? session;
-  SubscriptionController? subscription;
   late MediaItem item = widget.item;
   PlaybackQueue? queue;
   final brightness = PlaybackBrightness();
@@ -96,16 +93,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _playbackTheme = playbackTheme(host);
     }
 
-    final next = SubscriptionScope.maybeOf(context);
-    if (next != subscription) {
-      subscription?.removeListener(subscriptionChanged);
-      subscription = next;
-      subscription?.addListener(subscriptionChanged);
-    }
-    if (subscription?.hasAccess == false) {
-      subscriptionChanged();
-      return;
-    }
     if (session != null) return;
     final app = AppScope.select(context, (s) => s.settings)!;
     queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
@@ -125,11 +112,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (app.flag('autoFullscreenOnPlay')) fullscreen();
     if (app.flag('danmakuEnabled')) loadDanmaku();
     armHide();
-  }
-
-  void subscriptionChanged() {
-    if (subscription?.hasAccess != false || exiting) return;
-    unawaited(exit());
   }
 
   void update() {
@@ -710,7 +692,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   ]);
   @override
   void dispose() {
-    subscription?.removeListener(subscriptionChanged);
     hide?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     playbackWindow.removeListener(windowChanged);
@@ -734,6 +715,29 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     data: _playbackTheme,
     child: Builder(builder: _buildPlayer),
   );
+
+  Widget _titleLogo(BuildContext context, PlaybackSession session) {
+    final api = session.app.api(session.server);
+    final logo = session.app.flag('showPreviewImage')
+        ? api.artwork(session.item, 'Logo', 600)
+        : null;
+    return Semantics(
+      label: session.item.localizedDisplayTitle(context.strings),
+      child: SizedBox(
+        width: 168,
+        height: 40,
+        child: logo == null
+            ? null
+            : Artwork(
+                api: api,
+                url: logo,
+                fit: BoxFit.contain,
+                alignment: Alignment.centerLeft,
+                fallback: const SizedBox.shrink(),
+              ),
+      ),
+    );
+  }
 
   Widget _buildPlayer(BuildContext context) {
     final s = session;
@@ -873,10 +877,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           padding: const EdgeInsets.all(12),
                           child: Row(
                             children: [
-                              Glass(
-                                effect: GlassEffect.playback,
-                                dark: true,
-                                padding: EdgeInsets.zero,
+                              PlaybackGlass.controls(
                                 radius: 24,
                                 child: IconButton(
                                   tooltip: context.tr('关闭播放'),
@@ -885,23 +886,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  item.localizedDisplayTitle(context.strings),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    shadows: [
-                                      Shadow(
-                                        color: Colors.black,
-                                        blurRadius: 5,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                              Flexible(child: _titleLogo(context, s)),
                             ],
                           ),
                         ),
@@ -913,14 +898,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         alignment: Alignment.bottomCenter,
                         child: Padding(
                           padding: const EdgeInsets.all(12),
-                          child: Glass(
-                            effect: GlassEffect.playback,
-                            dark: true,
-                            prominent: true,
+                          child: PlaybackGlass.controls(
                             radius: 26,
                             padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                             child: LayoutBuilder(
                               builder: (context, c) {
+                                final rewindSeconds = s.app.value('rewindSeconds').round();
+                                final forwardSeconds = s.app.value('forwardSeconds').round();
                                 return Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -949,7 +933,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                 ),
                                               ),
                                               style: const TextStyle(
-                                                color: Colors.white70,
+                                                color: Colors.white,
                                                 fontSize: 11,
                                               ),
                                             ),
@@ -1013,7 +997,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             Text(
                                               clockTime(state.duration),
                                               style: const TextStyle(
-                                                color: Colors.white70,
+                                                color: Colors.white,
                                                 fontSize: 11,
                                               ),
                                             ),
@@ -1023,6 +1007,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     ),
                                     PlaybackTransportControls(
                                       playing: state!.playing,
+                                      rewindSeconds: rewindSeconds,
+                                      forwardSeconds: forwardSeconds,
                                       showSwitch:
                                           s.app.flag('showSwitchMediaButton') &&
                                           queue?.hasContext == true,
@@ -1052,13 +1038,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                           ? () {
                                               s.seek(
                                                 s.player.state.position -
-                                                    Duration(
-                                                      seconds: s.app
-                                                          .value(
-                                                            'rewindSeconds',
-                                                          )
-                                                          .round(),
-                                                    ),
+                                                    Duration(seconds: rewindSeconds),
                                               );
                                               activity();
                                             }
@@ -1070,13 +1050,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                           ? () {
                                               s.seek(
                                                 s.player.state.position +
-                                                    Duration(
-                                                      seconds: s.app
-                                                          .value(
-                                                            'forwardSeconds',
-                                                          )
-                                                          .round(),
-                                                    ),
+                                                    Duration(seconds: forwardSeconds),
                                               );
                                               activity();
                                             }

@@ -1,12 +1,48 @@
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show ModalBottomSheetRoute;
 
 /// Kept routes retain their widgets/scroll offsets, while this observer limits
 /// the retained page history to the same 20-page bound as the reference app.
 class BrowseRouteObserver extends RouteObserver<PageRoute<dynamic>> {
   final List<PageRoute<dynamic>> _history = [];
+  // A short-lived image of the shell beneath a moving sheet. Listen to the
+  // value as dragging can pause, reverse or settle the route at either end.
+  final sheetBackdrop = SnapshotController();
+  Animation<double>? _sheetAnimation;
+
+  void _updateSheetBackdrop() {
+    final value = _sheetAnimation?.value ?? 0;
+    sheetBackdrop.allowSnapshotting = value > 0 && value < 1;
+  }
+
+  void _trackSheet(ModalBottomSheetRoute<dynamic> route) {
+    final animation = route.animation!;
+    _sheetAnimation?.removeListener(_updateSheetBackdrop);
+    _sheetAnimation = animation;
+    animation.addListener(_updateSheetBackdrop);
+    _updateSheetBackdrop();
+    route.completed.then((_) {
+      if (identical(_sheetAnimation, animation)) {
+        animation.removeListener(_updateSheetBackdrop);
+        _sheetAnimation = null;
+        _updateSheetBackdrop();
+      }
+    });
+  }
+
+  void dispose() {
+    _sheetAnimation?.removeListener(_updateSheetBackdrop);
+    _sheetAnimation = null;
+    sheetBackdrop.dispose();
+  }
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPush(route, previousRoute);
+    if (previousRoute?.isFirst == true &&
+        route is ModalBottomSheetRoute<dynamic>) {
+      _trackSheet(route);
+    }
     if (route is! PageRoute<dynamic>) return;
     _history.add(route);
     WidgetsBinding.instance.addPostFrameCallback((_) {

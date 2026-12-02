@@ -25,6 +25,12 @@ for index in range(6):
     draw.ellipse((620, 120, 1000, 500), fill=(115+index*10, 155-index*10, 175))
     draw.polygon([(0,h),(0,650),(300,420),(550,700),(800,510),(1200,750),(1200,h)], fill=(20,34,51))
     image.save(root / f'art-{index}.jpg', quality=90)
+logo = Image.new('RGBA', (85, 20))
+draw = ImageDraw.Draw(logo)
+draw.ellipse((3, 6, 21, 14), outline='#9edfff', width=2)
+draw.ellipse((8, 3, 17, 16), outline='white', width=1)
+draw.text((26, 2), 'O R B I T', fill='white')
+logo.resize((340, 80), Image.Resampling.NEAREST).save(root / 'orbit-logo.png')
 if not (root / 'sample.mp4').exists():
     subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-c:a', 'aac', '-movflags', '+faststart', str(root / 'sample.mp4')], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 print('Synthetic fixture artwork and 60-second H.264 video prepared.')

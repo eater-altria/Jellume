@@ -135,6 +135,29 @@ void main() {
       await cancelled;
     },
   );
+  test('logo uses the item image before an inherited logo', () {
+    final api = MediaApi(server);
+    addTearDown(api.close);
+    final inherited = {
+      'Id': 'episode',
+      'ParentLogoItemId': 'series',
+      'ParentLogoImageTag': 'series-tag',
+    };
+    final own = MediaItem({
+      ...inherited,
+      'ImageTags': {'Logo': 'own'},
+    });
+    expect(
+      api.artwork(own, 'Logo'),
+      api.image('episode', 'Logo', tag: 'own'),
+    );
+    expect(
+      api.artwork(MediaItem(inherited), 'Logo'),
+      api.image('series', 'Logo', tag: 'series-tag'),
+    );
+    expect(api.artwork(MediaItem({'Id': 'movie'}), 'Logo'), isNull);
+  });
+
   test(
     'proxy prefixes, advertised aliases and external credential isolation',
     () {

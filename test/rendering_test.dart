@@ -343,7 +343,15 @@ void main() {
           ),
         ),
       );
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      final initialOverviewTop = tester.getTopLeft(
+        find.text(longMovie.overview),
+      );
       await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text(longMovie.overview)),
+        initialOverviewTop,
+      );
 
       // The page backdrop must sit inside Android's StretchEffect so glass
       // action buttons sample the opaque page background during top pull, and

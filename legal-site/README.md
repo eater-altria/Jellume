@@ -50,15 +50,6 @@ npm run deploy
 
 构建环境需要能读取整个仓库中的品牌资源，且 Node.js 版本满足 Wrangler 要求。本目录锁定 Wrangler 版本，并提交 `package-lock.json`。此说明不代表已连接远端 Git 仓库或启用自动构建；本次以 CLI 直接部署为目标。
 
-## 应用配置
+## 商店资料
 
-部署且确认可访问后，把以下两项填入本机 RevenueCat 编译配置；不需要将 Cloudflare 凭据放入应用：
-
-```json
-{
-  "SUBSCRIPTION_PRIVACY_URL": "https://jellume.altriayu.uk/privacy",
-  "SUBSCRIPTION_TERMS_URL": "https://jellume.altriayu.uk/terms"
-}
-```
-
-应用通过 `--dart-define-from-file` 读取，已安装包不会因网站上线自动更新这两项。网站上线也不等于已完成 App Store 隐私或 Google Play 数据安全申报。
+把部署好的隐私政策网址填进 App Store Connect 和 Google Play Console。使用条款继续放在网站上公开。更新网站正文后，用商店资料里填的网址检查线上内容，并对照客户端的实际行为核对商店披露内容。

@@ -41,7 +41,12 @@ void main() {
       );
       app.servers = [server];
       app.activeId = server.id;
-      app.settings = {...AppState.defaults, 'autoHideControlsSeconds': 0};
+      app.settings = {
+        ...AppState.defaults,
+        'autoHideControlsSeconds': 0,
+        'rewindSeconds': 5,
+        'forwardSeconds': 20,
+      };
       final nativeVolume = SystemVolumeDevice();
       final testSystemVolume =
           defaultTargetPlatform == TargetPlatform.android ||
@@ -189,6 +194,16 @@ void main() {
       expect(tester.widget<IconButton>(button('上一个视频')).onPressed, isNull);
       expectSingleRow();
       final first = session();
+      final logoUrl = app.api(server).artwork(initial, 'Logo');
+      final logo = find.byWidgetPredicate((w) => w is Artwork && w.url == logoUrl);
+      final decodedLogo = find.descendant(
+        of: logo,
+        matching: find.byWidgetPredicate(
+          (w) => w is RawImage && w.image != null,
+        ),
+      );
+      await wait(() => decodedLogo.evaluate().isNotEmpty);
+      expect(find.text(initial.displayTitle), findsNothing);
       await first.seek(const Duration(seconds: 12));
       await first.player.pause();
       await first.seek(const Duration(seconds: 20));
@@ -318,6 +333,12 @@ void main() {
         () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
       );
       final landscapeArea = tester.getRect(find.byType(PlaybackGestureSurface));
+      await tester.tap(button('快退 5 秒'));
+      await wait(() => (first.player.state.position.inMilliseconds - 15000).abs() < 600);
+      await tester.tap(button('快进 20 秒'));
+      await wait(() => (first.player.state.position.inMilliseconds - 35000).abs() < 600);
+      await first.seek(const Duration(seconds: 20));
+      await wait(() => (first.player.state.position.inMilliseconds - 20000).abs() < 600);
       final landscapePointer = await tester.startGesture(
         Offset(
           landscapeArea.left + landscapeArea.width * .35,
@@ -339,6 +360,8 @@ void main() {
       );
       expect(first.closed, true);
       expect(session().item.id, 'episode-1');
+      expect(logo, findsNothing);
+      expect(find.text(session().item.displayTitle), findsNothing);
       expectBufferedTrack();
       expect(session().player.state.position.inSeconds, lessThan(10));
       expect(session().player.state.volume, 100);

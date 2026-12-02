@@ -32,7 +32,7 @@ class PlaybackGlass extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double radius;
-  final bool dark, prominent;
+  final bool dark, prominent, _overVideo;
 
   const PlaybackGlass({
     super.key,
@@ -41,7 +41,16 @@ class PlaybackGlass extends StatefulWidget {
     this.radius = 28,
     this.dark = false,
     this.prominent = false,
-  });
+  }) : _overVideo = false;
+
+  const PlaybackGlass.controls({
+    super.key,
+    required this.child,
+    required this.radius,
+    this.padding = EdgeInsets.zero,
+  }) : dark = true,
+       prominent = true,
+       _overVideo = true;
   static ui.FragmentProgram? _program;
   static Future<void> initialize() async {
     if (_program != null || !ui.ImageFilter.isShaderFilterSupported) return;
@@ -61,10 +70,11 @@ class PlaybackGlass extends StatefulWidget {
 class _PlaybackGlassState extends State<PlaybackGlass> {
   static final _blur = ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16);
   static final _prominentBlur = ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10);
+  static final _controlBlur = ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2);
   ui.FragmentShader? shader;
   ui.FragmentProgram? _program;
   ui.ImageFilter? _refraction;
-  double? _physicalRadius;
+  ({double radius, double dpr, bool controls})? _lens;
   @override
   void dispose() {
     shader?.dispose();
@@ -74,12 +84,23 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.highContrastOf(context);
-    ui.ImageFilter filter = widget.prominent ? _prominentBlur : _blur;
-    if (!reduced &&
+    ui.ImageFilter filter = widget._overVideo
+        ? _controlBlur
+        : widget.prominent
+        ? _prominentBlur
+        : _blur;
+    final refracts =
+        !reduced &&
         widget.prominent &&
         ui.ImageFilter.isShaderFilterSupported &&
-        PlaybackGlass._program != null) {
-      final radius = widget.radius * MediaQuery.devicePixelRatioOf(context);
+        PlaybackGlass._program != null;
+    if (refracts) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final lens = (
+        radius: widget.radius * dpr,
+        dpr: dpr,
+        controls: widget._overVideo,
+      );
       if (_program != PlaybackGlass._program) {
         shader?.dispose();
         _program = PlaybackGlass._program;
@@ -90,14 +111,15 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
       // filters during equality checks. Retain the existing native filter.
       // The engine supplies size/input each frame, so only our radius/program
       // changes require a new filter; the live backdrop is never snapshotted.
-      if (_refraction == null || _physicalRadius != radius) {
-        _physicalRadius = radius;
+      if (_refraction == null || _lens != lens) {
+        _lens = lens;
         shader!
-          ..setFloat(2, radius)
-          ..setFloat(3, MediaQuery.devicePixelRatioOf(context));
+          ..setFloat(2, lens.radius)
+          ..setFloat(3, dpr)
+          ..setFloat(4, widget._overVideo ? 1 : 0);
         _refraction = ui.ImageFilter.compose(
           outer: ui.ImageFilter.shader(shader!),
-          inner: _prominentBlur,
+          inner: filter,
         );
       }
       filter = _refraction!;
@@ -125,6 +147,8 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
               radius: widget.radius,
               dark: widget.dark,
               prominent: widget.prominent,
+              overVideo: widget._overVideo,
+              refracts: refracts,
             ),
             child: glassForeground(
               context,
@@ -146,6 +170,8 @@ BoxDecoration _playbackDecoration(
   double radius = 28,
   bool dark = false,
   bool prominent = false,
+  bool overVideo = false,
+  bool refracts = false,
 }) {
   final night = isDark(context);
   final reduced = MediaQuery.highContrastOf(context);
@@ -154,6 +180,8 @@ BoxDecoration _playbackDecoration(
   final videoTint = accent == Colors.white
       ? Colors.black
       : Color.lerp(Colors.black, accent, .12)!;
+  // Without the shader's highlight compression, coloured icons need a darker backing.
+  final controlOpacity = refracts ? .22 : (accent == Colors.white ? .55 : .72);
   return BoxDecoration(
     color: reduced
         ? (dark || night ? const Color(0xff202b3d) : Colors.white)
@@ -163,7 +191,12 @@ BoxDecoration _playbackDecoration(
         : LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: dark
+            colors: overVideo
+                ? [
+                    videoTint.withValues(alpha: controlOpacity),
+                    videoTint.withValues(alpha: controlOpacity + .06),
+                  ]
+                : dark
                 ? [
                     videoTint.withValues(alpha: .80),
                     videoTint.withValues(alpha: .74),
@@ -181,7 +214,9 @@ BoxDecoration _playbackDecoration(
     borderRadius: BorderRadius.circular(radius),
     border: Border.all(
       color: Colors.white.withValues(
-        alpha: dark
+        alpha: overVideo && !reduced
+            ? (refracts ? .20 : .40)
+            : dark
             ? .22
             : night
             ? .14

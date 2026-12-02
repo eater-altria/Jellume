@@ -5,9 +5,10 @@ import 'package:jellume/core/distribution.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/ui/distribution_gate.dart';
+import 'package:jellume/ui/settings.dart';
 
 void main() {
-  test('only explicit Android direct builds are the free release product', () {
+  test('both Android channels support free access', () {
     for (final release in [false, true]) {
       final direct = DistributionPolicy.resolve(
         platform: TargetPlatform.android,
@@ -15,20 +16,18 @@ void main() {
         release: release,
       );
       expect(direct.channel, DistributionChannel.direct);
-      expect(direct.allowsUnsubscribedAccess, isTrue);
-      expect(direct.requiresSubscription, isFalse);
+      expect(direct.isSupported, isTrue);
       final play = DistributionPolicy.resolve(
         platform: TargetPlatform.android,
         flavor: 'play',
         release: release,
       );
       expect(play.channel, DistributionChannel.googlePlay);
-      expect(play.requiresSubscription, isTrue);
-      expect(play.allowsUnsubscribedAccess, isFalse);
+      expect(play.isSupported, isTrue);
     }
   });
 
-  test('missing or misspelled release flavors cannot bypass the gate', () {
+  test('missing or misspelled release flavors are unsupported', () {
     for (final flavor in [null, '', 'Play', 'direc', 'development']) {
       final policy = DistributionPolicy.resolve(
         platform: TargetPlatform.android,
@@ -36,11 +35,11 @@ void main() {
         release: true,
       );
       expect(policy.channel, DistributionChannel.unsupported);
-      expect(policy.allowsUnsubscribedAccess, isFalse);
+      expect(policy.isSupported, isFalse);
     }
   });
 
-  test('iOS release requires subscriptions even with a direct flavor', () {
+  test('iOS release supports free access', () {
     for (final flavor in [null, 'direct', 'play']) {
       final policy = DistributionPolicy.resolve(
         platform: TargetPlatform.iOS,
@@ -48,8 +47,7 @@ void main() {
         release: true,
       );
       expect(policy.channel, DistributionChannel.appStore);
-      expect(policy.requiresSubscription, isTrue);
-      expect(policy.allowsUnsubscribedAccess, isFalse);
+      expect(policy.isSupported, isTrue);
     }
   });
 
@@ -61,14 +59,14 @@ void main() {
         release: false,
       );
       expect(policy.channel, DistributionChannel.development);
-      expect(policy.allowsUnsubscribedAccess, isTrue);
+      expect(policy.isSupported, isTrue);
     }
     expect(
       DistributionPolicy.resolve(
         platform: TargetPlatform.android,
         flavor: 'direc',
         release: false,
-      ).allowsUnsubscribedAccess,
+      ).isSupported,
       isFalse,
     );
     for (final web in [false, true]) {
@@ -78,7 +76,7 @@ void main() {
           flavor: 'direct',
           release: true,
           web: web,
-        ).allowsUnsubscribedAccess,
+        ).isSupported,
         isFalse,
       );
     }
@@ -88,53 +86,12 @@ void main() {
         flavor: 'direct',
         release: true,
         web: true,
-      ).allowsUnsubscribedAccess,
+      ).isSupported,
       isFalse,
     );
   });
 
-  testWidgets(
-    'saved settings cannot unlock Play and direct still opens shell',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'isPaid': true,
-        'distribution': 'direct',
-      });
-      final app = AppState(await SharedPreferences.getInstance())
-        ..settings = {
-          ...AppState.defaults,
-          'language': 'zh-Hans',
-          'isPaid': true,
-          'distribution': 'direct',
-        };
-      addTearDown(app.dispose);
-      final play = DistributionPolicy.resolve(
-        platform: TargetPlatform.android,
-        flavor: 'play',
-        release: true,
-      );
-      await tester.pumpWidget(JellumeApp(app: app, distribution: play));
-      await tester.pumpAndSettle();
-      expect(find.text('购买服务尚未开放'), findsOneWidget);
-      expect(find.byType(MobileShell), findsNothing);
-      await app.resetSettings();
-      await app.setSetting('language', 'zh-Hans');
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(MobileShell), findsNothing);
-
-      final direct = DistributionPolicy.resolve(
-        platform: TargetPlatform.android,
-        flavor: 'direct',
-        release: true,
-      );
-      await tester.pumpWidget(JellumeApp(app: app, distribution: direct));
-      await tester.pumpAndSettle();
-      expect(find.byType(MobileShell), findsOneWidget);
-      expect(find.text('连接你的媒体世界'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
+  registerFreeAccessTests();
 
   testWidgets(
     'closed gate never builds content and fits small large-text views',
@@ -143,7 +100,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      for (final flavor in ['play', 'unknown']) {
+      for (final flavor in [null, 'unknown']) {
         var childBuilt = false;
         await tester.pumpWidget(
           MaterialApp(
@@ -175,45 +132,41 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+}
 
-  testWidgets('store gate fits all languages on phones and tablets', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = await SharedPreferences.getInstance();
-    tester.view.devicePixelRatio = 1;
-    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    const cases = [
-      ('zh-Hans', '购买服务尚未开放'),
-      ('zh-Hant', '購買服務尚未開放'),
-      ('ja', '購入サービスはまだ利用できません'),
-      ('en', 'Purchases are not available yet'),
-    ];
-    for (final size in [const Size(320, 480), const Size(834, 1112)]) {
-      tester.view.physicalSize = size;
-      for (final (language, title) in cases) {
-        final app = AppState(prefs)
-          ..settings = {...AppState.defaults, 'language': language};
-        await tester.pumpWidget(
-          JellumeApp(
-            app: app,
-            distribution: DistributionPolicy.resolve(
-              platform: TargetPlatform.android,
-              flavor: 'play',
-              release: true,
-            ),
+void registerFreeAccessTests() {
+  for (final (platform, flavor) in [
+    (TargetPlatform.android, 'direct'),
+    (TargetPlatform.android, 'play'),
+    (TargetPlatform.iOS, null),
+  ]) {
+    testWidgets('free access on ${platform.name}/$flavor', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final app = AppState(await SharedPreferences.getInstance())
+        ..settings['language'] = 'zh-Hans';
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        JellumeApp(
+          app: app,
+          distribution: DistributionPolicy.resolve(
+            platform: platform,
+            flavor: flavor,
+            release: true,
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text(title), findsOneWidget);
-        expect(find.byType(MobileShell), findsNothing);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-        app.dispose();
-      }
-    }
-  });
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MobileShell), findsOneWidget);
+      expect(find.text('连接你的媒体世界'), findsOneWidget);
+      await tester.tap(find.text('设置'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(find.text('购买'), findsNothing);
+      await tester.tap(find.text('通用'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsDetail), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

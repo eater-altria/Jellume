@@ -12,14 +12,11 @@ import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/library_poster_export_page.dart';
 import 'package:jellume/ui/servers.dart';
 import 'package:jellume/ui/settings.dart';
-import 'package:jellume/ui/subscription_page.dart';
 import 'package:jellume/ui/sync_page.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../test/subscription_test.dart' show controller, snapshot;
 import '../test/support/fixture_api.dart';
-import '../test/support/subscription_fixture.dart';
 
 class _GlassFixtureApi extends FixtureApi {
   @override
@@ -222,10 +219,6 @@ void main() {
     expect(find.text('IPTV'), findsNothing);
     expect(find.text('文件'), findsNothing);
 
-    final store = controller(FixtureBillingGateway(snapshot()));
-    addTearDown(store.dispose);
-    await store.start();
-    await route(SubscriptionPage(controller: store), 'purchase');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

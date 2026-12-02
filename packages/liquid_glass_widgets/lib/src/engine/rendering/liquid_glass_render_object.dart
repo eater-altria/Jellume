@@ -25,6 +25,8 @@ import '../liquid_glass_blend_group.dart' show RenderLiquidGlassBlendGroup;
 import '../render_liquid_glass_geometry.dart';
 import '../snap_rect_to_pixels.dart';
 
+enum FrostSampling { nativeRows, direct, preblurred }
+
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
 /// render them to the screen with the liquid glass effect.
 abstract class LiquidGlassRenderObject extends RenderProxyBox {
@@ -51,37 +53,60 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   // The wide cloud can be sampled directly only when this lens owns its input.
   @protected
-  bool get allowsSinglePassFrost => false;
+  bool get ownsFrostInput => false;
 
-  bool _singlePassFrost = false;
+  FrostSampling _frostSampling = FrostSampling.nativeRows;
   @protected
-  bool get singlePassFrost => _singlePassFrost;
+  FrostSampling get frostSampling => _frostSampling;
 
-  bool _canSampleFrostDirectly(Matrix4 transform) {
-    // Direct sampling pays off on small controls. The narrow kernel has four
-    // bilinear pairs per side; the cloud uses a coarser grid and must be
-    // substantially wider. Use native blurs for panels and other radii.
+  FrostSampling _resolveFrostSampling(Matrix4 transform) {
     final blur = settings.effectiveBlur;
     final frost = settings.effectiveFrost;
     final sigma = blur * devicePixelRatio;
-    if (!allowsSinglePassFrost ||
+    if (!ownsFrostInput ||
         _captureImage != null ||
         settings.platformViewMode == PlatformViewGlassMode.passthrough ||
         settings.platformViewFallbackColor != null ||
-        frost < 4 * blur ||
+        frost <= 0 ||
+        MatrixUtils.getAsTranslation(transform) == null ||
+        _shapesWithGeometry.length != 1) {
+      return FrostSampling.nativeRows;
+    }
+    final (group, geometry, relativeTransform) = _shapesWithGeometry.single;
+    final shapes = geometry.shapes;
+    // A large panel already pays for a native Gaussian wide enough to
+    // band-limit the cloud's input. The final shader can integrate a second
+    // Gaussian of similar width from that smooth image with just nine taps.
+    if (_paintBounds.shortestSide >= 120 &&
+        sigma >= 4 &&
+        frost >= .75 * blur &&
+        frost <= 1.25 * blur &&
+        frost <= 12 &&
+        settings.frostWeight >= .5 &&
+        settings.frostWeight <= 2 &&
+        shapes.length == 1 &&
+        !shapes.single.renderObject.glassContainsChild &&
+        MatrixUtils.getAsTranslation(relativeTransform) != null) {
+      final shapeTransform = shapes.single.shapeToGeometry;
+      if (shapeTransform == null ||
+          MatrixUtils.getAsTranslation(shapeTransform) != null) {
+        return FrostSampling.preblurred;
+      }
+    }
+    // Small controls can bypass both native blurs. The narrow kernel has
+    // four bilinear pairs per side and the cloud must be substantially wider.
+    if (frost < 4 * blur ||
         frost > 8 ||
         sigma <= frostGhostMaxSigma ||
         sigma > 5.4 ||
         _paintBounds.shortestSide > 82 ||
-        _paintBounds.longestSide > 600 ||
-        MatrixUtils.getAsTranslation(transform) == null ||
-        _shapesWithGeometry.length != 1) {
-      return false;
+        _paintBounds.longestSide > 600) {
+      return FrostSampling.nativeRows;
     }
-    final (group, geometry, relativeTransform) = _shapesWithGeometry.single;
-    final shapes = geometry.shapes;
     if (shapes.length == 1) {
-      return !shapes.single.renderObject.glassContainsChild;
+      return shapes.single.renderObject.glassContainsChild
+          ? FrostSampling.nativeRows
+          : FrostSampling.direct;
     }
     // Without pinch, a frosted lens uses the short matte side to clamp its
     // refraction. Coplanar disjoint wide pills of equal height all have the
@@ -93,7 +118,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         group.blend != 0 ||
         settings.pinchStrength != 0 ||
         MatrixUtils.getAsTranslation(relativeTransform) == null) {
-      return false;
+      return FrostSampling.nativeRows;
     }
     final first = shapes.first.shapeBounds;
     for (var i = 0; i < shapes.length; i++) {
@@ -105,18 +130,18 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           (rect.top - first.top).abs() > 1 ||
           (rect.bottom - first.bottom).abs() > 1 ||
           (t != null && MatrixUtils.getAsTranslation(t) == null)) {
-        return false;
+        return FrostSampling.nativeRows;
       }
       for (var j = 0; j < i; j++) {
         // Keep the sampled shape rims and their AA ramps disjoint.
         if (rect
             .inflate(3 / devicePixelRatio)
             .overlaps(shapes[j].shapeBounds.inflate(3 / devicePixelRatio))) {
-          return false;
+          return FrostSampling.nativeRows;
         }
       }
     }
-    return true;
+    return FrostSampling.direct;
   }
 
   /// Unshifted phase-0 frost row path in local coordinates, or null when
@@ -618,7 +643,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           // Clear stripe state before the layer decides which blur passes to run.
           frostRowsBasePath = null;
           frostRowsPhaseOffsetY = 0;
-          _singlePassFrost = false;
+          _frostSampling = FrostSampling.nativeRows;
           _boundScreen = null;
           _backdropFilter = null;
         }
@@ -642,14 +667,15 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   }
 
   ui.Image? _boundMatte;
-  (LiquidGlassSettings, double, bool, bool, bool)? _boundMaterial;
+  (LiquidGlassSettings, double, bool, bool, FrostSampling)? _boundMaterial;
 
   ({
     Size pass,
     Size geometry,
     Offset origin,
     Offset touch,
-    double intensity
+    double intensity,
+    Rect opaqueCore,
   })? _boundScreen;
   ui.ImageFilter? _backdropFilter;
 
@@ -659,14 +685,17 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   ui.ImageFilter get backdropShaderFilter =>
       _backdropFilter ??= ui.ImageFilter.shader(
         renderShader!,
-        filterQuality: singlePassFrost ? FilterQuality.low : FilterQuality.none,
+        filterQuality: _frostSampling == FrostSampling.nativeRows
+            ? FilterQuality.none
+            : FilterQuality.low,
       );
 
   void _updateMaterialUniforms() {
     final captured = captureImage != null;
-    final hasFrost = singlePassFrost || frostRowsBasePath != null;
+    final hasFrost =
+        _frostSampling != FrostSampling.nativeRows || frostRowsBasePath != null;
     final material =
-        (settings, devicePixelRatio, hasFrost, captured, singlePassFrost);
+        (settings, devicePixelRatio, hasFrost, captured, _frostSampling);
     if (_boundMaterial == material) return;
     _backdropFilter = null;
     // Scale physical thickness to maintain identical logical rim width across DPRs.
@@ -749,7 +778,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           // Slots 41-44: uFrost.
           hasFrost ? frostOpacity : 0.0,
           captured ? 0.0 : settings.frostClamp.clamp(-1.0, 1.0),
-          !singlePassFrost && (captured || ghostSigma > frostGhostMaxSigma)
+          _frostSampling != FrostSampling.direct &&
+                  (captured || ghostSigma > frostGhostMaxSigma)
               ? 0.0
               : ghostSigma,
           captured ? 1.0 : max(settings.blurWeight, 0.0),
@@ -763,18 +793,19 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   void _writeFrostKernel() {
     final shader = renderShader!;
-    // Slot 46 selects the live single-pass path. Other paths ignore 47–56.
-    if (!singlePassFrost) {
+    shader.setFloat(57, _frostSampling == FrostSampling.preblurred ? 1 : 0);
+    if (_frostSampling == FrostSampling.nativeRows) {
       shader.setFloat(46, 0);
       return;
     }
 
     // Match GaussianBlurFilterContents::ScaleSigma in Flutter 3.50 before
-    // applying device scale. Inputs here are limited by _canSampleFrostDirectly.
+    // applying device scale.
     double physicalSigma(double blur) =>
         devicePixelRatio * blur * (1 - 0.0034 * blur + 0.0000034 * blur * blur);
     shader.setFloat(46, physicalSigma(settings.effectiveFrost));
     shader.setFloat(47, settings.frostWeight > 0 ? settings.frostWeight : 1.0);
+    if (_frostSampling == FrostSampling.preblurred) return;
 
     // Combine adjacent taps using bilinear interpolation. The shader applies
     // the same offsets and normalized weights on both axes.
@@ -809,6 +840,24 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       screenTransform: getTransformTo(null),
       passLogical: enclosingBackdropPassRect(),
     );
+  }
+
+  // In the translation-only panel path a rounded box's straight middle is
+  // opaque. In sdf.glsl the rounded corner's zone is at most 1.528r and
+  // its exponent at least two. Half a radius on each axis is inside even
+  // the circle inscribed in that zone. Leave a bilinear/AA guard as well.
+  Rect _opaqueFrostCore(double dpr) {
+    if (_frostSampling != FrostSampling.preblurred) return Rect.zero;
+    final (_, geometry, transform) = _shapesWithGeometry.single;
+    final shape = geometry.shapes.single;
+    if (shape.rawShapeType == RawShapeType.ellipse) return Rect.zero;
+    final corner = max(shape.rawCornerRadius, shape.rawBottomCornerRadius);
+    final guard = 2 + 3 / _geometryImageDevicePixelRatio;
+    final inner = MatrixUtils.transformRect(transform, shape.shapeBounds)
+        .deflate(corner * .5 + guard)
+        .shift(-_geometryLocalBounds.topLeft);
+    return Rect.fromLTRB(inner.left * dpr, inner.top * dpr, inner.right * dpr,
+        inner.bottom * dpr);
   }
 
   /// Same as [writeScreenUniforms], reusing caller-resolved [screenTransform]
@@ -856,8 +905,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           );
 
     // The capture path draws without a live backdrop, so no frost.
-    _singlePassFrost = _canSampleFrostDirectly(screenTransform);
-    if (!singlePassFrost &&
+    _frostSampling = _resolveFrostSampling(screenTransform);
+    if (_frostSampling == FrostSampling.nativeRows &&
         settings.effectiveFrost > 0 &&
         _captureImage == null) {
       final resolved = _resolveFrostRows(screenTransform, passPhysical, dpr);
@@ -874,6 +923,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       origin: activeBounds.topLeft * dpr - passPhysical.topLeft,
       touch: _touchPosition * dpr - passPhysical.topLeft,
       intensity: _touchIntensity.clamp(0.0, 1.0),
+      opaqueCore: _opaqueFrostCore(dpr),
     );
     if (_boundScreen == screen) return;
     renderShader!
@@ -890,6 +940,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         value
           ..setOffset(screen.touch)
           ..setFloat(screen.intensity);
+      })
+      ..setFloatUniforms(initialIndex: 58, (value) {
+        value
+          ..setOffset(screen.opaqueCore.topLeft)
+          ..setOffset(screen.opaqueCore.bottomRight);
       });
     _boundScreen = screen;
     _backdropFilter = null;

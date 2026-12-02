@@ -2,36 +2,22 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/distribution.dart';
-import '../core/subscription/controller.dart';
 import '../l10n/strings.dart';
 import 'components.dart';
-import 'subscription_page.dart';
 
-/// Wraps the entire Navigator, removing old routes when access is revoked.
+/// Shows an unavailable-build notice for unsupported distributions.
 class DistributionGate extends StatelessWidget {
   final DistributionPolicy policy;
-  final SubscriptionController? controller;
   final WidgetBuilder child;
   const DistributionGate({
     super.key,
     required this.policy,
-    this.controller,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (policy.allowsUnsubscribedAccess) return child(context);
-    final subscription = controller;
-    if (policy.requiresSubscription && subscription != null) {
-      return ValueListenableBuilder<bool>(
-        valueListenable: subscription.access,
-        child: Builder(builder: child),
-        builder: (context, allowed, navigator) => allowed
-            ? navigator!
-            : SubscriptionPage(controller: subscription),
-      );
-    }
+    if (policy.isSupported) return child(context);
     return Scaffold(
       body: Ambient(
         child: SafeArea(
@@ -47,9 +33,7 @@ class DistributionGate extends StatelessWidget {
                       const Icon(CupertinoIcons.info_circle, size: 40),
                       const SizedBox(height: 20),
                       Text(
-                        context.tr(
-                          policy.requiresSubscription ? '购买服务尚未开放' : '此构建暂不可用',
-                        ),
+                        context.tr('此构建暂不可用'),
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
