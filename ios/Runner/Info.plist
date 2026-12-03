@@ -20,7 +20,7 @@
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to your Jellyfin, Emby and WebDAV servers on the local network.</string>
+	<string>Discover DLNA TVs and connect to your Jellyfin, Emby and WebDAV servers on the local network.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

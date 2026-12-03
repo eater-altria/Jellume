@@ -15,6 +15,8 @@ import '../ui/playback_glass.dart';
 import '../ui/detail.dart';
 import '../ui/theme.dart';
 import 'danmaku.dart';
+import 'dlna.dart';
+import 'dlna_widgets.dart';
 import 'session.dart';
 import 'queue.dart';
 import 'brightness.dart';
@@ -30,6 +32,7 @@ class PlayerPage extends StatefulWidget {
   final String? sourceId;
   final bool restart;
   final List<MediaItem> queue;
+  final DlnaDiscovery Function() discoverRenderers;
   const PlayerPage({
     super.key,
     required this.server,
@@ -37,6 +40,7 @@ class PlayerPage extends StatefulWidget {
     this.sourceId,
     this.restart = false,
     this.queue = const [],
+    this.discoverRenderers = DlnaDiscovery.new,
   });
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -48,6 +52,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   PlaybackSession? session;
   late MediaItem item = widget.item;
   PlaybackQueue? queue;
+  DlnaRenderer? casting;
   final brightness = PlaybackBrightness();
   final volume = PlaybackVolume();
   late final PlaybackWindow playbackWindow;
@@ -76,7 +81,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     playbackWindow = PlaybackWindow(
       onTogglePlayback: () {
         final s = session;
-        if (s != null && !s.closed && s.ready && !exiting && !switching) {
+        if (s != null &&
+            !s.closed &&
+            s.ready &&
+            !exiting &&
+            !switching &&
+            casting == null) {
           s.player.playOrPause();
         }
       },
@@ -133,6 +143,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         !s.closed &&
         s.ready &&
         s.error == null &&
+        casting == null &&
         !switching &&
         !exiting;
     if (s != null && !s.closed && playbackWindow.shouldPause) {
@@ -145,6 +156,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       width: s?.player.state.width,
       height: s?.player.state.height,
     );
+  }
+
+  Future<void> cast() async {
+    final current = session;
+    if (current == null || !current.ready || menuOpen || switching || exiting) {
+      return;
+    }
+    final account = current.app.activeId;
+    hide?.cancel();
+    setState(() => menuOpen = true);
+    try {
+      final tv = await sheet<DlnaRenderer>(
+        context,
+        DlnaPicker(discovery: widget.discoverRenderers),
+        dark: true,
+        effect: GlassEffect.playback,
+      );
+      if (mounted &&
+          tv != null &&
+          session == current &&
+          current.app.activeId == account &&
+          current.ready &&
+          !current.closed &&
+          !switching &&
+          !exiting) {
+        setState(() => casting = tv);
+        syncPlaybackWindow();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => menuOpen = false);
+        if (casting == null) armHide();
+      }
+    }
   }
 
   Future<void> enterPictureInPicture() async {
@@ -185,6 +230,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> exit() async {
     if (exiting) return;
     exiting = true;
+    if (casting != null) setState(() => casting = null);
     syncPlaybackWindow();
     hide?.cancel();
     try {
@@ -743,6 +789,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final s = session;
     final state = s?.player.state;
     final compact = playbackWindow.compact;
+    final localControls = !compact && casting == null;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
@@ -772,7 +819,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     pauseUponEnteringBackgroundMode: false,
                     fit: !compact && fill ? BoxFit.cover : BoxFit.contain,
                   ),
-                  if (!compact &&
+                  if (localControls &&
                       s.app.flag('danmakuEnabled') &&
                       comments.isNotEmpty)
                     ListenableBuilder(
@@ -790,7 +837,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         opacity: s.app.value('danmakuOpacity'),
                       ),
                     ),
-                  if (!compact)
+                  if (localControls)
                     IgnorePointer(
                       ignoring: switching || exiting,
                       child: PlaybackGestureSurface(
@@ -852,7 +899,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         onLongPressCancel: releaseRate,
                       ),
                     ),
-                  if (!compact &&
+                  if (localControls &&
                       (switching || s.loading || (state?.buffering ?? false)))
                     const Center(
                       child: CircularProgressIndicator(
@@ -860,7 +907,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         strokeWidth: 2,
                       ),
                     ),
-                  if (!compact && s.error != null)
+                  if (localControls && s.error != null)
                     SafeArea(
                       child: FeedbackPane(
                         effect: GlassEffect.playback,
@@ -869,7 +916,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         retry: () => s.open(),
                       ),
                     ),
-                  if (!compact && (controls || s.error != null || s.loading))
+                  if (localControls && (controls || s.error != null || s.loading))
                     SafeArea(
                       child: Align(
                         alignment: Alignment.topCenter,
@@ -892,7 +939,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  if (!compact && controls && !switching)
+                  if (localControls && controls && !switching)
                     SafeArea(
                       child: Align(
                         alignment: Alignment.bottomCenter,
@@ -1103,6 +1150,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             CupertinoIcons.ellipsis,
                                           ),
                                         ),
+                                        if (MediaQuery.orientationOf(context) ==
+                                            Orientation.landscape)
+                                          IconButton(
+                                            tooltip: context.tr('DLNA 投屏'),
+                                            onPressed: s.ready && s.error == null
+                                                ? cast
+                                                : null,
+                                            icon: const Icon(Icons.cast),
+                                          ),
                                         IconButton(
                                           tooltip: context.tr('横竖屏切换'),
                                           onPressed: fullscreen,
@@ -1119,6 +1175,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
+                    ),
+                  if (casting case final tv?)
+                    DlnaPlayback(
+                      session: s,
+                      renderer: tv,
+                      onEnd: () {
+                        setState(() {
+                          casting = null;
+                          controls = true;
+                        });
+                        syncPlaybackWindow();
+                        armHide();
+                      },
                     ),
                 ],
               ),

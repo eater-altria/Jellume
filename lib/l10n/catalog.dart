@@ -1,6 +1,16 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  'DLNA 投屏': ['Cast with DLNA', 'DLNA 投放', 'DLNA キャスト'],
+  '正在搜索局域网内的电视…': ['Searching for TVs on your network…', '正在搜尋區域網路內的電視…', 'ネットワーク上のテレビを検索中…'],
+  '搜索失败，请检查 Wi-Fi 和本地网络权限。': ['Search failed. Check Wi-Fi and local network permissions.', '搜尋失敗，請檢查 Wi-Fi 和本機網路權限。', '検索できません。Wi-Fi とローカルネットワークの権限を確認してください。'],
+  '未找到电视。请连接同一 Wi-Fi，并在电视上开启 DLNA。': ['No TVs found. Connect to the same Wi-Fi and enable DLNA on the TV.', '找不到電視。請連上同一個 Wi-Fi，並在電視上開啟 DLNA。', 'テレビが見つかりません。同じ Wi-Fi に接続し、テレビの DLNA を有効にしてください。'],
+  '重新搜索': ['Search again', '重新搜尋', '再検索'],
+  '投屏失败，请检查电视连接及影片格式。': ['Casting failed. Check the TV connection and video format.', '投放失敗，請檢查電視連線與影片格式。', 'キャストできません。テレビの接続と動画形式を確認してください。'],
+  '正在投屏到 {0}': ['Casting to {0}', '正在投放到 {0}', '{0} にキャスト中'],
+  '正在连接 {0}…': ['Connecting to {0}…', '正在連線到 {0}…', '{0} に接続中…'],
+  '返回播放器': ['Return to player', '返回播放器', 'プレーヤーに戻る'],
+  '结束投屏': ['Stop casting', '結束投放', 'キャストを終了'],
   '导出内容': ['Export content', '匯出內容', '書き出す内容'],
   '图片格式': ['Image format', '圖片格式', '画像形式'],
   '拆分方式': ['Split images', '分割方式', '画像の分割'],
