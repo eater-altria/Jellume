@@ -6,6 +6,7 @@ import 'package:jellume/main.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/ui/settings_material.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/disconnected_page.dart';
 import 'package:jellume/ui/tab_bar_glass.dart';
 
 void main() {
@@ -55,18 +56,23 @@ void main() {
       for (final name in ['首页', '服务器', '搜索', '记录']) {
         await tester.tap(find.descendant(of: bar, matching: find.text(name)));
         await tester.pumpAndSettle();
-        final pane = find.byType(FeedbackPane);
+        final disconnected = name != '记录';
+        final pane = disconnected
+            ? find.byType(DisconnectedPage)
+            : find.byType(FeedbackPane);
         final scroll = tester
             .state<ScrollableState>(
-              find.descendant(of: pane, matching: find.byType(Scrollable)),
+              find
+                  .descendant(of: pane, matching: find.byType(Scrollable))
+                  .first,
             )
             .position;
         scroll.jumpTo(scroll.maxScrollExtent);
         await tester.pumpAndSettle();
-        expect(
-          tester.widget<FeedbackPane>(pane).bottomInset,
-          closeTo(650 - tester.getTopLeft(bar).dy + 2, .1),
-        );
+        final inset = disconnected
+            ? tester.widget<DisconnectedPage>(pane).bottomInset
+            : tester.widget<FeedbackPane>(pane).bottomInset;
+        expect(inset, closeTo(650 - tester.getTopLeft(bar).dy + 2, .1));
         expect(
           tester
               .getBottomLeft(

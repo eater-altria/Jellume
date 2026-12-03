@@ -1,0 +1,186 @@
+import 'dart:math' as math;
+
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../l10n/strings.dart';
+import 'components.dart';
+
+enum DisconnectedTab { home, servers, search }
+
+Widget serverPageTitle(BuildContext context, int count, VoidCallback onAdd) =>
+    PageTitle(
+      context.tr('服务器'),
+      subtitle: context.tr('{0} 个连接 · 你的私人媒体世界', [count]),
+      actions: [
+        IconButton(
+          tooltip: context.tr('添加服务器'),
+          onPressed: onAdd,
+          icon: const Icon(CupertinoIcons.plus_circle),
+        ),
+      ],
+    );
+
+class MediaSearchField extends StatelessWidget {
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final VoidCallback? onClear;
+  final ValueChanged<String>? onChanged, onSubmitted;
+  const MediaSearchField({
+    super.key,
+    this.controller,
+    this.focusNode,
+    this.onClear,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+    child: Glass(
+      effect: GlassEffect.scrollOverlay,
+      prominent: true,
+      padding: EdgeInsets.zero,
+      radius: 30,
+      child: controller == null
+          ? _input(context, false)
+          : ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller!,
+              builder: (context, value, _) =>
+                  _input(context, value.text.isNotEmpty && onClear != null),
+            ),
+    ),
+  );
+
+  Widget _input(BuildContext context, bool canClear) => TextField(
+    controller: controller,
+    focusNode: focusNode,
+    textInputAction: TextInputAction.search,
+    decoration: InputDecoration(
+      hintText: context.tr('电影、剧集、合集…'),
+      prefixIcon: const Icon(CupertinoIcons.search),
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      filled: false,
+      suffixIcon: !canClear
+          ? null
+          : IconButton(
+              tooltip: context.tr('清空搜索'),
+              icon: const Icon(CupertinoIcons.xmark_circle_fill),
+              onPressed: onClear,
+            ),
+    ),
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+  );
+}
+
+class DisconnectedPage extends StatelessWidget {
+  final DisconnectedTab tab;
+  final double bottomInset;
+  final VoidCallback onAdd;
+  final Widget? searchField;
+  const DisconnectedPage({
+    super.key,
+    required this.tab,
+    required this.bottomInset,
+    required this.onAdd,
+    this.searchField,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final action = context.tr('添加服务器');
+    // Size the text slots to their longest translation across the three tabs.
+    Widget lines(List<String> keys) => IndexedStack(
+      index: tab.index,
+      alignment: Alignment.center,
+      children: [for (final key in keys) Text(context.tr(key))],
+    );
+    final card = SizedBox(
+      width: 410,
+      child: Glass(
+        child: FeedbackCardContent(
+          icon: switch (tab) {
+            DisconnectedTab.home => CupertinoIcons.play_rectangle,
+            DisconnectedTab.servers => CupertinoIcons.square_stack_3d_up,
+            DisconnectedTab.search => CupertinoIcons.film,
+          },
+          title: lines(['故事，从连接开始', '连接你的媒体世界', '还没有连接服务器']),
+          message: lines([
+            '连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。',
+            '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
+            '添加 Jellyfin 或 Emby 服务器后即可浏览媒体。',
+          ]),
+          footnote: Visibility(
+            visible: tab == DisconnectedTab.servers,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: Text(context.tr('支持反向代理与多个账号')),
+          ),
+          actionLabel: action,
+          onAction: onAdd,
+        ),
+      ),
+    );
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: IndexedStack(
+            index: tab.index,
+            children: [
+              const SizedBox.shrink(),
+              serverPageTitle(context, 0, onAdd),
+              PageTitle(context.tr('搜索'), subtitle: context.tr('请先连接服务器')),
+            ],
+          ),
+        ),
+        SliverLayoutBuilder(
+          builder: (context, afterTitle) => SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Visibility(
+                  visible: tab == DisconnectedTab.search,
+                  maintainSize: true,
+                  maintainAnimation: true,
+                  maintainState: true,
+                  child: searchField ?? const MediaSearchField(),
+                ),
+              ),
+              SliverLayoutBuilder(
+                builder: (context, afterSearch) {
+                  // Center on the server page's title-to-navigation area. Balance the
+                  // search field above the card with the same space below it when it fits.
+                  final fieldHeight =
+                      afterSearch.precedingScrollExtent -
+                      afterTitle.precedingScrollExtent;
+                  final remaining =
+                      afterSearch.viewportMainAxisExtent -
+                      afterSearch.precedingScrollExtent -
+                      bottomInset;
+                  return SliverToBoxAdapter(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: math.max(0, remaining - fieldHeight),
+                      ),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(28),
+                          child: card,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+        SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+      ],
+    );
+  }
+}

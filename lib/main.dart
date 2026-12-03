@@ -354,7 +354,7 @@ class _MobileShellState extends State<MobileShell> {
         !MediaQuery.disableAnimationsOf(context);
     final scaffold = Scaffold(
       body: Ambient(
-        contentBackground: tab == 0,
+        contentBackground: tab == 0 && server != null,
         settingsBackground: tab == 4,
         child: SafeArea(
           bottom: false,

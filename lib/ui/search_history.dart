@@ -11,6 +11,7 @@ import 'browse.dart';
 import 'components.dart';
 import 'page_visibility.dart';
 import 'servers.dart';
+import 'disconnected_page.dart';
 
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
@@ -195,97 +196,81 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (!widget.history || pager?.items.isNotEmpty != true)
-        pageTitle(context),
-      if (!widget.history)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-          child: Glass(
-            effect: GlassEffect.scrollOverlay,
-            prominent: true,
-            padding: EdgeInsets.zero,
-            radius: 30,
-            child: ValueListenableBuilder<TextEditingValue>(
-              valueListenable: query,
-              builder: (context, value, _) => TextField(
-                controller: query,
-                focusNode: inputFocus,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: context.tr('电影、剧集、合集…'),
-                  prefixIcon: const Icon(CupertinoIcons.search),
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  filled: false,
-                  suffixIcon: value.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: context.tr('清空搜索'),
-                          icon: const Icon(CupertinoIcons.xmark_circle_fill),
-                          onPressed: () {
-                            query.clear();
-                            search();
-                          },
-                        ),
-                ),
-                onSubmitted: (_) => search(),
-                onChanged: (_) {
-                  debounce?.cancel();
-                  pager?.pause();
-                  needsSearch = true;
-                  debounce = Timer(const Duration(milliseconds: 450), () {
-                    if (isPageActive) search();
-                  });
-                },
-              ),
-            ),
-          ),
-        ),
-      Expanded(
-        child: widget.server == null
-            ? FeedbackPane(
-                bottomInset: widget.bottomInset,
-                title: context.tr('还没有连接服务器'),
-                message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
-                actionLabel: context.tr('添加服务器'),
-                onAction: () => ServerForm.show(context),
-              )
-            : pager == null
-            ? FeedbackPane(
-                bottomInset: widget.bottomInset,
-                title: context.tr('找一部想看的'),
-                message: context.tr('搜索当前服务器中的电影、剧集与合集'),
-                icon: CupertinoIcons.search,
-              )
-            : pager!.items.isEmpty && pager!.loading
-            ? const Center(child: CircularProgressIndicator())
-            : pager!.items.isEmpty
-            ? FeedbackPane(
-                bottomInset: widget.bottomInset,
-                title: pager!.error != null
-                    ? context.tr('加载失败')
-                    : widget.history
-                    ? context.tr('还没有观看记录')
-                    : context.tr('没有找到相关媒体'),
-                message: pager!.error != null
-                    ? readableError(pager!.error!, context.strings)
-                    : context.tr('试试其他内容'),
-                retry: pager!.error == null ? null : () => pager!.load(),
-              )
-            : Padding(
-                padding: EdgeInsets.only(
-                  bottom: widget.history ? widget.bottomInset : 0,
-                ),
-                child: RefreshIndicator(
-                  onRefresh: () => pager!.load(refresh: true),
-                  child: LayoutBuilder(builder: results),
-                ),
-              ),
-      ),
-    ],
+  Widget _searchField() => MediaSearchField(
+    controller: query,
+    focusNode: inputFocus,
+    onClear: () {
+      query.clear();
+      search();
+    },
+    onSubmitted: (_) => search(),
+    onChanged: (_) {
+      debounce?.cancel();
+      pager?.pause();
+      needsSearch = true;
+      debounce = Timer(const Duration(milliseconds: 450), () {
+        if (isPageActive) search();
+      });
+    },
   );
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.server == null && !widget.history) {
+      return DisconnectedPage(
+        tab: DisconnectedTab.search,
+        bottomInset: widget.bottomInset,
+        searchField: _searchField(),
+        onAdd: () => ServerForm.show(context),
+      );
+    }
+    return Column(
+      children: [
+        if (!widget.history || pager?.items.isNotEmpty != true)
+          pageTitle(context),
+        if (!widget.history) _searchField(),
+        Expanded(
+          child: widget.server == null
+              ? FeedbackPane(
+                  bottomInset: widget.bottomInset,
+                  title: context.tr('还没有连接服务器'),
+                  message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
+                  actionLabel: context.tr('添加服务器'),
+                  onAction: () => ServerForm.show(context),
+                )
+              : pager == null
+              ? FeedbackPane(
+                  bottomInset: widget.bottomInset,
+                  title: context.tr('找一部想看的'),
+                  message: context.tr('搜索当前服务器中的电影、剧集与合集'),
+                  icon: CupertinoIcons.search,
+                )
+              : pager!.items.isEmpty && pager!.loading
+              ? const Center(child: CircularProgressIndicator())
+              : pager!.items.isEmpty
+              ? FeedbackPane(
+                  bottomInset: widget.bottomInset,
+                  title: pager!.error != null
+                      ? context.tr('加载失败')
+                      : widget.history
+                      ? context.tr('还没有观看记录')
+                      : context.tr('没有找到相关媒体'),
+                  message: pager!.error != null
+                      ? readableError(pager!.error!, context.strings)
+                      : context.tr('试试其他内容'),
+                  retry: pager!.error == null ? null : () => pager!.load(),
+                )
+              : Padding(
+                  padding: EdgeInsets.only(
+                    bottom: widget.history ? widget.bottomInset : 0,
+                  ),
+                  child: RefreshIndicator(
+                    onRefresh: () => pager!.load(refresh: true),
+                    child: LayoutBuilder(builder: results),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
 }

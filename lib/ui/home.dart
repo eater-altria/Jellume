@@ -15,6 +15,7 @@ import 'browse.dart';
 import 'components.dart';
 import 'theme.dart';
 import 'servers.dart';
+import 'disconnected_page.dart';
 
 class HomePage extends StatefulWidget {
   final Server? server;
@@ -70,13 +71,10 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
   Widget build(BuildContext context) {
     final server = widget.server;
     if (server == null) {
-      return FeedbackPane(
+      return DisconnectedPage(
+        tab: DisconnectedTab.home,
         bottomInset: widget.bottomInset,
-        title: context.tr('故事，从连接开始'),
-        message: context.tr('连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。'),
-        icon: CupertinoIcons.play_rectangle,
-        actionLabel: context.tr('添加服务器'),
-        onAction: () => ServerForm.show(context),
+        onAdd: () => ServerForm.show(context),
       );
     }
     final app = AppScope.select(

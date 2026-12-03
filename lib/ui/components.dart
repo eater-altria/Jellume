@@ -969,60 +969,84 @@ class FeedbackPane extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 410),
           child: Glass(
             effect: effect,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 46,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (message != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    message!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: effect == GlassEffect.playback
-                          ? (isDark(context)
-                                ? const Color(0xffb7c4d8)
-                                : const Color(0xff65738a))
-                          : secondaryText(context),
-                      height: 1.6,
-                    ),
-                  ),
-                ],
-                if (retry != null || onAction != null) ...[
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: onAction ?? retry,
-                    child: Text(actionLabel ?? context.tr('重试')),
-                  ),
-                ],
-                if (footnote != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    footnote!,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: secondaryText(context)),
-                  ),
-                ],
-              ],
+            child: FeedbackCardContent(
+              icon: icon,
+              title: Text(title),
+              message: message == null ? null : Text(message!),
+              footnote: footnote == null ? null : Text(footnote!),
+              onAction: onAction ?? retry,
+              actionLabel: actionLabel,
+              effect: effect,
             ),
           ),
         ),
       ),
     ),
+  );
+}
+
+class FeedbackCardContent extends StatelessWidget {
+  final Widget title;
+  final Widget? message, footnote;
+  final IconData icon;
+  final GlassEffect effect;
+  final VoidCallback? onAction;
+  final String? actionLabel;
+
+  const FeedbackCardContent({
+    super.key,
+    required this.title,
+    required this.icon,
+    this.message,
+    this.footnote,
+    this.onAction,
+    this.actionLabel,
+    this.effect = GlassEffect.full,
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 46, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(height: 20),
+      DefaultTextStyle.merge(
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w600),
+        child: title,
+      ),
+      if (message != null) ...[
+        const SizedBox(height: 10),
+        DefaultTextStyle.merge(
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: effect == GlassEffect.playback
+                ? (isDark(context)
+                      ? const Color(0xffb7c4d8)
+                      : const Color(0xff65738a))
+                : secondaryText(context),
+            height: 1.6,
+          ),
+          child: message!,
+        ),
+      ],
+      if (onAction != null) ...[
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: onAction,
+          child: Text(actionLabel ?? context.tr('重试')),
+        ),
+      ],
+      if (footnote != null) ...[
+        const SizedBox(height: 12),
+        DefaultTextStyle.merge(
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: secondaryText(context)),
+          child: footnote!,
+        ),
+      ],
+    ],
   );
 }
 

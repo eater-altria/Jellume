@@ -7,6 +7,7 @@ import '../core/client_identity.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import 'components.dart';
+import 'disconnected_page.dart';
 import 'theme.dart';
 
 class ServersPage extends StatelessWidget {
@@ -16,88 +17,74 @@ class ServersPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => (s.active, s.revision))!;
+    void addServer() => ServerForm.show(context);
+    if (app.servers.isEmpty) {
+      return DisconnectedPage(
+        tab: DisconnectedTab.servers,
+        bottomInset: bottomInset,
+        onAdd: addServer,
+      );
+    }
     return Column(
       children: [
-        PageTitle(
-          context.tr('服务器'),
-          subtitle: context.tr('{0} 个连接 · 你的私人媒体世界', [app.servers.length]),
-          actions: [
-            IconButton(
-              tooltip: context.tr('添加服务器'),
-              onPressed: () => ServerForm.show(context),
-              icon: const Icon(CupertinoIcons.plus_circle),
-            ),
-          ],
-        ),
+        serverPageTitle(context, app.servers.length, addServer),
         Expanded(
-          child: app.servers.isEmpty
-              ? FeedbackPane(
-                  bottomInset: bottomInset,
-                  title: context.tr('连接你的媒体世界'),
-                  message: context.tr(
-                    '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
-                  ),
-                  footnote: context.tr('支持反向代理与多个账号'),
-                  icon: CupertinoIcons.square_stack_3d_up,
-                  actionLabel: context.tr('添加服务器'),
-                  onAction: () => ServerForm.show(context),
-                )
-              : ReorderableListView.builder(
-                  padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 12),
-                  itemCount: app.servers.length,
-                  onReorderItem: (oldIndex, newIndex) async {
-                    final next = [...app.servers];
-                    final server = next.removeAt(oldIndex);
-                    next.insert(newIndex, server);
-                    try {
-                      await app.saveServers(next);
-                    } catch (_) {
-                      if (context.mounted) {
-                        toast(context, context.tr('保存排序失败，请重试'));
-                      }
-                    }
-                  },
-                  itemBuilder: (context, index) {
-                    final server = app.servers[index];
-                    return Padding(
-                      key: ValueKey(server.id),
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Glass(
-                        effect: GlassEffect.scrolling,
-                        accentSurface: true,
-                        padding: EdgeInsets.zero,
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                          leading: ServerIcon(server.protocol),
-                          title: Text(
-                            server.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              '${server.label} · ${server.userName}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          trailing: IconButton(
-                            tooltip: context.tr('服务器操作'),
-                            icon: const Icon(CupertinoIcons.ellipsis),
-                            onPressed: () => serverMenu(context, app, server),
-                          ),
-                          onTap: () {
-                            app.select(server);
-                            open(server);
-                          },
-                        ),
+          child: ReorderableListView.builder(
+            padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 12),
+            itemCount: app.servers.length,
+            onReorderItem: (oldIndex, newIndex) async {
+              final next = [...app.servers];
+              final server = next.removeAt(oldIndex);
+              next.insert(newIndex, server);
+              try {
+                await app.saveServers(next);
+              } catch (_) {
+                if (context.mounted) {
+                  toast(context, context.tr('保存排序失败，请重试'));
+                }
+              }
+            },
+            itemBuilder: (context, index) {
+              final server = app.servers[index];
+              return Padding(
+                key: ValueKey(server.id),
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Glass(
+                  effect: GlassEffect.scrolling,
+                  accentSurface: true,
+                  padding: EdgeInsets.zero,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    leading: ServerIcon(server.protocol),
+                    title: Text(
+                      server.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '${server.label} · ${server.userName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    );
-                  },
+                    ),
+                    trailing: IconButton(
+                      tooltip: context.tr('服务器操作'),
+                      icon: const Icon(CupertinoIcons.ellipsis),
+                      onPressed: () => serverMenu(context, app, server),
+                    ),
+                    onTap: () {
+                      app.select(server);
+                      open(server);
+                    },
+                  ),
                 ),
+              );
+            },
+          ),
         ),
       ],
     );
