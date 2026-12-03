@@ -52,11 +52,15 @@ void main() {
         state: app,
         child: MaterialApp(
           theme: createAppTheme(const Color(0xff007aff), Brightness.light),
-          home: PlayerPage(
-            server: server,
-            item: item,
-            discoverRenderers: tv.discover,
-          ),
+          home: const SizedBox.shrink(),
+          initialRoute: '/player',
+          routes: {
+            '/player': (_) => PlayerPage(
+              server: server,
+              item: item,
+              discoverRenderers: tv.discover,
+            ),
+          },
         ),
       ),
     );
@@ -117,10 +121,16 @@ void main() {
     expect(find.text('Fixture TV'), findsOneWidget);
     await tester.tap(find.text('Fixture TV'));
     await wait(() => visible('返回播放器'));
+    expect(find.textContaining('Play / HTTP 500 / UPnP 701'), findsOneWidget);
     expect(session.player.state.playing, true);
     await tester.tap(find.text('返回播放器'));
     await tester.pump(const Duration(milliseconds: 450));
 
+    // Acknowledge the first seek without applying it, like a decoder that
+    // isn't prepared yet. The controller must verify and retry the jump.
+    await session.player.pause();
+    await session.seek(const Duration(seconds: 18));
+    await wait(() => session.player.state.position.inSeconds == 18);
     tv.rejectPlay = false;
     await tester.tap(button('DLNA 投屏'));
     await wait(() => visible('Fixture TV') && visible('重新搜索'));
@@ -131,10 +141,46 @@ void main() {
     expect(tv.rangeStatus, 206);
     expect(tv.media!.query, isEmpty);
     expect(session.player.state.playing, false);
-    await wait(() => tv.commands.contains('Seek'));
+    expect(tv.position, '00:00:18');
+    expect(tv.seeks, greaterThanOrEqualTo(2));
+    tv.position = '00:00:29';
+    await wait(() => session.lastPosition.inSeconds == 29);
+    expect(session.reportBody()['IsPaused'], false);
+    tv.position = '00:00:38';
     await tester.tap(find.text('结束投屏'));
     await wait(() => tv.commands.last == 'Stop');
-    expect(button('DLNA 投屏'), findsOneWidget);
-    await session.stop();
+    await wait(
+      () =>
+          button('DLNA 投屏').evaluate().isNotEmpty &&
+          session.player.state.position.inSeconds == 38,
+    );
+    expect(session.reportBody()['PositionTicks'], 380000000);
+    expect(session.reportBody()['IsPaused'], true);
+
+    // Exiting with the TV remote clears its clock. Keep the last confirmed
+    // timestamp rather than resetting the paused phone player to zero.
+    await tester.tap(button('DLNA 投屏'));
+    await wait(() => visible('Fixture TV'));
+    await tester.tap(find.text('Fixture TV'));
+    await wait(() => visible('正在投屏到 Fixture TV'));
+    tv.position = '00:00:44';
+    await wait(() => session.lastPosition.inSeconds == 44);
+    tv.position = '00:00:00';
+    tv.stoppedOnTv = true;
+    await wait(
+      () =>
+          button('DLNA 投屏').evaluate().isNotEmpty &&
+          session.player.state.position.inSeconds == 44,
+    );
+    // Leave the player using system back while casting. The final TV position
+    // must reach the session stop report even if the poll has not run yet.
+    tv.stoppedOnTv = false;
+    await tester.tap(button('DLNA 投屏'));
+    await wait(() => visible('Fixture TV'));
+    await tester.tap(find.text('Fixture TV'));
+    await wait(() => visible('正在投屏到 Fixture TV'));
+    tv.position = '00:00:49';
+    await page.exit();
+    expect(app.current(server, item).positionTicks, 490000000);
   });
 }

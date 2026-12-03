@@ -53,6 +53,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   late MediaItem item = widget.item;
   PlaybackQueue? queue;
   DlnaRenderer? casting;
+  final _castKey = GlobalKey<DlnaPlaybackState>();
   final brightness = PlaybackBrightness();
   final volume = PlaybackVolume();
   late final PlaybackWindow playbackWindow;
@@ -230,7 +231,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> exit() async {
     if (exiting) return;
     exiting = true;
-    if (casting != null) setState(() => casting = null);
+    if (casting != null) await _castKey.currentState?.finish();
+    if (!mounted) return;
     syncPlaybackWindow();
     hide?.cancel();
     try {
@@ -1178,6 +1180,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     ),
                   if (casting case final tv?)
                     DlnaPlayback(
+                      key: _castKey,
                       session: s,
                       renderer: tv,
                       onEnd: () {
@@ -1186,7 +1189,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           controls = true;
                         });
                         syncPlaybackWindow();
-                        armHide();
+                        if (!exiting) armHide();
                       },
                     ),
                 ],

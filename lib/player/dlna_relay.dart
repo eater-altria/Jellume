@@ -16,30 +16,40 @@ class DlnaRelay {
   final DlnaRenderer renderer;
   final _path = const Uuid().v4();
   final _clients = <HttpClient>{};
+  final void Function(String)? onDiagnostic;
+  int _gets = 0, _heads = 0, _denied = 0;
+  String _upstream = 'none';
+  String get diagnostic =>
+      'GET=$_gets HEAD=$_heads denied=$_denied source=$_upstream';
   final firstRead = Completer<void>();
   HttpServer? _server;
   bool _closed = false;
 
-  DlnaRelay(this.api, this.renderer, String itemId, Json media)
-    : source = api.url('/Videos/${Uri.encodeComponent(itemId)}/stream', {
-        'Static': true,
-        'MediaSourceId': media['Id'],
-      }),
-      extension = string(media['Container']).split(',').first.toLowerCase(),
-      mime = switch (string(media['Container'])
-          .split(',')
-          .first
-          .toLowerCase()) {
-        'mp4' || 'm4v' => 'video/mp4',
-        'mkv' => 'video/x-matroska',
-        'ts' || 'm2ts' => 'video/mp2t',
-        'avi' => 'video/x-msvideo',
-        'mov' => 'video/quicktime',
-        'webm' => 'video/webm',
-        'wmv' => 'video/x-ms-wmv',
-        'mpeg' || 'mpg' => 'video/mpeg',
-        _ => 'application/octet-stream',
-      };
+  DlnaRelay(
+    this.api,
+    this.renderer,
+    String itemId,
+    Json media, {
+    this.onDiagnostic,
+  }) : source = api.url('/Videos/${Uri.encodeComponent(itemId)}/stream', {
+         'Static': true,
+         'MediaSourceId': media['Id'],
+       }),
+       extension = string(media['Container']).split(',').first.toLowerCase(),
+       mime = switch (string(media['Container'])
+           .split(',')
+           .first
+           .toLowerCase()) {
+         'mp4' || 'm4v' => 'video/mp4',
+         'mkv' => 'video/x-matroska',
+         'ts' || 'm2ts' => 'video/mp2t',
+         'avi' => 'video/x-msvideo',
+         'mov' => 'video/quicktime',
+         'webm' => 'video/webm',
+         'wmv' => 'video/x-ms-wmv',
+         'mpeg' || 'mpg' => 'video/mpeg',
+         _ => 'application/octet-stream',
+       };
 
   String get path =>
       '/$_path/video.${RegExp(r'^[a-z0-9]{1,5}$').hasMatch(extension) ? extension : 'bin'}';
@@ -67,12 +77,22 @@ class DlnaRelay {
       if (_closed ||
           incoming.connectionInfo?.remoteAddress.address !=
               renderer.control.host ||
-          incoming.uri.path != path ||
           incoming.uri.hasQuery ||
           !{'GET', 'HEAD'}.contains(incoming.method)) {
+        if (!_closed && incoming.uri.path == path) _denied++;
         out.statusCode = HttpStatus.notFound;
         return;
       }
+      if (incoming.uri.path != path) {
+        out.statusCode = HttpStatus.notFound;
+        return;
+      }
+      if (incoming.method == 'GET') {
+        _gets++;
+      } else {
+        _heads++;
+      }
+      if (_gets + _heads <= 5) onDiagnostic?.call('relay-request $diagnostic');
       if (_clients.length >= 8) {
         out.statusCode = HttpStatus.serviceUnavailable;
         return;
@@ -86,15 +106,11 @@ class DlnaRelay {
             .then<void>((_) {}, onError: (Object _) {})
             .whenComplete(() => client.close(force: true)),
       );
-      final request = await client.openUrl(incoming.method, source);
-      request.followRedirects = false;
-      api.resourceHeaders(source).forEach(request.headers.set);
-      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-      final range = incoming.headers.value('range');
-      if (range != null) request.headers.set('Range', range);
-      final response = await request.close().timeout(
-        const Duration(seconds: 15),
-      );
+      final response = await _openMedia(client, incoming);
+      _upstream = 'HTTP-${response.statusCode}';
+      if (_gets + _heads <= 5 || response.statusCode >= 400) {
+        onDiagnostic?.call('relay-response $diagnostic');
+      }
       if (!{200, 206, 416}.contains(response.statusCode)) {
         out.statusCode = HttpStatus.badGateway;
         return;
@@ -135,7 +151,16 @@ class DlnaRelay {
           }),
         );
       }
-    } catch (_) {
+    } catch (error) {
+      if (!_closed) {
+        _upstream = switch (error) {
+          TimeoutException() => 'timeout',
+          HandshakeException() => 'TLS',
+          SocketException() => 'socket',
+          _ => 'stream-error',
+        };
+        onDiagnostic?.call('relay-error $diagnostic');
+      }
       try {
         out.statusCode = HttpStatus.badGateway;
       } catch (_) {
@@ -149,6 +174,40 @@ class DlnaRelay {
       }
       upstream?.close(force: true);
       _clients.remove(upstream);
+    }
+  }
+
+  Future<HttpClientResponse> _openMedia(
+    HttpClient client,
+    HttpRequest incoming,
+  ) async {
+    var target = source;
+    for (var hop = 0; ; hop++) {
+      final request = await client.openUrl(incoming.method, target);
+      request.followRedirects = false;
+      api.resourceHeaders(target).forEach(request.headers.set);
+      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      final range = incoming.headers.value('range');
+      if (range != null) request.headers.set('Range', range);
+      final response = await request.close().timeout(
+        const Duration(seconds: 25),
+      );
+      if (!{301, 302, 303, 307, 308}.contains(response.statusCode)) {
+        return response;
+      }
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      final next = location == null ? null : target.resolve(location);
+      // Never forward server credentials to a URL on another origin.
+      if (hop >= 3 ||
+          next == null ||
+          next.scheme != source.scheme ||
+          next.host != source.host ||
+          next.port != source.port ||
+          next.userInfo.isNotEmpty) {
+        return response;
+      }
+      await response.drain<void>().timeout(const Duration(seconds: 5));
+      target = next;
     }
   }
 

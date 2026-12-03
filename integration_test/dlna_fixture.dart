@@ -13,6 +13,9 @@ class FixtureRenderer {
   final commands = <String>[];
   Uri? media;
   int? rangeStatus;
+  int queries = 0, seeks = 0;
+  String position = '00:00:00';
+  bool stoppedOnTv = false;
   bool advertise = true, rejectPlay = false;
 
   FixtureRenderer._(this._http, this._udp);
@@ -66,6 +69,21 @@ class FixtureRenderer {
           .split('#')
           .last;
       commands.add(action);
+      var fields = '';
+      if (action == 'GetTransportInfo') {
+        final state = stoppedOnTv
+            ? 'STOPPED'
+            : ++queries == 1
+            ? 'TRANSITIONING'
+            : 'PLAYING';
+        fields = '<CurrentTransportState>$state</CurrentTransportState>';
+      } else if (action == 'GetPositionInfo') {
+        fields = '<TrackURI>$media</TrackURI><RelTime>$position</RelTime>';
+      } else if (action == 'Seek' && ++seeks > 1) {
+        position = xml.findAllElements('Target').single.innerText;
+      } else if (action == 'Stop') {
+        position = '00:00:00';
+      }
       if (action == 'SetAVTransportURI') {
         media = Uri.parse(xml.findAllElements('CurrentURI').single.innerText);
       }
@@ -75,10 +93,15 @@ class FixtureRenderer {
       }
       if (rejectPlay && action == 'Play') {
         req.response.statusCode = 500;
+        req.response.write(
+          '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+          '<s:Body><s:Fault><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0">'
+          '<errorCode>701</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>',
+        );
       } else {
         req.response.write(
           '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
-          '<s:Body><u:${action}Response xmlns:u="$service"/></s:Body></s:Envelope>',
+          '<s:Body><u:${action}Response xmlns:u="$service">$fields</u:${action}Response></s:Body></s:Envelope>',
         );
       }
     }

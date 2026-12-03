@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/player/dlna.dart';
+import 'package:jellume/player/dlna_progress.dart';
 import 'package:jellume/player/dlna_relay.dart';
 import 'package:xml/xml.dart';
 
@@ -18,6 +19,25 @@ void main() {
       '<friendlyName>A &amp; B</friendlyName><UDN>uuid:tv</UDN><serviceList><service>'
       '<serviceType>$service</serviceType><controlURL>av/control</controlURL>'
       '</service></serviceList></device></root>';
+  test(
+    'DLNA positions preserve hours and ignore unsupported or malformed clocks',
+    () {
+      expect(dlnaTime(const Duration(minutes: 10)), '00:10:00');
+      expect(
+        parseDlnaTime('1:02:03.250'),
+        const Duration(hours: 1, minutes: 2, seconds: 3, milliseconds: 250),
+      );
+      for (final invalid in [
+        null,
+        'NOT_IMPLEMENTED',
+        '00:60:00',
+        '-00:00:03',
+        '',
+      ]) {
+        expect(parseDlnaTime(invalid), isNull);
+      }
+    },
+  );
   test('renderer resolves relative control URLs and confines endpoints to the responding TV', () {
     final tv = DlnaRenderer.parse(xml, description, local).single;
     expect(tv.name, 'A & B');
@@ -43,6 +63,40 @@ void main() {
       dlnaMetadata('A <B> & C', description, 'video/mp4'),
     );
     expect(meta.findAllElements('dc:title').single.innerText, 'A <B> & C');
+  });
+  test('successive AVTransport actions use independent HTTP connections', () async {
+    final server = await HttpServer.bind(local, 0);
+    addTearDown(() => server.close(force: true));
+    final client = http.Client();
+    addTearDown(client.close);
+    final ports = <int>[];
+    server.listen((request) async {
+      ports.add(request.connectionInfo!.remotePort);
+      await request.drain<void>();
+      final action = request.headers
+          .value('soapaction')!
+          .split('#')
+          .last
+          .replaceAll('"', '');
+      request.response.write(
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+        '<s:Body><u:${action}Response xmlns:u="$service"/></s:Body></s:Envelope>',
+      );
+      await request.response.close();
+    });
+    final tv = DlnaRenderer(
+      'fixture',
+      'test',
+      service,
+      Uri.parse('http://127.0.0.1:${server.port}/control'),
+      local,
+    );
+    await tv.action(client, 'SetAVTransportURI', {
+      'CurrentURI': 'http://example.invalid/video',
+      'CurrentURIMetaData': '',
+    });
+    await tv.action(client, 'Play', {'Speed': '1'});
+    expect(ports.toSet(), hasLength(2));
   });
   test('multicast search on loopback discovers and deduplicates an advertised renderer', () async {
     final loopback = (await NetworkInterface.list(
@@ -124,12 +178,12 @@ void main() {
     });
     addTearDown(relay.close);
     final seen = <HttpRequest>[];
-    bool redirect = false;
+    String? redirect;
     origin.listen((req) async {
       seen.add(req);
-      if (redirect) {
+      if (redirect != null && req.uri.path != '/same-origin-media') {
         req.response.statusCode = 302;
-        req.response.headers.set('location', '/never-forward');
+        req.response.headers.set('location', redirect);
       } else {
         req.response.statusCode = 206;
         req.response.headers.set('content-range', 'bytes 1-2/4');
@@ -157,11 +211,18 @@ void main() {
     expect(request.uri.queryParameters['MediaSourceId'], 'source-2');
     expect(request.headers.value('x-emby-token'), 'fixture-secret');
     expect(request.headers.value('range'), 'bytes=1-2');
-    redirect = true;
+    redirect = '/same-origin-media';
+    expect((await http.get(url, headers: {'Range': 'bytes=1-2'})).bodyBytes, [
+      1,
+      2,
+    ]);
+    expect(seen.last.headers.value('x-emby-token'), 'fixture-secret');
+    expect(seen.last.headers.value('range'), 'bytes=1-2');
+    redirect = 'http://other.invalid/never-forward';
     final rejected = await http.get(url);
     expect(rejected.statusCode, 502);
     expect(rejected.headers['location'], isNull);
-    expect(seen.length, 3);
+    expect(seen.length, 5);
     relay.close();
     await expectLater(http.get(url), throwsA(isA<http.ClientException>()));
   });

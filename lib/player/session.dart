@@ -38,6 +38,7 @@ class PlaybackSession extends ChangeNotifier {
   int _generation = 0;
   Duration lastPosition = Duration.zero;
   bool hasValidPosition = false;
+  bool? _remotePaused;
   Future<void> _reportQueue = Future.value();
   Future<void>? _stopJob;
   RequestScope? _subtitleScope;
@@ -72,6 +73,7 @@ class PlaybackSession extends ChangeNotifier {
       player.stream.position.listen((position) {
         if (closed) return;
         if (ready &&
+            _remotePaused == null &&
             player.state.duration > Duration.zero &&
             position > Duration.zero) {
           lastPosition = position;
@@ -499,7 +501,7 @@ class PlaybackSession extends ChangeNotifier {
     'MediaSourceId': source?['Id'],
     'PlaySessionId': playSessionId,
     'PositionTicks': lastPosition.inMicroseconds * 10,
-    'IsPaused': !player.state.playing,
+    'IsPaused': _remotePaused ?? !player.state.playing,
     'CanSeek': true,
     'PlayMethod': transcode ? 'Transcode' : 'DirectPlay',
     'AudioStreamIndex': _streamIndex('Audio', player.state.track.audio.id),
@@ -515,6 +517,32 @@ class PlaybackSession extends ChangeNotifier {
         await app.api(server).post(path, body: body);
       } catch (_) {}
     });
+  }
+
+  void recordRemotePosition(Duration position, {required bool paused}) {
+    if (closed || !ready || position.isNegative) return;
+    final duration = player.state.duration;
+    if (duration > Duration.zero &&
+        position > duration + const Duration(seconds: 2)) {
+      return;
+    }
+    _remotePaused = paused;
+    lastPosition = duration > Duration.zero && position > duration
+        ? duration
+        : position;
+    hasValidPosition = true;
+  }
+
+  void releaseCastPosition() => _remotePaused = null;
+
+  Future<void> returnFromCast() async {
+    if (_remotePaused == null || closed) return;
+    _remotePaused = true;
+    try {
+      await seek(lastPosition);
+    } finally {
+      releaseCastPosition();
+    }
   }
 
   Future<void> seek(Duration position) async {

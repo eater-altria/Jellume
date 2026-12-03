@@ -17,6 +17,16 @@ bool _onDevice(Uri uri, String address) =>
     uri.userInfo.isEmpty &&
     !uri.hasFragment;
 
+/// Logs and user-visible diagnostics contain numeric protocol codes only.
+class DlnaActionError implements Exception {
+  final int httpStatus;
+  final int? upnpCode;
+  const DlnaActionError(this.httpStatus, this.upnpCode);
+  @override
+  String toString() =>
+      'HTTP $httpStatus${upnpCode == null ? '' : ' / UPnP $upnpCode'}';
+}
+
 class DlnaRenderer {
   final String name, id, service;
   final Uri control;
@@ -66,7 +76,7 @@ class DlnaRenderer {
     }
   }
 
-  Future<void> action(
+  Future<Map<String, String>> action(
     http.Client client,
     String action, [
     Map<String, String> args = const {},
@@ -92,26 +102,68 @@ class DlnaRenderer {
         ),
       ),
     );
-    final bytes = await readHttpBytes(
-      client,
-      control,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'text/xml; charset="utf-8"',
-        'SOAPAction': '"$service#$action"',
-      },
-      body: xml.buildDocument().toXmlString(),
-      limit: 65536,
-      sizeError: 'DLNA',
-      addressError: 'DLNA',
-      redirects: false,
-      timeout: _timeout,
-    ).timeout(_timeout);
-    final response = XmlDocument.parse(utf8.decode(bytes));
-    if (!response.descendantElements.any(
-      (e) => e.name.local == '${action}Response',
-    )) {
-      throw const FormatException('DLNA');
+    final abort = Completer<void>();
+    final request =
+        http.AbortableRequest('POST', control, abortTrigger: abort.future)
+          // Some receivers close a successful HTTP/1.1 response without sending
+          // Connection: close. Reusing that socket loses the next AVTransport action.
+          ..persistentConnection = false
+          ..followRedirects = false
+          ..headers.addAll({
+            'Content-Type': 'text/xml; charset="utf-8"',
+            'SOAPAction': '"$service#$action"',
+          })
+          ..body = xml.buildDocument().toXmlString();
+    Future<Map<String, String>> send() async {
+      final response = await client.send(request);
+      final bytes = <int>[];
+      await for (final chunk in response.stream) {
+        if (bytes.length + chunk.length > 65536) {
+          throw const FormatException('SOAP size');
+        }
+        bytes.addAll(chunk);
+      }
+      final ok = response.statusCode >= 200 && response.statusCode < 300;
+      XmlDocument? document;
+      try {
+        document = XmlDocument.parse(utf8.decode(bytes));
+      } on FormatException {
+        if (ok) rethrow;
+      } on XmlException {
+        if (ok) rethrow;
+      }
+      final fault = document?.descendantElements
+          .where((e) => e.name.local == 'Fault')
+          .firstOrNull;
+      if (!ok || fault != null) {
+        final code = fault?.descendantElements
+            .where((e) => e.name.local == 'errorCode')
+            .firstOrNull;
+        throw DlnaActionError(
+          response.statusCode,
+          int.tryParse(code?.innerText.trim() ?? ''),
+        );
+      }
+      final result = document?.descendantElements
+          .where((e) => e.name.local == '${action}Response')
+          .firstOrNull;
+      if (result == null) throw const FormatException('SOAP response');
+      return {
+        for (final child in result.childElements)
+          child.name.local: child.innerText.trim(),
+      };
+    }
+
+    try {
+      // Discovery is short-lived. Opening media on a cold TV can take longer.
+      final seconds = switch (action) {
+        'GetPositionInfo' || 'GetTransportInfo' => 2,
+        'Seek' || 'Stop' => 5,
+        _ => 30,
+      };
+      return await send().timeout(Duration(seconds: seconds));
+    } finally {
+      abort.complete();
     }
   }
 }
@@ -253,7 +305,7 @@ class DlnaDiscovery {
   }
 }
 
-String dlnaMetadata(String title, Uri url, String mime) {
+String dlnaMetadata(String title, Uri url, String mime, {Duration? duration}) {
   final xml = XmlBuilder();
   xml.element(
     'DIDL-Lite',
@@ -270,11 +322,20 @@ String dlnaMetadata(String title, Uri url, String mime) {
         xml.element('upnp:class', nest: 'object.item.videoItem');
         xml.element(
           'res',
-          attributes: {'protocolInfo': 'http-get:*:$mime:*'},
+          attributes: {
+            'protocolInfo': 'http-get:*:$mime:*',
+            if (duration != null && duration > Duration.zero)
+              'duration': dlnaTime(duration),
+          },
           nest: url.toString(),
         );
       },
     ),
   );
   return xml.buildDocument().toXmlString();
+}
+
+String dlnaTime(Duration value) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(value.inHours)}:${two(value.inMinutes % 60)}:${two(value.inSeconds % 60)}';
 }
