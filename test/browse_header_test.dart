@@ -52,19 +52,29 @@ void main() {
     },
   );
 
-  testCollapsingHeader(latest: false);
-  testCollapsingHeader(latest: true);
+  testCollapsingHeader('电影', libraryPage: true);
+  testCollapsingHeader('最新电影', latest: true);
+  testCollapsingHeader('类似作品', itemCount: 18);
+  testCollapsingHeader('继续观看', itemCount: 4);
 }
 
-void testCollapsingHeader({required bool latest}) {
-  final title = latest ? '最新电影' : '电影';
+void testCollapsingHeader(
+  String title, {
+  bool libraryPage = false,
+  bool latest = false,
+  int itemCount = 100,
+}) {
   testWidgets('$title header fades and buttons stay pinned', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(375, 810);
     tester.view.padding = const FakeViewPadding(top: 24);
-    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final api = FixtureApi()
-      ..onQuery = (_, _) async =>
-          MediaPage(List.generate(100, (i) => media('Movie $i')), 100);
+      ..onQuery = (_, _) async => MediaPage(
+        List.generate(itemCount, (i) => media('Movie $i')),
+        itemCount,
+      );
     final app = FixtureApp(await SharedPreferences.getInstance(), api);
     addTearDown(app.dispose);
     await tester.pumpWidget(
@@ -78,10 +88,12 @@ void testCollapsingHeader({required bool latest}) {
                   builder: (_) => BrowsePage(
                     server: fixtureServer,
                     title: title,
-                    container: latest ? null : library,
-                    libraryRoot: !latest,
+                    container: libraryPage ? library : null,
+                    libraryRoot: libraryPage,
                     isLatest: latest,
-                    fetch: latest ? (_, scope) => api.query({}, scope) : null,
+                    fetch: libraryPage
+                        ? null
+                        : (_, scope) => api.query({}, scope),
                   ),
                 ),
               ),
@@ -99,73 +111,75 @@ void testCollapsingHeader({required bool latest}) {
     final position = tester.getTopLeft(back);
     final refresh = find.byTooltip('刷新');
     final refreshPosition = tester.getTopLeft(refresh);
-    final top = tester.getTopLeft(grid).dy;
+    final viewport = tester.getRect(grid);
+    final controller = tester.widget<CustomScrollView>(grid).controller!;
+    final heading = find.byType(GlassHeaderTitle);
+    final count = find.text('$itemCount 项').hitTestable();
+    final firstCard = find.byType(MediaCard).first;
+    final headingTop = tester.getTopLeft(heading).dy;
+    final cardTop = tester.getTopLeft(firstCard).dy;
     expect(tester.getSize(refresh), tester.getSize(back));
-    expect(find.byType(GlassNavigationButton), findsNWidgets(latest ? 2 : 3));
-    final fade = tester
-        .widget<SizeTransition>(
-          find
-              .ancestor(
-                of: find.byType(GlassHeaderTitle),
-                matching: find.byType(SizeTransition),
-              )
-              .first,
-        )
-        .sizeFactor;
-    final chips = find.text('筛选').hitTestable();
-    expect(fade.value, 1);
-    expect(chips, latest ? findsNothing : findsOneWidget);
+    expect(
+      find.byType(GlassNavigationButton),
+      findsNWidgets(libraryPage ? 3 : 2),
+    );
+    expect(viewport.top, latest ? 0 : 24);
+    expect(count, findsOneWidget);
 
+    // Holding the drag halfway must hold the fade there too. The first card
+    // moves exactly the scroll distance and the title stays at its origin.
     final drag = await tester.startGesture(tester.getCenter(grid));
     await drag.moveBy(const Offset(0, -24));
-    await drag.moveBy(const Offset(0, -150));
+    await drag.moveBy(const Offset(0, -24));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    expect(fade.value, inExclusiveRange(0.0, 1.0));
-    await drag.moveBy(const Offset(0, -200));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(fade.value, 0);
-    expect(chips, findsNothing);
-    expect(tester.getTopLeft(back), position);
-    expect(tester.getTopLeft(grid).dy, lessThan(top));
-    if (latest) expect(tester.getTopLeft(grid).dy, 0);
-
-    expect(tester.getRect(grid).contains(tester.getCenter(back)), isTrue);
-    expect(tester.getRect(grid).contains(tester.getCenter(refresh)), isTrue);
-    expect(tester.getTopLeft(refresh), refreshPosition);
+    final partial = controller.offset;
+    expect(partial, inExclusiveRange(0, 60));
+    expect(tester.getTopLeft(heading).dy, closeTo(headingTop, .01));
+    expect(tester.getTopLeft(firstCard).dy, closeTo(cardTop - partial, .01));
+    final mask = tester.widget<ShaderMask>(
+      find.ancestor(of: heading, matching: find.byType(ShaderMask)).first,
+    );
+    expect(mask.blendMode, BlendMode.dstIn);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getTopLeft(firstCard).dy, closeTo(cardTop - partial, .01));
     await drag.up();
     await tester.pumpAndSettle();
+    expect(find.text(title).hitTestable(), findsOneWidget);
 
-    // Start between the two floating buttons, inside the former header row.
-    final gap = Offset(tester.getCenter(grid).dx, tester.getCenter(back).dy);
-    final offset = tester.widget<CustomScrollView>(grid).controller!.offset;
+    await tester.drag(grid, const Offset(0, -280));
+    await tester.pumpAndSettle();
+    expect(find.text(title).hitTestable(), findsNothing);
+    expect(count, findsNothing);
+    expect(tester.getRect(grid), viewport);
+    expect(tester.getTopLeft(back), position);
+    expect(tester.getTopLeft(refresh), refreshPosition);
+    expect(viewport.contains(tester.getCenter(back)), isTrue);
+    expect(viewport.contains(tester.getCenter(refresh)), isTrue);
+
+    // Reverse in the space between the buttons. Changing direction alone
+    // should not pop the header back into view deep in a collection.
+    final gap = Offset(viewport.center.dx, tester.getCenter(back).dy);
+    final offset = controller.offset;
     final reverse = await tester.startGesture(gap);
     await reverse.moveBy(const Offset(0, 24));
-    await reverse.moveBy(const Offset(0, 60));
-    expect(
-      tester.widget<CustomScrollView>(grid).controller!.offset,
-      lessThan(offset),
-    );
+    await reverse.moveBy(const Offset(0, 16));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    expect(fade.value, inExclusiveRange(0.0, 1.0));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(chips, latest ? findsNothing : findsOneWidget);
-    expect(
-      tester.widget<CustomScrollView>(grid).controller!.offset,
-      greaterThan(0),
-    );
-    expect(tester.getTopLeft(back), position);
+    expect(controller.offset, lessThan(offset));
+    if (itemCount > 4) expect(find.text(title).hitTestable(), findsNothing);
+    await reverse.moveBy(Offset(0, controller.offset));
     await reverse.up();
-
-    await tester.drag(grid, const Offset(0, -120));
     await tester.pumpAndSettle();
-    expect(fade.value, 0);
+    expect(find.text(title).hitTestable(), findsOneWidget);
+    expect(count, findsOneWidget);
+    expect(tester.getTopLeft(firstCard).dy, closeTo(cardTop, .01));
+
+    await tester.drag(grid, const Offset(0, -160));
+    await tester.pumpAndSettle();
     final queries = api.calls.where((c) => c.kind == 'query').length;
     await tester.tap(refresh);
     await tester.pumpAndSettle();
     expect(api.calls.where((c) => c.kind == 'query').length, queries + 1);
-    expect(fade.value, 0);
+    expect(find.text(title).hitTestable(), findsNothing);
     await tester.tap(back);
     await tester.pumpAndSettle();
     expect(find.text('Open library'), findsOneWidget);
