@@ -11,6 +11,7 @@ import 'core/artwork_cache.dart';
 import 'core/distribution.dart';
 import 'core/state.dart';
 import 'l10n/strings.dart';
+import 'player/player_cache.dart';
 import 'ui/components.dart';
 import 'ui/distribution_gate.dart';
 import 'ui/home.dart';
@@ -24,6 +25,7 @@ import 'ui/page_visibility.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  unawaited(PlayerCacheStorage.instance.cleanupStale());
   await Glass.initialize();
   final app = AppState(await SharedPreferences.getInstance());
   await app.load();

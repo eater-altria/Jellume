@@ -19,12 +19,14 @@ import 'dlna.dart';
 import 'dlna_widgets.dart';
 import 'session.dart';
 import 'queue.dart';
+import 'battery.dart';
 import 'brightness.dart';
 import 'volume.dart';
 import 'gesture_surface.dart';
 import 'transport_controls.dart';
 import 'playback_window.dart';
 import 'playback_menus.dart';
+import 'status_overlay.dart';
 
 class PlayerPage extends StatefulWidget {
   final Server server;
@@ -33,6 +35,7 @@ class PlayerPage extends StatefulWidget {
   final bool restart;
   final List<MediaItem> queue;
   final DlnaDiscovery Function() discoverRenderers;
+  final BatteryDevice? batteryDevice;
   const PlayerPage({
     super.key,
     required this.server,
@@ -41,6 +44,7 @@ class PlayerPage extends StatefulWidget {
     this.restart = false,
     this.queue = const [],
     this.discoverRenderers = DlnaDiscovery.new,
+    this.batteryDevice,
   });
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -56,6 +60,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final _castKey = GlobalKey<DlnaPlaybackState>();
   final brightness = PlaybackBrightness();
   final volume = PlaybackVolume();
+  late final PlaybackBattery battery;
   late final PlaybackWindow playbackWindow;
   int openMenus = 0;
   bool switching = false, gestureDragging = false;
@@ -79,6 +84,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     volume.start();
+    battery = PlaybackBattery(device: widget.batteryDevice)..start();
     playbackWindow = PlaybackWindow(
       onTogglePlayback: () {
         final s = session;
@@ -749,6 +755,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     danmakuService.close();
     queue?.removeListener(update);
     queue?.dispose();
+    battery.dispose();
     volume.dispose();
     brightness.close().catchError((Object _) {});
     session?.removeListener(update);
@@ -771,18 +778,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         : null;
     return Semantics(
       label: session.item.localizedDisplayTitle(context.strings),
-      child: SizedBox(
-        width: 168,
-        height: 40,
-        child: logo == null
-            ? null
-            : Artwork(
-                api: api,
-                url: logo,
-                fit: BoxFit.contain,
-                alignment: Alignment.centerLeft,
-                fallback: const SizedBox.shrink(),
-              ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 168, maxHeight: 40),
+        child: SizedBox(
+          height: 40,
+          child: logo == null
+              ? null
+              : Artwork(
+                  api: api,
+                  url: logo,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerLeft,
+                  fallback: const SizedBox.shrink(),
+                ),
+        ),
       ),
     );
   }
@@ -903,11 +912,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     ),
                   if (localControls &&
                       (switching || s.loading || (state?.buffering ?? false)))
-                    const Center(
-                      child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
+                    Center(
+                      child: PlaybackLoadingIndicator(cacheSpeed: s.cacheSpeed),
                     ),
                   if (localControls && s.error != null)
                     SafeArea(
@@ -919,27 +925,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       ),
                     ),
                   if (localControls && (controls || s.error != null || s.loading))
-                    SafeArea(
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            children: [
-                              PlaybackGlass.controls(
-                                radius: 24,
-                                child: IconButton(
-                                  tooltip: context.tr('关闭播放'),
-                                  onPressed: exit,
-                                  icon: const Icon(CupertinoIcons.xmark),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Flexible(child: _titleLogo(context, s)),
-                            ],
-                          ),
-                        ),
-                      ),
+                    PlaybackTopBar(
+                      onClose: exit,
+                      titleLogo: _titleLogo(context, s),
+                      cacheSpeed: s.cacheSpeed,
+                      battery: battery,
                     ),
                   if (localControls && controls && !switching)
                     SafeArea(

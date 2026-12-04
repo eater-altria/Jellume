@@ -10,6 +10,8 @@ import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import '../core/subtitles.dart';
+import 'cache_speed.dart';
+import 'player_cache.dart';
 
 class _DecoderFailure extends FormatException {
   const _DecoderFailure() : super('视频解码或媒体连接失败，请重试或更换媒体版本');
@@ -17,6 +19,8 @@ class _DecoderFailure extends FormatException {
 
 class PlaybackSession extends ChangeNotifier {
   final ValueNotifier<int> progress = ValueNotifier(0);
+  late final CacheSpeedMonitor _cacheSpeedMonitor;
+  ValueListenable<int> get cacheSpeed => _cacheSpeedMonitor.bytesPerSecond;
   final AppStrings strings;
   final AppState app;
   final Server server;
@@ -48,6 +52,9 @@ class PlaybackSession extends ChangeNotifier {
   int? selectedServerSubtitle;
   final _subtitleDirectories = <Directory>[];
   final serverSubtitleIndices = <String, int>{};
+  final PlayerCacheStorage _cacheStorage;
+  late final int _requestedCacheMB;
+  PlayerCacheLease? _cacheLease;
   PlaybackSession({
     required this.app,
     required this.server,
@@ -55,12 +62,15 @@ class PlaybackSession extends ChangeNotifier {
     this.requestedSource,
     this.restart = false,
     this.strings = AppStrings.source,
-  }) {
+    PlayerCacheStorage? cacheStorage,
+  }) : _cacheStorage = cacheStorage ?? PlayerCacheStorage.instance {
+    _requestedCacheMB = PlayerCachePolicy.clampMB(
+      app.value('playerCacheSizeMB').round(),
+    );
     player = Player(
       configuration: PlayerConfiguration(
         title: item.localizedDisplayTitle(strings),
-        bufferSize:
-            app.value('playerCacheSizeMB').round().clamp(1, 8192) * 1000000,
+        bufferSize: PlayerCachePolicy.initialBufferBytes(_requestedCacheMB),
       ),
     );
     video = VideoController(
@@ -69,6 +79,7 @@ class PlaybackSession extends ChangeNotifier {
         enableHardwareAcceleration: app.flag('preferHwDecode'),
       ),
     );
+    _cacheSpeedMonitor = CacheSpeedMonitor.forPlayer(player);
     subscriptions.add(
       player.stream.position.listen((position) {
         if (closed) return;
@@ -158,6 +169,7 @@ class PlaybackSession extends ChangeNotifier {
     Duration? position,
   ) async {
     reportTimer?.cancel();
+    _cacheSpeedMonitor.reset();
     final previous = reportBody();
     final started = ready, encoded = transcode;
     transcode = false;
@@ -284,6 +296,8 @@ class PlaybackSession extends ChangeNotifier {
               : Duration.zero);
       await player.setVolume(100);
       if (closed || generation != _generation) return;
+      if (!await _configureCache(generation)) return;
+      _cacheSpeedMonitor.start();
       await player.open(
         Media(mediaUri.toString(), httpHeaders: requiredHeaders, start: resume),
         play: true,
@@ -306,11 +320,38 @@ class PlaybackSession extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       if (!closed && !scope.cancelled && generation == _generation) {
+        _cacheSpeedMonitor.reset();
         error = e;
         loading = false;
         notifyListeners();
       }
     }
+  }
+
+  Future<bool> _configureCache(int generation) async {
+    final current = _cacheLease;
+    final reusable =
+        current != null &&
+        (!current.plan.onDisk ||
+            (current.directory != null && await current.directory!.exists()));
+    if (closed || generation != _generation) return false;
+    PlayerCacheLease lease;
+    if (reusable) {
+      lease = current;
+    } else {
+      final prepared = await _cacheStorage.prepare(
+        requestedMB: _requestedCacheMB,
+      );
+      if (closed || generation != _generation) {
+        await prepared.release();
+        return false;
+      }
+      _cacheLease = prepared;
+      if (current != null) await current.release();
+      lease = prepared;
+    }
+    await applyPlayerCachePlan(player, lease.plan);
+    return !closed && generation == _generation;
   }
 
   Future<void> applyTrackPreferences() async {
@@ -588,6 +629,7 @@ class PlaybackSession extends ChangeNotifier {
         await subscription.cancel();
       }
       await _opening;
+      await _cacheSpeedMonitor.stop();
       await player.dispose();
     } finally {
       for (final directory in _subtitleDirectories) {
@@ -598,6 +640,11 @@ class PlaybackSession extends ChangeNotifier {
         }
       }
       _subtitleDirectories.clear();
+      final cacheLease = _cacheLease;
+      _cacheLease = null;
+      if (cacheLease != null) {
+        await cacheLease.release();
+      }
       await _finishReport(body, wasReady, transcode);
     }
   }
@@ -629,6 +676,7 @@ class PlaybackSession extends ChangeNotifier {
   void dispose() {
     stop();
     progress.dispose();
+    _cacheSpeedMonitor.dispose();
     super.dispose();
   }
 }

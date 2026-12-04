@@ -582,7 +582,10 @@ class _SettingsDetailState extends State<SettingsDetail> {
               decoration: InputDecoration(
                 labelText: context.tr('预读缓存上限'),
                 suffixText: 'MB',
-                helperText: context.tr('1–8192 MB，下次播放时生效'),
+                helperText: context.tr(
+                  '1–8192 MB，下次播放时生效；超过 256 MB 自动改用磁盘缓存（预留 1 GB 存储空间），关闭播放后清理',
+                ),
+                helperMaxLines: 3,
               ),
               normalize: (v) =>
                   '${(int.tryParse(v) ?? app.value('playerCacheSizeMB').round()).clamp(1, 8192)}',

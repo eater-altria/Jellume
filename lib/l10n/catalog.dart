@@ -562,10 +562,10 @@ const messageCatalog = <String, List<String>>{
   '前进间隔': ['Forward interval', '前進間隔', '早送り間隔'],
   '缓存': ['Cache', '快取', 'キャッシュ'],
   '预读缓存上限': ['Read-ahead cache limit', '預讀快取上限', '先読みキャッシュ上限'],
-  '1–8192 MB，下次播放时生效': [
-    '1–8192 MB; applies on next playback',
-    '1–8192 MB，下次播放時生效',
-    '1～8192 MB。次回の再生時に適用',
+  '1–8192 MB，下次播放时生效；超过 256 MB 自动改用磁盘缓存（预留 1 GB 存储空间），关闭播放后清理': [
+    '1–8192 MB; applies on next playback. Values over 256 MB use disk cache (keeping 1 GB free) and clear when playback ends',
+    '1–8192 MB，下次播放時生效；超過 256 MB 自動改用磁碟快取（預留 1 GB 儲存空間），關閉播放後清理',
+    '1～8192 MB。次回の再生時に適用。256 MB を超えるとディスクキャッシュを使用（空き容量 1 GB を確保）し、再生終了後に削除します',
   ],
   '播放控件': ['Playback controls', '播放控制項', '再生コントロール'],
   '自动隐藏控件': ['Auto-hide controls', '自動隱藏控制項', 'コントロールを自動で隠す'],
@@ -908,4 +908,10 @@ const messageCatalog = <String, List<String>>{
     'サーバーでこのビットレートを利用できません。変換の権限を確認してください',
   ],
   '语言': ['Language', '語言', '言語'],
+  '电量 {0}%': ['Battery {0}%', '電量 {0}%', 'バッテリー {0}%'],
+  '电量 {0}%，充电中': [
+    'Battery {0}%, charging',
+    '電量 {0}%，充電中',
+    'バッテリー {0}%、充電中',
+  ],
 };

@@ -14,19 +14,25 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.graphics.Rect
 import android.graphics.drawable.Icon
+import android.os.BatteryManager
 import android.os.Build
+import android.os.StatFs
 import android.util.Rational
+import kotlin.math.roundToInt
 import androidx.core.content.ContextCompat
 import android.view.View
 import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var exportResult: MethodChannel.Result? = null
     private var exportFile: File? = null
     private var playbackChannel: MethodChannel? = null
+    private var batteryChannel: EventChannel? = null
+    private var batteryReceiver: BroadcastReceiver? = null
     private var active = false
     private var playing = false
     private var resumed = false
@@ -65,6 +71,35 @@ class MainActivity : FlutterActivity() {
         playbackChannel?.invokeMethod("state", state())
     }
 
+    private fun batterySnapshot(intent: Intent?): Map<String, Any>? {
+        if (intent == null) return null
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return null
+        val percent = ((level * 100.0) / scale).roundToInt().coerceIn(0, 100)
+        val status = intent.getIntExtra(
+            BatteryManager.EXTRA_STATUS,
+            BatteryManager.BATTERY_STATUS_UNKNOWN,
+        )
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            (status == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
+        return mapOf(
+            "level" to percent,
+            "charging" to charging,
+        )
+    }
+
+    private fun unregisterBatteryReceiver() {
+        val current = batteryReceiver ?: return
+        batteryReceiver = null
+        try {
+            unregisterReceiver(current)
+        } catch (_: IllegalArgumentException) {
+            // Receiver was already unregistered during teardown.
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.altriayu.jellume/poster_export")
@@ -88,6 +123,23 @@ class MainActivity : FlutterActivity() {
                         exportFile = null
                         exportResult = null
                         result.error("export", null, null)
+                    }
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.altriayu.jellume/storage")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "availableBytes") {
+                    result.notImplemented()
+                } else {
+                    val path = call.argument<String>("path")
+                    if (path.isNullOrEmpty()) {
+                        result.success(null)
+                    } else {
+                        try {
+                            result.success(StatFs(path).availableBytes)
+                        } catch (_: Exception) {
+                            result.success(null)
+                        }
                     }
                 }
             }
@@ -120,6 +172,36 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        }
+        batteryChannel = EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "app.altriayu.jellume/battery",
+        ).also { channel ->
+            channel.setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    unregisterBatteryReceiver()
+                    val sink = events ?: return
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(context: Context?, intent: Intent?) {
+                            sink.success(batterySnapshot(intent))
+                        }
+                    }
+                    val sticky = ContextCompat.registerReceiver(
+                        this@MainActivity,
+                        receiver,
+                        IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                        ContextCompat.RECEIVER_NOT_EXPORTED,
+                    )
+                    batteryReceiver = receiver
+                    if (sticky != null) {
+                        sink.success(batterySnapshot(sticky))
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    unregisterBatteryReceiver()
+                }
+            })
         }
         val filter = IntentFilter(toggleAction)
         ContextCompat.registerReceiver(this, toggleReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -294,6 +376,9 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         window.decorView.removeOnLayoutChangeListener(layoutListener)
         if (receiverRegistered) unregisterReceiver(toggleReceiver)
+        unregisterBatteryReceiver()
+        batteryChannel?.setStreamHandler(null)
+        batteryChannel = null
         playbackChannel?.setMethodCallHandler(null)
         playbackChannel = null
         super.onDestroy()

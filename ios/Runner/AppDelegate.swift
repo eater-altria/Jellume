@@ -4,6 +4,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
   private var exportResult: FlutterResult?
+  private var batteryStreamHandler: BatteryStreamHandler?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -29,6 +30,35 @@ import UIKit
       self.exportResult = result
       viewController.present(picker, animated: true)
     }
+    let storageChannel = FlutterMethodChannel(name: "app.altriayu.jellume/storage",
+                                              binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    storageChannel.setMethodCallHandler { call, result in
+      guard call.method == "availableBytes" else { result(FlutterMethodNotImplemented); return }
+      guard let args = call.arguments as? [String: Any],
+            let path = args["path"] as? String, !path.isEmpty else {
+        result(nil)
+        return
+      }
+      do {
+        let values = try URL(fileURLWithPath: path).resourceValues(
+          forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        )
+        if let available = values.volumeAvailableCapacityForImportantUsage {
+          result(available)
+        } else if let available = values.volumeAvailableCapacity {
+          result(Int64(available))
+        } else {
+          result(nil)
+        }
+      } catch {
+        result(nil)
+      }
+    }
+    let batteryChannel = FlutterEventChannel(name: "app.altriayu.jellume/battery",
+                                             binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    let batteryHandler = BatteryStreamHandler()
+    batteryStreamHandler = batteryHandler
+    batteryChannel.setStreamHandler(batteryHandler)
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
   }
 
@@ -40,5 +70,76 @@ import UIKit
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
     exportResult?(false)
     exportResult = nil
+  }
+}
+
+private final class BatteryStreamHandler: NSObject, FlutterStreamHandler {
+  private var eventSink: FlutterEventSink?
+  private var observers: [NSObjectProtocol] = []
+  private var previousMonitoringState: Bool?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    stopMonitoring()
+    eventSink = events
+    let device = UIDevice.current
+    previousMonitoringState = device.isBatteryMonitoringEnabled
+    device.isBatteryMonitoringEnabled = true
+
+    let center = NotificationCenter.default
+    let emit: (Notification) -> Void = { [weak self] _ in
+      guard let self, let sink = self.eventSink else { return }
+      sink(self.currentSnapshot())
+    }
+    observers = [
+      center.addObserver(
+        forName: UIDevice.batteryLevelDidChangeNotification,
+        object: nil,
+        queue: .main,
+        using: emit
+      ),
+      center.addObserver(
+        forName: UIDevice.batteryStateDidChangeNotification,
+        object: nil,
+        queue: .main,
+        using: emit
+      ),
+    ]
+    events(currentSnapshot())
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    stopMonitoring()
+    return nil
+  }
+
+  deinit {
+    stopMonitoring()
+  }
+
+  private func stopMonitoring() {
+    let center = NotificationCenter.default
+    for observer in observers {
+      center.removeObserver(observer)
+    }
+    observers.removeAll()
+    eventSink = nil
+    if let previous = previousMonitoringState {
+      UIDevice.current.isBatteryMonitoringEnabled = previous
+      previousMonitoringState = nil
+    }
+  }
+
+  private func currentSnapshot() -> [String: Any]? {
+    let device = UIDevice.current
+    let rawLevel = device.batteryLevel
+    guard rawLevel >= 0 else { return nil }
+    let percent = min(100, max(0, Int((rawLevel * 100.0).rounded())))
+    let state = device.batteryState
+    let charging = state == .charging || state == .full
+    return [
+      "level": percent,
+      "charging": charging,
+    ]
   }
 }
