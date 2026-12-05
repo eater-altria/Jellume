@@ -1,0 +1,3 @@
+[submodule "packages/liquid_glass_widgets"]
+	path = packages/liquid_glass_widgets
+	url = https://github.com/eater-altria/liquid-glass-widgets-jellume

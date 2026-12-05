@@ -43,7 +43,9 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 
 ## 开发与构建
 
-项目使用 Flutter 3.50.1 和 Dart 3.14.0。iOS 最低支持 15，开发需要 macOS、Xcode 和 CocoaPods。Android 使用 SDK 36、JDK 21 和仓库内的 Gradle Wrapper。先运行 `flutter pub get` 安装依赖，再用 `flutter devices` 查看设备 ID。
+项目使用 Flutter 3.50.1 和 Dart 3.14.0。iOS 最低支持 15，开发需要 macOS、Xcode 和 CocoaPods。Android 使用 SDK 36、JDK 21 和仓库内的 Gradle Wrapper。
+
+`packages/liquid_glass_widgets` 是 Git 子模块。克隆仓库时可以用 `git clone --recurse-submodules` 一并拉取；如果已经克隆了仓库，先在项目根目录运行 `git submodule update --init --recursive`。之后运行 `flutter pub get` 安装依赖，再用 `flutter devices` 查看设备 ID。
 
 | 操作 | 命令 |
 | --- | --- |
