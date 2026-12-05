@@ -328,7 +328,21 @@ void main() {
     'sync AES-GCM interoperates with Node WebCrypto and validates import atomically',
     () async {
       const passphrase = 'synthetic-test-passphrase';
-      final encrypted = await encryptSnapshot([server], passphrase);
+      final customSettings = {
+        ...defaultAppSettings,
+        'themeMode': 'dark',
+        'language': 'en',
+        'accentColor': 0xff0a84ff,
+        'playerCacheSizeMB': 512,
+        'danmakuEnabled': true,
+        'danmakuApiUrl': 'https://danmaku.example.invalid/api',
+        'danmakuOffset': -12.5,
+      };
+      final encrypted = await encryptSnapshot(
+        [server],
+        passphrase,
+        settings: customSettings,
+      );
       final result = await Process.run('node', [
         '-e',
         r'''
@@ -338,15 +352,13 @@ const c=require('node:crypto');const j=JSON.parse(process.argv[1]);const ciphert
         passphrase,
       ]);
       expect(result.exitCode, 0);
-      expect(
-        (jsonDecode(result.stdout as String)['servers'] as List)
-            .single['deviceId'],
-        'device',
-      );
-      expect(
-        (await decryptSnapshot(encrypted, passphrase)).single.token,
-        'synthetic',
-      );
+      final nodePayload = jsonDecode(result.stdout as String) as Map;
+      expect((nodePayload['servers'] as List).single['deviceId'], 'device');
+      expect((nodePayload['settings'] as Map)['themeMode'], 'dark');
+      expect((nodePayload['settings'] as Map)['playerCacheSizeMB'], 512);
+      final decrypted = await decryptSnapshot(encrypted, passphrase);
+      expect(decrypted.servers.single.token, 'synthetic');
+      expect(decrypted.settings, customSettings);
       await expectLater(
         decryptSnapshot(encrypted, 'wrong-passphrase'),
         throwsFormatException,
@@ -372,10 +384,12 @@ const c=require('node:crypto');const salt=Buffer.from(Array.from({length:16},(_,
         passphrase,
       ]);
       expect(nodeEncrypted.exitCode, 0);
-      final restored = (await decryptSnapshot(
+      final legacyRestored = await decryptSnapshot(
         nodeEncrypted.stdout as String,
         passphrase,
-      )).single;
+      );
+      expect(legacyRestored.settings, isNull);
+      final restored = legacyRestored.servers.single;
       expect(restored.clientName, 'Legacy Client');
       expect(restored.userName, '');
       expect(

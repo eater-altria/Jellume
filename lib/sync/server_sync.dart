@@ -11,6 +11,110 @@ import '../core/models.dart';
 const syncFormat = 'myjellyfinclient-servers';
 const syncLimit = 2 * 1024 * 1024;
 final _aad = utf8.encode('$syncFormat:1');
+final _controlChars = RegExp(r'[\x00-\x1f\x7f]');
+const _forbiddenKeys = {'__proto__', 'constructor', 'prototype'};
+const _intSettings = {'accentColor', 'defaultModule', 'playerCacheSizeMB'};
+const _settingRanges = <String, (num, num)>{
+  'accentColor': (0, 0xffffffff),
+  'defaultModule': (0, 4),
+  'previewTimePercent': (0, 100),
+  'rewindSeconds': (1, 3600),
+  'forwardSeconds': (1, 3600),
+  'playerCacheSizeMB': (1, 8192),
+  'autoHideControlsSeconds': (0, 3600),
+  'swipeSeekSecondsPerScreen': (1, 3600),
+  'longPressLeftRate': (0.1, 10.0),
+  'longPressRightRate': (0.1, 10.0),
+  'danmakuOpacity': (0.0, 1.0),
+  'danmakuFontSize': (8, 200),
+  'danmakuArea': (0.1, 1.0),
+  'danmakuDuration': (1, 120),
+  'danmakuOffset': (-3600, 3600),
+};
+
+class SyncSnapshot {
+  final List<Server> servers;
+  final Json? settings;
+  const SyncSnapshot({required this.servers, this.settings});
+}
+
+Json validateSettings(Object? value) {
+  if (value is! Map || value.length > 256) {
+    throw const FormatException('同步设置无效');
+  }
+  for (final key in value.keys) {
+    if (key is! String || _forbiddenKeys.contains(key)) {
+      throw const FormatException('同步设置无效');
+    }
+  }
+  final result = <String, dynamic>{};
+  for (final entry in defaultAppSettings.entries) {
+    if (!value.containsKey(entry.key)) continue;
+    final raw = value[entry.key];
+    final fallback = entry.value;
+    if (fallback is bool) {
+      if (raw is! bool) throw const FormatException('同步设置无效');
+      result[entry.key] = raw;
+    } else if (fallback is String) {
+      final max = entry.key == 'danmakuApiUrl' ? 8192 : 128;
+      if (raw is! String || raw.length > max || _controlChars.hasMatch(raw)) {
+        throw const FormatException('同步设置无效');
+      }
+      result[entry.key] = raw;
+    } else if (fallback is num) {
+      if (raw is! num || !raw.isFinite) {
+        throw const FormatException('同步设置无效');
+      }
+      final range = _settingRanges[entry.key];
+      if (range != null && (raw < range.$1 || raw > range.$2)) {
+        throw const FormatException('同步设置无效');
+      }
+      if (_intSettings.contains(entry.key)) {
+        if (raw != raw.truncate()) throw const FormatException('同步设置无效');
+        result[entry.key] = raw.toInt();
+      } else {
+        result[entry.key] = fallback is double ? raw.toDouble() : raw;
+      }
+    }
+  }
+  return result;
+}
+
+Json exportSettings(Json current) {
+  final exported = <String, dynamic>{...defaultAppSettings};
+  for (final key in defaultAppSettings.keys) {
+    if (!current.containsKey(key)) continue;
+    try {
+      final validated = validateSettings({key: current[key]});
+      if (validated.containsKey(key)) exported[key] = validated[key];
+    } on FormatException {
+      // Fall back to default for damaged local values instead of blocking backup.
+    }
+  }
+  return exported;
+}
+
+({Json settings, int total, int changed, bool included}) planSettingsImport(
+  Json local,
+  Json? incoming,
+) {
+  final base = exportSettings(local);
+  if (incoming == null) {
+    return (settings: base, total: 0, changed: 0, included: false);
+  }
+  final validated = validateSettings(incoming);
+  final merged = <String, dynamic>{...base, ...validated};
+  var changed = 0;
+  for (final key in defaultAppSettings.keys) {
+    if (base[key] != merged[key]) changed++;
+  }
+  return (
+    settings: merged,
+    total: validated.length,
+    changed: changed,
+    included: true,
+  );
+}
 
 List<Server> validateServers(Object? value) {
   if (value is! List || value.length > 1000) {
@@ -80,16 +184,27 @@ Future<SecretKey> _key(String passphrase, List<int> salt) {
   ).deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
 }
 
-Future<String> encryptSnapshot(List<Server> servers, String passphrase) =>
-    Isolate.run(() => _encryptSnapshot(servers, passphrase));
+Future<String> encryptSnapshot(
+  List<Server> servers,
+  String passphrase, {
+  Json? settings,
+}) => Isolate.run(
+  () => _encryptSnapshot(servers, passphrase, settings: settings),
+);
 
-Future<String> _encryptSnapshot(List<Server> servers, String passphrase) async {
+Future<String> _encryptSnapshot(
+  List<Server> servers,
+  String passphrase, {
+  Json? settings,
+}) async {
   validateServers(servers.map((s) => s.toJson()).toList());
+  final validatedSettings = settings == null ? null : validateSettings(settings);
   final payload = utf8.encode(
     jsonEncode({
       'format': syncFormat,
       'version': 1,
       'servers': servers.map((s) => s.toJson()).toList(),
+      'settings': ?validatedSettings,
     }),
   );
   if (payload.length > syncLimit ~/ 2) throw const FormatException('同步配置过大');
@@ -113,10 +228,10 @@ Future<String> _encryptSnapshot(List<Server> servers, String passphrase) async {
   });
 }
 
-Future<List<Server>> decryptSnapshot(String input, String passphrase) =>
+Future<SyncSnapshot> decryptSnapshot(String input, String passphrase) =>
     Isolate.run(() => _decryptSnapshot(input, passphrase));
 
-Future<List<Server>> _decryptSnapshot(String input, String passphrase) async {
+Future<SyncSnapshot> _decryptSnapshot(String input, String passphrase) async {
   if (utf8.encode(input).length > syncLimit) {
     throw const FormatException('同步配置过大');
   }
@@ -154,7 +269,10 @@ Future<List<Server>> _decryptSnapshot(String input, String passphrase) async {
   if (payload['format'] != syncFormat || payload['version'] != 1) {
     throw const FormatException('同步配置版本无效');
   }
-  return validateServers(payload['servers']);
+  final servers = validateServers(payload['servers']);
+  final rawSettings = payload['settings'];
+  final settings = rawSettings == null ? null : validateSettings(rawSettings);
+  return SyncSnapshot(servers: servers, settings: settings);
 }
 
 ({List<Server> servers, int added, int updated, int retained}) planImport(

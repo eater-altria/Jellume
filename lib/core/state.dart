@@ -14,6 +14,7 @@ class AppState extends ChangeNotifier {
   List<Server> servers = [];
   String? activeId;
   int revision = 0;
+  int settingsRevision = 0;
   final Map<String, Json> userData = {};
   int cardSettingsRevision = 0, favoriteRevision = 0;
   Future<void> _settingWrites = Future.value();
@@ -44,52 +45,7 @@ class AppState extends ChangeNotifier {
   final Map<Server, MediaApi> _apis = {};
   AppState(this.preferences, {FlutterSecureStorage? secure})
     : secure = secure ?? const FlutterSecureStorage();
-  static const defaults = <String, dynamic>{
-    'accentColor': 0xffffffff,
-    'themeMode': 'system',
-    'language': 'system',
-    'defaultModule': 0,
-    'showFolderTime': false,
-    'previewTimePercent': 10,
-    'preferEmbeddedCover': true,
-    'sortFoldersSeparately': false,
-    'thumbnailFill': true,
-    'showPreviewImage': true,
-    'libraryCoverSource': 'server',
-    'showPlayProgress': true,
-    'showMediaDuration': true,
-    'showNewBadge': true,
-    'showHdrBadge': true,
-    'showResolution': false,
-    'simplifyResolution': true,
-    'resumeFromLastPosition': true,
-    'rewindSeconds': 15,
-    'forwardSeconds': 15,
-    'playerCacheSizeMB': 150,
-    'autoHideControlsSeconds': 3,
-    'autoFullscreenOnPlay': false,
-    'showSkipButtons': false,
-    'showSwitchMediaButton': true,
-    'showScreenshotButton': true,
-    'swipeSeekSecondsPerScreen': 120,
-    'longPressLeftRate': 0.5,
-    'longPressRightRate': 2.0,
-    'preferHwDecode': true,
-    'screenshotFormat': 'jpg',
-    'rememberAudioTrack': true,
-    'preferredAudioLanguage': 'auto',
-    'rememberSubtitle': true,
-    'preferredSubtitleLanguage': 'auto',
-    'externalSubtitleRule': 'sameFolderSameName',
-    'danmakuEnabled': false,
-    'danmakuSource': 'server',
-    'danmakuApiUrl': '',
-    'danmakuOpacity': 0.85,
-    'danmakuFontSize': 24,
-    'danmakuArea': 0.5,
-    'danmakuDuration': 8.0,
-    'danmakuOffset': 0.0,
-  };
+  static const defaults = defaultAppSettings;
   String get libraryCoverSource =>
       settings['libraryCoverSource'] == 'collage' ? 'collage' : 'server';
   bool flag(String key) => settings[key] == true;
@@ -157,6 +113,7 @@ class AppState extends ChangeNotifier {
   Future<void> setSetting(String key, Object value) async {
     if (settings[key] == value) return;
     if (cardSettings.contains(key)) cardSettingsRevision++;
+    settingsRevision++;
     settings = {...settings, key: value};
     notifyListeners();
     await _persistSettings();
@@ -164,6 +121,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> resetSettings() async {
     cardSettingsRevision++;
+    settingsRevision++;
     settings = {...defaults};
     notifyListeners();
     await _persistSettings();
@@ -194,6 +152,71 @@ class AppState extends ChangeNotifier {
       await _persistServers(snapshot);
     });
     _serverWrites = written.catchError((Object _) {});
+    return written;
+  }
+
+  Future<void> restoreBackup(
+    List<Server> nextServers, {
+    Json? nextSettings,
+    int? expectedRevision,
+    int? expectedSettingsRevision,
+  }) {
+    final baseRevision = expectedRevision ?? revision;
+    final baseSettingsRevision = expectedSettingsRevision ?? settingsRevision;
+    final serverSnapshot = List<Server>.unmodifiable(nextServers);
+    final settingsSnapshot = nextSettings == null
+        ? null
+        : Map<String, dynamic>.unmodifiable({...defaults, ...nextSettings});
+    final pending = Future.wait([_serverWrites, _settingWrites]);
+    final written = pending.then((_) async {
+      if (revision != baseRevision) {
+        throw const FormatException('本机服务器列表已改变，请重新预览');
+      }
+      if (settingsSnapshot != null &&
+          settingsRevision != baseSettingsRevision) {
+        throw const FormatException('本机设置已改变，请重新预览');
+      }
+      final previousServers = servers;
+      final previousEncodedServers = jsonEncode(
+        previousServers.map((s) => s.toStorageJson()).toList(),
+      );
+      final nextEncodedServers = jsonEncode(
+        serverSnapshot.map((s) => s.toStorageJson()).toList(),
+      );
+      await secure.write(key: 'servers', value: nextEncodedServers);
+      if (settingsSnapshot != null) {
+        try {
+          final ok = await preferences.setString(
+            'settings',
+            jsonEncode(settingsSnapshot),
+          );
+          if (!ok) throw StateError('Failed to persist settings');
+        } catch (_) {
+          try {
+            await secure.write(key: 'servers', value: previousEncodedServers);
+          } catch (_) {}
+          rethrow;
+        }
+      }
+      for (final old in previousServers) {
+        if (!serverSnapshot.any((s) => identical(s, old))) {
+          _apis.remove(old)?.close();
+        }
+      }
+      servers = serverSnapshot;
+      revision++;
+      if (settingsSnapshot != null) {
+        if (cardSettings.any((key) => settings[key] != settingsSnapshot[key])) {
+          cardSettingsRevision++;
+        }
+        settings = {...settingsSnapshot};
+        settingsRevision++;
+      }
+      notifyListeners();
+    });
+    final settled = written.catchError((Object _) {});
+    _serverWrites = settled;
+    _settingWrites = settled;
     return written;
   }
 

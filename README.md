@@ -22,9 +22,9 @@ DLNA 投屏只发送选中的原片，电视需要支持原片的封装格式和
 
 ### 连接同步与隐私
 
-在「设置 → 云端备份」中，可以手动备份或恢复服务器连接。iPhone 和 iPad 默认使用 iCloud，也可以改用 Google Drive；Android 默认使用 Google Drive，应用会记住这个选择。跨平台换机时，在两台设备上都选择 Google Drive，并使用同一个 Google 账号和加密口令。移动端仍可以从旧的 WebDAV 备份恢复，再把服务器连接备份到新的位置。
+在「设置 → 云端备份」中，可以手动备份或恢复服务器连接和全部应用设置（包含通用、列表、播放、播放界面、手势、视频、音频、字幕和弹幕设置）。iPhone 和 iPad 默认使用 iCloud，也可以改用 Google Drive 或 WebDAV；Android 默认使用 Google Drive，也可以改用 WebDAV，应用会记住这个选择。跨平台换机时，可以在两台设备上选择相同的 Google Drive 或 WebDAV，并使用同一个加密口令。恢复不含应用设置的旧备份时，会只合并服务器连接并保留本机设置。
 
-iCloud 会把加密快照保存在用户的 CloudKit 私有数据库中，用记录版本检查并发更新。Google Drive 使用应用专属的隐藏目录 `appDataFolder`，每次手动备份都会新增一份快照。恢复时可以按时间选择，多台设备同时上传的快照也能分别找回。各存储位置共用 PBKDF2-SHA256（600,000 次迭代）和 AES-256-GCM 密文格式。
+iCloud 会把加密快照保存在用户的 CloudKit 私有数据库中，用记录版本检查并发更新。Google Drive 使用应用专属的隐藏目录 `appDataFolder`，每次手动备份都会新增一份快照。恢复时可以按时间选择，多台设备同时上传的快照也能分别找回。WebDAV 使用与桌面客户端兼容的 `myjellyfinclient-servers-v1.json` 文件，并通过强 ETag 条件写入防止并发覆盖。各存储位置共用 PBKDF2-SHA256（600,000 次迭代）和 AES-256-GCM 密文格式。
 
 开发和发行配置：
 

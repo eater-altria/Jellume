@@ -114,7 +114,9 @@ void main() {
         await tapText('iCloud');
         expect(app.preferences.getString('cloudBackup/provider'), 'iCloud');
       }
-      await tapText('从旧 WebDAV 恢复');
+      await tapText('WebDAV');
+      expect(app.preferences.getString('cloudBackup/provider'), 'webDav');
+      expect(find.text('预览并上传'), findsOneWidget);
       await tester.enterText(find.byType(TextField).at(3), passphrase);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await restore();

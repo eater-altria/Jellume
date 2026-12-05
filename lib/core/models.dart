@@ -4,6 +4,53 @@ import '../l10n/strings.dart';
 
 typedef Json = Map<String, dynamic>;
 
+const defaultAppSettings = <String, dynamic>{
+  'accentColor': 0xffffffff,
+  'themeMode': 'system',
+  'language': 'system',
+  'defaultModule': 0,
+  'showFolderTime': false,
+  'previewTimePercent': 10,
+  'preferEmbeddedCover': true,
+  'sortFoldersSeparately': false,
+  'thumbnailFill': true,
+  'showPreviewImage': true,
+  'libraryCoverSource': 'server',
+  'showPlayProgress': true,
+  'showMediaDuration': true,
+  'showNewBadge': true,
+  'showHdrBadge': true,
+  'showResolution': false,
+  'simplifyResolution': true,
+  'resumeFromLastPosition': true,
+  'rewindSeconds': 15,
+  'forwardSeconds': 15,
+  'playerCacheSizeMB': 150,
+  'autoHideControlsSeconds': 3,
+  'autoFullscreenOnPlay': false,
+  'showSkipButtons': false,
+  'showSwitchMediaButton': true,
+  'showScreenshotButton': true,
+  'swipeSeekSecondsPerScreen': 120,
+  'longPressLeftRate': 0.5,
+  'longPressRightRate': 2.0,
+  'preferHwDecode': true,
+  'screenshotFormat': 'jpg',
+  'rememberAudioTrack': true,
+  'preferredAudioLanguage': 'auto',
+  'rememberSubtitle': true,
+  'preferredSubtitleLanguage': 'auto',
+  'externalSubtitleRule': 'sameFolderSameName',
+  'danmakuEnabled': false,
+  'danmakuSource': 'server',
+  'danmakuApiUrl': '',
+  'danmakuOpacity': 0.85,
+  'danmakuFontSize': 24,
+  'danmakuArea': 0.5,
+  'danmakuDuration': 8.0,
+  'danmakuOffset': 0.0,
+};
+
 Json object(Object? value) =>
     value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 List<Json> objects(Object? value) =>

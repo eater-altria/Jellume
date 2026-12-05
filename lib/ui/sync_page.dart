@@ -27,14 +27,11 @@ class _SyncPageState extends State<SyncPage> {
   late final providers = backupProviders(defaultTargetPlatform, web: kIsWeb);
   late BackupProvider provider;
   bool? iosDriveAvailable;
-  bool get migration =>
-      provider == BackupProvider.webDav && providers.length > 1;
 
   String providerName(BackupProvider value) => switch (value) {
     BackupProvider.iCloud => 'iCloud',
     BackupProvider.googleDrive => 'Google Drive',
-    BackupProvider.webDav =>
-      providers.length > 1 ? context.tr('从旧 WebDAV 恢复') : 'WebDAV',
+    BackupProvider.webDav => 'WebDAV',
   };
 
   RequestScope? checks;
@@ -52,11 +49,7 @@ class _SyncPageState extends State<SyncPage> {
       final prefs = AppScope.of(context).preferences;
       final saved = prefs.getString('cloudBackup/provider');
       provider =
-          providers
-              .where(
-                (item) => item.name == saved && item != BackupProvider.webDav,
-              )
-              .firstOrNull ??
+          providers.where((item) => item.name == saved).firstOrNull ??
           providers.first;
       directory.text = prefs.getString('webdav/directory') ?? '';
       user.text = prefs.getString('webdav/user') ?? '';
@@ -121,7 +114,9 @@ class _SyncPageState extends State<SyncPage> {
     final app = AppScope.of(context);
     BackupStore? operation;
     final revision = app.revision;
+    final settingsRevision = app.settingsRevision;
     final local = [...app.servers];
+    final localSettings = exportSettings(app.settings);
     setState(() {
       busy = true;
       status = (StatusKind.loading, '正在读取云端配置…');
@@ -145,10 +140,11 @@ class _SyncPageState extends State<SyncPage> {
       final remote = await work.read();
       work.check();
       final incoming = remote == null
-          ? <Server>[]
+          ? const SyncSnapshot(servers: [])
           : await decryptSnapshot(remote, passphrase.text);
       if (!mounted || work.closed) return;
-      final plan = planImport(local, incoming);
+      final plan = planImport(local, incoming.servers);
+      final settingsPlan = planSettingsImport(localSettings, incoming.settings);
       if (!upload && remote == null) {
         throw const FormatException('云端尚无同步文件，请先从其他客户端上传');
       }
@@ -170,12 +166,27 @@ class _SyncPageState extends State<SyncPage> {
                     : upload
                     ? context.tr('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', [
                         local.length,
-                        incoming.length,
+                        incoming.servers.length,
                       ])
                     : context.tr('新增 {0} 个，更新 {1} 个，保留本机 {2} 个连接。', [
                         plan.added,
                         plan.updated,
                         plan.retained,
+                      ]),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                upload
+                    ? context.tr('同时备份全部 {0} 项应用设置。', [localSettings.length])
+                    : !settingsPlan.included
+                    ? context.tr('此备份不含应用设置，将保留本机设置。')
+                    : settingsPlan.changed == 0
+                    ? context.tr('备份包含全部 {0} 项应用设置，与本机一致。', [
+                        settingsPlan.total,
+                      ])
+                    : context.tr('将恢复全部 {0} 项应用设置（其中 {1} 项与本机不同）。', [
+                        settingsPlan.total,
+                        settingsPlan.changed,
                       ]),
               ),
               const SizedBox(height: 14),
@@ -190,7 +201,7 @@ class _SyncPageState extends State<SyncPage> {
               )),
               const SizedBox(height: 10),
               Text(
-                context.tr('配置包含登录令牌，以加密形式保存。'),
+                context.tr('配置包含登录令牌和应用设置，以加密形式保存。'),
                 style: TextStyle(fontSize: 12, color: secondaryText(context)),
               ),
             ],
@@ -216,12 +227,23 @@ class _SyncPageState extends State<SyncPage> {
       if (revision != app.revision) {
         throw const FormatException('本机服务器列表已改变，请重新预览');
       }
+      if ((upload || settingsPlan.included) &&
+          settingsRevision != app.settingsRevision) {
+        throw const FormatException('本机设置已改变，请重新预览');
+      }
       if (upload) {
         setState(() => status = (StatusKind.loading, '正在加密并上传…'));
-        final encrypted = await encryptSnapshot(local, passphrase.text);
+        final encrypted = await encryptSnapshot(
+          local,
+          passphrase.text,
+          settings: localSettings,
+        );
         if (!mounted || work.closed) return;
         if (revision != app.revision) {
           throw const FormatException('本机服务器列表已改变，请重新预览');
+        }
+        if (settingsRevision != app.settingsRevision) {
+          throw const FormatException('本机设置已改变，请重新预览');
         }
         setState(() => saving = true);
         await work.write(encrypted);
@@ -236,8 +258,16 @@ class _SyncPageState extends State<SyncPage> {
         if (revision != app.revision) {
           throw const FormatException('本机服务器列表已改变，请重新预览');
         }
+        if (settingsPlan.included && settingsRevision != app.settingsRevision) {
+          throw const FormatException('本机设置已改变，请重新预览');
+        }
         setState(() => saving = true);
-        await app.saveServers(plan.servers, expectedRevision: revision);
+        await app.restoreBackup(
+          plan.servers,
+          nextSettings: settingsPlan.included ? settingsPlan.settings : null,
+          expectedRevision: revision,
+          expectedSettingsRevision: settingsRevision,
+        );
         if (!mounted || work.closed) return;
         failures = results;
       }
@@ -245,7 +275,11 @@ class _SyncPageState extends State<SyncPage> {
         setState(
           () => status = (
             failures.isEmpty ? StatusKind.success : StatusKind.info,
-            upload ? '加密配置已上传' : '服务器连接已恢复',
+            upload
+                ? '加密配置已上传'
+                : settingsPlan.included
+                ? '服务器连接和设置已恢复'
+                : '服务器连接已恢复',
           ),
         );
       }
@@ -361,6 +395,7 @@ class _SyncPageState extends State<SyncPage> {
                             iosDriveAvailable != true)
                     ? null
                     : (_) async {
+                        if (provider == item) return;
                         setState(() {
                           if (provider == BackupProvider.webDav) {
                             password.clear();
@@ -370,10 +405,10 @@ class _SyncPageState extends State<SyncPage> {
                           status = null;
                           failures = {};
                         });
-                        if (item != BackupProvider.webDav) {
-                          await AppScope.read(context).preferences
-                              .setString('cloudBackup/provider', item.name);
-                        }
+                        await AppScope.read(context).preferences.setString(
+                          'cloudBackup/provider',
+                          item.name,
+                        );
                       },
               ),
           ],
@@ -384,8 +419,8 @@ class _SyncPageState extends State<SyncPage> {
         Text(
           context.tr(
             provider == BackupProvider.webDav
-                ? '与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'
-                : '连接和登录令牌会先在本机加密。换机恢复需要同一云账号和加密口令。',
+                ? '与桌面客户端共用加密格式，并备份全部应用设置。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'
+                : '服务器连接、登录令牌和应用设置会先在本机加密。换机恢复需要同一云账号和加密口令。',
           ),
           style: TextStyle(
             fontSize: 13,
@@ -434,11 +469,10 @@ class _SyncPageState extends State<SyncPage> {
           spacing: 12,
           runSpacing: 10,
           children: [
-            if (!migration)
-              FilledButton(
-                onPressed: busy ? null : () => sync(true),
-                child: Text(context.tr('预览并上传')),
-              ),
+            FilledButton(
+              onPressed: busy ? null : () => sync(true),
+              child: Text(context.tr('预览并上传')),
+            ),
             OutlinedButton(
               onPressed: busy ? null : () => sync(false),
               child: Text(context.tr('预览并恢复')),
