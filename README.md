@@ -56,7 +56,7 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 
 ### GitHub Actions
 
-提交 PR 或推送到 `main` 时，会运行 Flutter 静态分析、单元测试和组件测试、iOS 模拟器构建，以及隐私站点的 dry-run。`Native smoke tests` 每晚自动运行，也可以手动触发，使用专用模拟器和合成数据检查 iOS 的 WebDAV 恢复、多语言布局，以及 Android 的 WebDAV 和 DLNA。真机上的安装覆盖、冷启动、播放和性能验证仍按下文执行。
+提交 PR 或推送到 `main` 时，会运行 Flutter 静态分析、单元测试和组件测试、iOS 模拟器构建，以及隐私站点的 dry-run。`Native smoke tests` 每晚会运行 iOS WebDAV 恢复和多语言布局测试，也可以手动触发。Android 的 WebDAV 和 DLNA 合成用例目前只手动运行，因为 GitHub 托管的模拟器在测试期间多次断开连接。真机上的覆盖安装、冷启动、播放和性能验证仍按下文执行。
 
 手动触发 `Android release` 可以检查 Direct APK 和 Play AAB，不需要签名密钥。Google Play Alpha、隐私站点发布和凭据配置见 [CI 发布流程](CI_RELEASE.md)。
 
