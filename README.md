@@ -112,3 +112,7 @@ adb -s ANDROID_DEVICE_ID reverse --remove tcp:5277
 ## 项目导航
 
 [协议与状态](lib/core/) · [页面与玻璃组件](lib/ui/) · [播放器与投屏](lib/player/) · [加密同步](lib/sync/) · [本地化](lib/l10n/) · [维护约定](AGENTS.md) · [隐私政策与使用条款](legal-site/README.md)
+
+## 许可证
+
+Jellume 主项目采用 [MIT 许可证](LICENSE)。第三方依赖和 Git 子模块适用各自的许可证。
