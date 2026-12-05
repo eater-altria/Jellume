@@ -30,6 +30,11 @@ import UIKit
       self.exportResult = result
       viewController.present(picker, animated: true)
     }
+    let cloudChannel = FlutterMethodChannel(name: "app.altriayu.jellume/cloud",
+                                            binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    cloudChannel.setMethodCallHandler { call, result in
+      Task { @MainActor in CloudBackup.handle(call, result: result) }
+    }
     let storageChannel = FlutterMethodChannel(name: "app.altriayu.jellume/storage",
                                               binaryMessenger: engineBridge.applicationRegistrar.messenger())
     storageChannel.setMethodCallHandler { call, result in

@@ -326,7 +326,7 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
         expect(
           find.text(
             readableError(
-              const FormatException('请输入有效的 HTTP 或 HTTPS 服务器地址，不含账号、参数或片段'),
+              const FormatException('加密口令至少 10 个字符'),
               strings,
             ),
           ),

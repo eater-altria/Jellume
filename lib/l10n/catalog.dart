@@ -1,6 +1,20 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  "云端备份": ["Cloud backup", "雲端備份", "クラウドバックアップ"],
+  "备份位置": ["Backup location", "備份位置", "バックアップ先"],
+  "从旧 WebDAV 恢复": ["Restore from WebDAV", "從舊 WebDAV 還原", "以前の WebDAV から復元"],
+  "选择要恢复的备份": ["Choose a backup to restore", "選擇要還原的備份", "復元するバックアップを選択"],
+  "连接和登录令牌会先在本机加密。换机恢复需要同一云账号和加密口令。": ["Connections and sign-in tokens are encrypted on this device. To restore them, use the same cloud account and encryption passphrase.", "連線與登入權杖會先在本機加密。換機還原需要相同的雲端帳號與加密密語。", "接続情報とログイントークンを端末上で暗号化します。復元には同じクラウドアカウントと暗号化パスフレーズが必要です。"],
+  "将新增一份备份，包含 {0} 个连接。": ["Create a new backup with {0} connections.", "將新增一份含 {0} 個連線的備份。", "{0} 件の接続を新しいバックアップに保存します。"],
+  "请在系统设置中登录 iCloud 并允许本应用使用 iCloud": ["Sign in to iCloud in Settings and allow access for this app.", "請在系統設定中登入 iCloud 並允許此 App 使用 iCloud", "設定で iCloud にサインインし、このアプリにアクセスを許可してください。"],
+  "iCloud 储存空间不足": ["Your iCloud storage is full", "iCloud 儲存空間不足", "iCloud の空き容量が不足しています"],
+  "此版本尚未配置 iCloud 容器": ["The iCloud container is unavailable for this build", "此版本尚未設定 iCloud 容器", "このビルドでは iCloud コンテナを使用できません"],
+  "无法访问 iCloud，请检查网络后重试": ["Could not reach iCloud. Check your network and retry.", "無法存取 iCloud，請檢查網路後再試", "iCloud にアクセスできません。ネットワークを確認して再試行してください。"],
+  "Google Drive 授权配置不可用": ["Google Drive sign-in is not configured for this build", "此版本尚未設定 Google Drive 授權", "このビルドでは Google Drive の認証設定を利用できません"],
+  "Google Drive 授权失败，请检查账号和应用授权配置": ["Google Drive authorization failed. Check the account and app authorization settings.", "Google Drive 授權失敗，請檢查帳號與應用程式的授權設定", "Google Drive の認証に失敗しました。アカウントとアプリの認証設定を確認してください。"],
+  "Google Drive 授权已失效，请重试": ["Google Drive authorization expired. Try again.", "Google Drive 授權已失效，請再試一次", "Google Drive の認証が期限切れです。再試行してください。"],
+  "云端配置无效": ["Invalid cloud backup", "雲端設定無效", "クラウドのバックアップが無効です"],
   '正在验证媒体库登录…': ['Checking library access…', '正在驗證媒體庫登入…', 'ライブラリへのアクセスを確認中…'],
   '服务器连接已恢复': ['Server connections restored', '伺服器連線已恢復', 'サーバー接続を復元しました'],
   '登录凭据已失效（HTTP 401）': ['Sign-in credentials were rejected (HTTP 401)', '登入憑證已失效（HTTP 401）', 'ログイン情報が拒否されました（HTTP 401）'],

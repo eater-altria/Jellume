@@ -22,13 +22,22 @@ DLNA 投屏只发送选中的原片，电视需要支持原片的封装格式和
 
 ### 连接同步与隐私
 
-WebDAV 可在设备间同步服务器连接，导入前可预览并确认合并。密文兼容桌面版，采用 PBKDF2-SHA256（600,000 次迭代）和 AES-256-GCM。写入时用强 ETag 做条件校验，避免覆盖并发修改。同步内容只包含连接信息。
+在「设置 → 云端备份」中，可以手动备份或恢复服务器连接。iPhone 和 iPad 默认使用 iCloud，也可以改用 Google Drive；Android 默认使用 Google Drive，应用会记住这个选择。跨平台换机时，在两台设备上都选择 Google Drive，并使用同一个 Google 账号和加密口令。移动端仍可以从旧的 WebDAV 备份恢复，再把服务器连接备份到新的位置。
+
+iCloud 会把加密快照保存在用户的 CloudKit 私有数据库中，用记录版本检查并发更新。Google Drive 使用应用专属的隐藏目录 `appDataFolder`，每次手动备份都会新增一份快照。恢复时可以按时间选择，多台设备同时上传的快照也能分别找回。各存储位置共用 PBKDF2-SHA256（600,000 次迭代）和 AES-256-GCM 密文格式。
+
+开发和发行配置：
+
+- iCloud 的容器标识为 `iCloud.app.altriayu.jellume`。在 Apple Developer 中将它关联到 Runner 的 App ID，并更新签名描述文件。首次发布前，把 `ServerBackup` 记录类型和它的 `snapshot`（Asset）字段部署到 CloudKit 生产环境。
+- Google Drive 需要在同一个 Google Cloud 项目中启用 Drive API，并配置 OAuth 同意页面和 `drive.appdata` 范围。为 Android 自发行版和 Play 版分别登记包名和实际安装签名的 SHA-1。为 iOS 的 `app.altriayu.jellume` 创建 OAuth 客户端，把客户端 ID 和反向 URL Scheme 填入 `ios/Flutter/GoogleDrive.xcconfig` 中的 `JELLUME_GOOGLE_IOS_CLIENT_ID` 和 `JELLUME_GOOGLE_IOS_URL_SCHEME`。这些字段都是公开标识，不需要客户端密钥。
 
 确认恢复后，应用会检查连接能否读取媒体库。新设备可以直接使用快照中仍然有效的令牌。如果服务器返回 HTTP 401，可以选择「登录为本机设备」，输入密码，用新的设备标识建立独立会话。再次恢复同一服务器和账号时，应用会保留本机独立登录的凭据。
 
 连接、令牌和设备身份保存在平台安全存储中，一般设置使用 SharedPreferences。媒体登录密码、WebDAV 密码和加密口令都不会保存在本地。客户端保留系统 TLS 校验，请求外部资源时不会附带媒体服务器凭据。部分同源播放地址包含令牌，请勿分享完整地址。
 
 ### 当前限制
+
+Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环境都已部署 `ServerBackup.snapshot`（Asset），iOS Google OAuth 客户端和回调 URL 也已配置。完整的 iOS 真机签名还要等 Apple 为这个应用批准原有的 DLNA 组播权限。云端备份上线前，还需要用测试账号在两台设备上实际验证授权、备份和恢复。
 
 桌面版的功能和界面仍在逐项适配。本地文件播放、网络链接播放、IPTV、iOS 画中画和备用线路同步尚未实现。连接请求沿用 `SenPlayer/6.2.2` 标识。播放器缓存与会话切换、字幕匹配和记忆、弹幕边界处理以及部分设置还需要完善。真实服务器兼容性、真机解码、HDR、性能以及原生环境的 WebDAV 完整流程需要单独验证，Web 播放尚未验收。
 

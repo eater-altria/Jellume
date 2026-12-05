@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import '../sync/server_sync.dart';
+import '../sync/cloud_backup.dart';
 import 'components.dart';
 import 'servers.dart';
 import 'settings_material.dart';
@@ -21,7 +23,20 @@ class _SyncPageState extends State<SyncPage> {
       user = TextEditingController(),
       password = TextEditingController(),
       passphrase = TextEditingController();
-  WebDav client = WebDav();
+  BackupStore? client;
+  late final providers = backupProviders(defaultTargetPlatform, web: kIsWeb);
+  late BackupProvider provider;
+  bool? iosDriveAvailable;
+  bool get migration =>
+      provider == BackupProvider.webDav && providers.length > 1;
+
+  String providerName(BackupProvider value) => switch (value) {
+    BackupProvider.iCloud => 'iCloud',
+    BackupProvider.googleDrive => 'Google Drive',
+    BackupProvider.webDav =>
+      providers.length > 1 ? context.tr('从旧 WebDAV 恢复') : 'WebDAV',
+  };
+
   RequestScope? checks;
   Map<Server, Object> failures = {};
   bool saving = false;
@@ -35,15 +50,76 @@ class _SyncPageState extends State<SyncPage> {
     if (!initialized) {
       initialized = true;
       final prefs = AppScope.of(context).preferences;
+      final saved = prefs.getString('cloudBackup/provider');
+      provider =
+          providers
+              .where(
+                (item) => item.name == saved && item != BackupProvider.webDav,
+              )
+              .firstOrNull ??
+          providers.first;
       directory.text = prefs.getString('webdav/directory') ?? '';
       user.text = prefs.getString('webdav/user') ?? '';
+      if (providers.contains(BackupProvider.iCloud)) checkDriveConfiguration();
     }
   }
+
+  Future<void> checkDriveConfiguration() async {
+    bool configured;
+    try {
+      configured = await iosDriveConfigured();
+    } catch (_) {
+      configured = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      iosDriveAvailable = configured;
+      if (!configured && provider == BackupProvider.googleDrive) {
+        provider = BackupProvider.iCloud;
+      }
+    });
+  }
+
+  Future<String?> chooseVersion(List<DriveVersion> versions) async {
+    if (!mounted ||
+        client?.closed != false ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return null;
+    }
+    final material = MaterialLocalizations.of(context);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text(context.tr('选择要恢复的备份')),
+        children: [
+          for (final version in versions)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, version.id),
+              child: Text(
+                '${material.formatFullDate(version.created.toLocal())} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(version.created.toLocal()))}',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  BackupStore openStore(bool upload) => switch (provider) {
+    BackupProvider.iCloud => ICloudBackup(),
+    BackupProvider.googleDrive => GoogleDriveBackup(
+      chooseVersion: upload ? null : chooseVersion,
+    ),
+    BackupProvider.webDav => WebDavBackup(
+      syncAddress(directory.text),
+      user.text,
+      password.text,
+    ),
+  };
 
   Future<void> sync(bool upload) async {
     if (busy) return;
     final app = AppScope.of(context);
-    final work = client;
+    BackupStore? operation;
     final revision = app.revision;
     final local = [...app.servers];
     setState(() {
@@ -53,22 +129,27 @@ class _SyncPageState extends State<SyncPage> {
       failures = {};
     });
     try {
-      final uri = syncAddress(directory.text);
       if (passphrase.text.length < 10) {
         throw const FormatException('加密口令至少 10 个字符');
       }
-      await app.preferences.setString(
-        'webdav/directory',
-        directory.text.trim(),
-      );
-      await app.preferences.setString('webdav/user', user.text);
-      final remote = await work.read(uri, user.text, password.text);
-      final incoming = remote.body == null
+      final work = openStore(upload);
+      operation = client = work;
+      if (provider == BackupProvider.webDav) {
+        await app.preferences.setString(
+          'webdav/directory',
+          directory.text.trim(),
+        );
+        await app.preferences.setString('webdav/user', user.text);
+      }
+      work.check();
+      final remote = await work.read();
+      work.check();
+      final incoming = remote == null
           ? <Server>[]
-          : await decryptSnapshot(remote.body!, passphrase.text);
+          : await decryptSnapshot(remote, passphrase.text);
       if (!mounted || work.closed) return;
       final plan = planImport(local, incoming);
-      if (!upload && remote.body == null) {
+      if (!upload && remote == null) {
         throw const FormatException('云端尚无同步文件，请先从其他客户端上传');
       }
       setState(() => status = (StatusKind.info, '配置已读取，请确认预览'));
@@ -81,8 +162,12 @@ class _SyncPageState extends State<SyncPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text([providerName(provider), ?work.account].join(' · ')),
+              const SizedBox(height: 10),
               Text(
-                upload
+                upload && provider == BackupProvider.googleDrive
+                    ? context.tr('将新增一份备份，包含 {0} 个连接。', [local.length])
+                    : upload
                     ? context.tr('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', [
                         local.length,
                         incoming.length,
@@ -138,14 +223,8 @@ class _SyncPageState extends State<SyncPage> {
         if (revision != app.revision) {
           throw const FormatException('本机服务器列表已改变，请重新预览');
         }
-        await work.write(
-          uri,
-          user.text,
-          password.text,
-          encrypted,
-          etag: remote.etag,
-          create: remote.body == null,
-        );
+        setState(() => saving = true);
+        await work.write(encrypted);
       } else {
         setState(() => status = (StatusKind.loading, '正在验证媒体库登录…'));
         final scope = checks = RequestScope();
@@ -170,12 +249,18 @@ class _SyncPageState extends State<SyncPage> {
           ),
         );
       }
+    } on Cancelled {
+      if (mounted && identical(client, operation)) {
+        setState(() => status = (StatusKind.info, '已取消同步'));
+      }
     } catch (e) {
-      if (mounted && !work.closed) {
+      if (mounted && identical(client, operation)) {
         setState(() => error = e);
       }
     } finally {
-      if (mounted && identical(client, work)) {
+      operation?.close();
+      if (mounted && identical(client, operation)) {
+        client = null;
         checks = null;
         setState(() {
           busy = false;
@@ -188,7 +273,7 @@ class _SyncPageState extends State<SyncPage> {
   @override
   void dispose() {
     checks?.cancel();
-    client.close();
+    client?.close();
     directory.dispose();
     user.dispose();
     password.clear();
@@ -251,18 +336,57 @@ class _SyncPageState extends State<SyncPage> {
 
   @override
   Widget build(BuildContext context) => GlassRoutePage(
-    title: context.tr('WebDAV 服务器同步'),
+    title: context.tr('云端备份'),
     settingsBackground: true,
     child: ListView(
       padding: const EdgeInsets.all(20),
       children: [
         Text(
-          context.tr('在设备之间，接续你的媒体世界'),
+          context.tr('备份位置'),
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final item in providers)
+              ChoiceChip(
+                label: Text(providerName(item)),
+                selected: provider == item,
+                onSelected:
+                    busy ||
+                        (item == BackupProvider.googleDrive &&
+                            providers.contains(BackupProvider.iCloud) &&
+                            iosDriveAvailable != true)
+                    ? null
+                    : (_) async {
+                        setState(() {
+                          if (provider == BackupProvider.webDav) {
+                            password.clear();
+                          }
+                          provider = item;
+                          error = null;
+                          status = null;
+                          failures = {};
+                        });
+                        if (item != BackupProvider.webDav) {
+                          await AppScope.read(context).preferences
+                              .setString('cloudBackup/provider', item.name);
+                        }
+                      },
+              ),
+          ],
+        ),
+        if (iosDriveAvailable == false)
+          Text(context.tr('Google Drive 授权配置不可用')),
+        const SizedBox(height: 12),
         Text(
-          context.tr('与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'),
+          context.tr(
+            provider == BackupProvider.webDav
+                ? '与桌面客户端共用加密格式。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'
+                : '连接和登录令牌会先在本机加密。换机恢复需要同一云账号和加密口令。',
+          ),
           style: TextStyle(
             fontSize: 13,
             height: 1.7,
@@ -273,28 +397,30 @@ class _SyncPageState extends State<SyncPage> {
         SettingsGroup(
           padding: const EdgeInsets.all(16),
           children: [
-            TextField(
-              controller: directory,
-              enabled: !busy,
-              decoration: InputDecoration(
-                labelText: context.tr('WebDAV 目录'),
-                hintText: 'https://dav.example.com/folder',
+            if (provider == BackupProvider.webDav) ...[
+              TextField(
+                controller: directory,
+                enabled: !busy,
+                decoration: InputDecoration(
+                  labelText: context.tr('WebDAV 目录'),
+                  hintText: 'https://dav.example.com/folder',
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: user,
-              enabled: !busy,
-              decoration: InputDecoration(labelText: context.tr('WebDAV 账号')),
-            ),
-            const SizedBox(height: 16),
-            secretField(
-              password,
-              context.tr('WebDAV 密码'),
-              hidePassword,
-              () => setState(() => hidePassword = !hidePassword),
-            ),
-            const SizedBox(height: 16),
+              const SizedBox(height: 16),
+              TextField(
+                controller: user,
+                enabled: !busy,
+                decoration: InputDecoration(labelText: context.tr('WebDAV 账号')),
+              ),
+              const SizedBox(height: 16),
+              secretField(
+                password,
+                context.tr('WebDAV 密码'),
+                hidePassword,
+                () => setState(() => hidePassword = !hidePassword),
+              ),
+              const SizedBox(height: 16),
+            ],
             secretField(
               passphrase,
               context.tr('加密口令（至少 10 字符）'),
@@ -308,10 +434,11 @@ class _SyncPageState extends State<SyncPage> {
           spacing: 12,
           runSpacing: 10,
           children: [
-            FilledButton(
-              onPressed: busy ? null : () => sync(true),
-              child: Text(context.tr('预览并上传')),
-            ),
+            if (!migration)
+              FilledButton(
+                onPressed: busy ? null : () => sync(true),
+                child: Text(context.tr('预览并上传')),
+              ),
             OutlinedButton(
               onPressed: busy ? null : () => sync(false),
               child: Text(context.tr('预览并恢复')),
@@ -324,8 +451,8 @@ class _SyncPageState extends State<SyncPage> {
             onPressed: () {
               checks?.cancel();
               checks = null;
-              client.close();
-              client = WebDav();
+              client?.close();
+              client = null;
               setState(() {
                 busy = false;
                 status = (StatusKind.info, '已取消同步');

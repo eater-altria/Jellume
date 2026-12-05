@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/core/state.dart';
+import 'package:jellume/sync/cloud_backup.dart';
 import 'package:jellume/sync/server_sync.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/sync_page.dart';
@@ -96,6 +97,24 @@ void main() {
         await waitFor(find.text('服务器连接已恢复'));
       }
 
+      expect(find.text('Google Drive'), findsOneWidget);
+      if (Platform.isIOS) {
+        expect(await iosDriveConfigured(), isTrue);
+        expect(
+          tester
+              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'iCloud'))
+              .selected,
+          isTrue,
+        );
+        await tapText('Google Drive');
+        expect(
+          app.preferences.getString('cloudBackup/provider'),
+          'googleDrive',
+        );
+        await tapText('iCloud');
+        expect(app.preferences.getString('cloudBackup/provider'), 'iCloud');
+      }
+      await tapText('从旧 WebDAV 恢复');
       await tester.enterText(find.byType(TextField).at(3), passphrase);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await restore();

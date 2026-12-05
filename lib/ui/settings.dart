@@ -469,7 +469,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         group(context.tr('设备之间'), [
           ListTile(
             leading: const Icon(CupertinoIcons.cloud),
-            title: Text(context.tr('WebDAV 服务器同步'), style: rowStyle),
+            title: Text(context.tr('云端备份'), style: rowStyle),
             trailing: const Icon(CupertinoIcons.chevron_right, size: 16),
             onTap: () => Navigator.push(
               context,
