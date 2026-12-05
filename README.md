@@ -62,6 +62,8 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 
 ### Android 发布
 
+推送到 `main` 后，`Direct APK release` 会用原来的 Direct 签名生成 ARM64 APK，并把 APK 和 SHA-256 校验文件发布到 [GitHub Releases](https://github.com/eater-altria/Jellume/releases/latest)。这个安装包可以覆盖同一签名的旧 Direct 版本。
+
 自发行版 `direct` 和 iOS 的包标识为 `app.altriayu.jellume`，Google Play 版为 `app.altriayu.jellume.play`。两个 Android 渠道独立保存数据。发布包只支持 ARM64，覆盖安装时必须使用对应渠道原来的签名。
 
 在本地创建 `android/key.properties`，里面的 `storeFile` 路径相对于 `android/` 目录解析。不要把密钥和这个配置文件提交到仓库。

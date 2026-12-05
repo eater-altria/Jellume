@@ -13,7 +13,18 @@
 | Secret | `PLAY_UPLOAD_KEYSTORE_BASE64`、`PLAY_UPLOAD_STORE_PASSWORD`、`PLAY_UPLOAD_KEY_PASSWORD` |
 | Variable | `PLAY_UPLOAD_KEY_ALIAS`、`PLAY_UPLOAD_CERT_SHA256`、`DIRECT_SIGNING_CERT_SHA256`、`PLAY_WORKLOAD_IDENTITY_PROVIDER`、`PLAY_SERVICE_ACCOUNT` |
 
-Direct 发行包用原密钥在本地签名。如果需要公开分发，可以先校验 APK、在真机上完成覆盖安装和冷启动，再把包上传为 GitHub Release 附件。
+## Direct APK 自动发布
+
+每次推送到 `main` 都会触发 `Direct APK release`，多次发布按顺序排队运行。工作流会根据上一版 Direct 发行自动递增补丁版本号和 Android 构建号；如果 `pubspec.yaml` 里设置了更高的版本，则优先采用它。发行标签指向同时更新了 `pubspec.yaml` 的发行快照，普通分支提交和发行流程不会互相触发。对同一个提交重跑工作流时，会复用已分配的版本。
+
+工作流会先在没有签名凭据的任务中编译并校验 ARM64 APK。独立的 `android-direct` 环境只允许 `main` 分支使用，签名步骤会导入原 Direct 密钥的独立 PKCS#12 副本。核对包名、ABI、版本、历史证书和 Dart AOT 后，工作流才会在 GitHub Releases 发布 APK 和 `.sha256` 校验文件。
+
+| 类型 | `android-direct` 环境项 |
+| --- | --- |
+| Secret | `DIRECT_KEYSTORE_BASE64`、`DIRECT_KEYSTORE_PASSWORD` |
+| Variable | `DIRECT_KEY_ALIAS`、`DIRECT_SIGNING_CERT_SHA256` |
+
+可以从 [最新 Direct 发行](https://github.com/eater-altria/Jellume/releases/latest) 下载 APK。覆盖安装、冷启动和播放仍在专用 Android 真机上验收。
 
 ## 隐私站点
 
