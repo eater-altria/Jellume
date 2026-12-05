@@ -26,6 +26,7 @@ if [[ "$mode" == play || -n "${RELEASE_TAG:-}" ]]; then
   fi
 fi
 
+export ORG_GRADLE_PROJECT_unsignedRelease=true
 flutter pub get --enforce-lockfile
 if [[ "$mode" == verify ]]; then
   flutter build apk --release --flavor direct --target-platform android-arm64

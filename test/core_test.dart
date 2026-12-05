@@ -309,7 +309,7 @@ void main() {
     final values =
         jsonDecode(
               File(
-                '../MyJellyfinClient/scripts/fixtures/webdav-addresses.json',
+                'test/support/webdav-addresses.json',
               ).readAsStringSync(),
             )
             as Map;

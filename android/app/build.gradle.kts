@@ -10,6 +10,7 @@ val releaseSigningFile = rootProject.file("key.properties")
 val releaseSigning = Properties().apply {
     if (releaseSigningFile.exists()) releaseSigningFile.inputStream().use { load(it) }
 }
+val unsignedRelease = providers.gradleProperty("unsignedRelease").orNull == "true"
 
 android {
     namespace = "app.altriayu.jellume"
@@ -67,7 +68,7 @@ android {
             }
         }
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (unsignedRelease) null else signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
