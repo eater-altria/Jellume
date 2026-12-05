@@ -34,7 +34,7 @@ if [[ "$mode" == verify ]]; then
   aapt="${ANDROID_HOME:?Install Android SDK}/build-tools/36.0.0/aapt"
   badging=$("$aapt" dump badging "$apk")
   [[ "$badging" == *"package: name='app.altriayu.jellume' versionCode='$version_code' versionName='$version_name'"* ]]
-  [[ "$badging" == *$'\n'"native-code: 'arm64-v8a'"$'\n'* || "$badging" == *$'\n'"native-code: 'arm64-v8a'" ]]
+  [[ "$(awk '/^native-code:/ {print}' <<< "$badging")" == "native-code: 'arm64-v8a'" ]]
 fi
 
 flutter build appbundle --release --flavor play --target-platform android-arm64
@@ -46,7 +46,7 @@ curl --fail --silent --show-error --location --retry 3 \
   https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar \
   --output "$bundletool"
 echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $bundletool" | shasum -a 256 -c -
-java -jar "$bundletool" validate --bundle="$aab"
+java -jar "$bundletool" validate --bundle="$aab" >/dev/null
 manifest() {
   java -jar "$bundletool" dump manifest --bundle="$aab" --xpath="$1"
 }

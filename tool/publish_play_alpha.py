@@ -40,8 +40,9 @@ def publish(token, bundle, version_code, notes):
     for kind in ('apks', 'bundles'):
         artifacts = request(token, 'GET', f'{edit}/{kind}').get(kind, [])
         used_versions.update(int(artifact['versionCode']) for artifact in artifacts)
-    if version_code <= max(used_versions, default=0):
-        raise ValueError(f'Build {version_code} must exceed the existing build {max(used_versions)}')
+    highest_version = max(used_versions, default=0)
+    if version_code <= highest_version:
+        raise ValueError(f'Build {version_code} must exceed the existing build {highest_version}')
 
     uploaded = request(token, 'POST', f'/upload{edit}/bundles?uploadType=media',
                        bundle.read_bytes(), 'application/octet-stream')
