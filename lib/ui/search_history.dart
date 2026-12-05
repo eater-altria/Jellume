@@ -12,6 +12,7 @@ import 'components.dart';
 import 'page_visibility.dart';
 import 'servers.dart';
 import 'disconnected_page.dart';
+import 'tv_mode.dart';
 
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
@@ -132,7 +133,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     final items = pager!.items;
     const gap = 14.0;
     final width = constraints.maxWidth - 36;
-    final columns = (width / 150).floor().clamp(2, 6);
+    final tv = TvMode.of(context);
+    final columns = (width / (tv ? 175 : 150)).floor().clamp(2, 6);
     final posterWidth = (width - gap * (columns - 1)) / columns;
     bool horizontal(MediaItem item) =>
         widget.history || item.isEpisode || item.type == 'MusicAlbum';
@@ -158,6 +160,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     );
     return CustomScrollView(
       controller: scroll,
+      scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         if (widget.history) SliverToBoxAdapter(child: pageTitle(context)),

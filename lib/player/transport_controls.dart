@@ -7,6 +7,7 @@ class PlaybackTransportControls extends StatelessWidget {
   final bool playing, showSwitch;
   final int rewindSeconds, forwardSeconds;
   final VoidCallback? onPlayPause, onPrevious, onNext, onRewind, onForward;
+  final FocusNode? playPauseFocusNode;
   final List<Widget> actions;
   const PlaybackTransportControls({
     super.key,
@@ -15,6 +16,7 @@ class PlaybackTransportControls extends StatelessWidget {
     required this.rewindSeconds,
     required this.forwardSeconds,
     this.onPlayPause,
+    this.playPauseFocusNode,
     this.onPrevious,
     this.onNext,
     this.onRewind,
@@ -51,6 +53,7 @@ class PlaybackTransportControls extends StatelessWidget {
               playing ? context.tr('暂停') : context.tr('播放'),
               playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
               onPlayPause,
+              focusNode: playPauseFocusNode,
             ),
             if (showSwitch)
               _button(
@@ -72,8 +75,17 @@ class PlaybackTransportControls extends StatelessWidget {
     ),
   );
 
-  Widget _button(String label, IconData icon, VoidCallback? action) =>
-      IconButton(tooltip: label, onPressed: action, icon: Icon(icon));
+  Widget _button(
+    String label,
+    IconData icon,
+    VoidCallback? action, {
+    FocusNode? focusNode,
+  }) => IconButton(
+    tooltip: label,
+    onPressed: action,
+    focusNode: focusNode,
+    icon: Icon(icon),
+  );
 
   Widget _seekButton(
     BuildContext context,

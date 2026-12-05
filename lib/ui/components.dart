@@ -15,6 +15,7 @@ import '../core/presentation.dart';
 import 'artwork_image.dart';
 import 'media_artwork_frame.dart';
 import 'theme.dart';
+import 'tv_mode.dart';
 import 'settings_material.dart';
 import 'playback_glass.dart';
 
@@ -162,6 +163,7 @@ class Glass extends StatelessWidget {
       );
     }
     final contrast = MediaQuery.highContrastOf(context);
+    final television = TvMode.isTelevision(context);
     final night = dark || isDark(context);
     final android = Theme.of(context).platform == TargetPlatform.android;
     final resolvedEffect = switch (effect) {
@@ -191,13 +193,16 @@ class Glass extends StatelessWidget {
     // package's minimal renderer otherwise starts another backdrop filter.
     final outerGlass = context
         .dependOnInheritedWidgetOfExactType<liquid.InheritedLiquidGlass>();
-    if (contrast ||
+    if (television ||
+        contrast ||
         resolvedEffect == GlassEffect.surface ||
         outerGlass?.avoidsRefraction == true) {
       return ClipRSuperellipse(
         borderRadius: BorderRadius.circular(radius),
         child: DecoratedBox(
-          decoration: glassDecoration(context, dark: dark, radius: radius),
+          decoration: television && !contrast
+              ? tvSurfaceDecoration(context, dark: dark, radius: radius)
+              : glassDecoration(context, dark: dark, radius: radius),
           child: content,
         ),
       );
@@ -287,7 +292,7 @@ class ArtworkControlGlass extends StatelessWidget {
       Theme.of(context).colorScheme.surfaceTint,
       .08,
     )!;
-    if (MediaQuery.highContrastOf(context)) {
+    if (TvMode.isTelevision(context) || MediaQuery.highContrastOf(context)) {
       return Material(
         color: Colors.white,
         shape: StadiumBorder(side: BorderSide(color: foreground(context))),
@@ -397,7 +402,7 @@ class Ambient extends StatelessWidget {
     children: [
       if (settingsBackground)
         const SettingsBackdrop()
-      else if (contentBackground)
+      else if (contentBackground && !(_detail && TvMode.isTelevision(context)))
         ColoredBox(
           color: CupertinoDynamicColor.resolve(
             _detail && !MediaQuery.highContrastOf(context)
@@ -417,7 +422,9 @@ class Ambient extends StatelessWidget {
             ),
           ),
         ),
-      if (projectedLight && !MediaQuery.highContrastOf(context))
+      if (projectedLight &&
+          !TvMode.isTelevision(context) &&
+          !MediaQuery.highContrastOf(context))
         RepaintBoundary(
           child: DecoratedBox(
             decoration: BoxDecoration(
@@ -464,7 +471,8 @@ class Ambient extends StatelessWidget {
             ),
           ),
         ),
-      if (image != null &&
+      if (!TvMode.isTelevision(context) &&
+          image != null &&
           AppScope.select(
             context,
             (s) => s.flag('showPreviewImage'),
@@ -775,6 +783,7 @@ class GlassHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
       child: liquid.GlassBackdropGroup(
         enabled:
+            !TvMode.isTelevision(context) &&
             Theme.of(context).platform == TargetPlatform.android &&
             actions.isNotEmpty &&
             ModalRoute.of(context)?.impliesAppBarDismissal == true,
@@ -1062,6 +1071,8 @@ Future<T?> sheet<T>(
 }) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
+  enableDrag: !TvMode.of(context),
+  sheetAnimationStyle: TvMode.animationStyleOf(context),
   useSafeArea: true,
   backgroundColor: Colors.transparent,
   barrierColor: effect == GlassEffect.panel
@@ -1098,12 +1109,13 @@ Future<T?> sheet<T>(
 /// selected tint are painted locally, so a row of options costs one filter.
 class GlassOptionButton extends StatelessWidget {
   final String label;
-  final bool selected;
+  final bool selected, autofocus;
   final VoidCallback? onPressed;
   const GlassOptionButton(
     this.label, {
     super.key,
     required this.selected,
+    this.autofocus = false,
     this.onPressed,
   });
 
@@ -1114,6 +1126,7 @@ class GlassOptionButton extends StatelessWidget {
     return Semantics(
       selected: selected,
       child: TextButton(
+        autofocus: autofocus,
         onPressed: onPressed,
         style:
             TextButton.styleFrom(
@@ -1308,13 +1321,18 @@ double _captionExtent(TextScaler scale) {
 /// but only new posters entering the cache extent need a widget build.
 class MediaGridDelegate extends SliverGridDelegate {
   final double captionExtent;
+  final double targetWidth;
   MediaGridDelegate(BuildContext context)
-    : captionExtent = _captionExtent(MediaQuery.textScalerOf(context));
+    : captionExtent = _captionExtent(MediaQuery.textScalerOf(context)),
+      targetWidth = TvMode.of(context) ? 175 : 150;
 
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
     const gap = 14.0;
-    final columns = (constraints.crossAxisExtent / 150).floor().clamp(2, 6);
+    final columns = (constraints.crossAxisExtent / targetWidth).floor().clamp(
+      2,
+      6,
+    );
     final width = (constraints.crossAxisExtent - (columns - 1) * gap) / columns;
     return SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: columns,
@@ -1326,7 +1344,8 @@ class MediaGridDelegate extends SliverGridDelegate {
 
   @override
   bool shouldRelayout(MediaGridDelegate oldDelegate) =>
-      captionExtent != oldDelegate.captionExtent;
+      captionExtent != oldDelegate.captionExtent ||
+      targetWidth != oldDelegate.targetWidth;
 }
 
 class PressableCard extends StatelessWidget {
@@ -1341,18 +1360,23 @@ class PressableCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => CupertinoButton(
-    padding: EdgeInsets.zero,
-    minimumSize: Size.zero,
-    alignment: AlignmentDirectional.topStart,
-    pressedOpacity: .72,
-    onPressed: onTap,
-    onLongPress: onLongPress,
-    child: DefaultTextStyle(
-      style: DefaultTextStyle.of(context).style,
-      child: child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    if (TvMode.of(context)) {
+      return TvAction(onPressed: onTap, child: child);
+    }
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: Size.zero,
+      alignment: AlignmentDirectional.topStart,
+      pressedOpacity: .72,
+      onPressed: onTap,
+      onLongPress: onLongPress,
+      child: DefaultTextStyle(
+        style: DefaultTextStyle.of(context).style,
+        child: child,
+      ),
+    );
+  }
 }
 
 class MediaCard extends StatelessWidget {

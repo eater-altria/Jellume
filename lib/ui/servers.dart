@@ -9,6 +9,7 @@ import '../core/state.dart';
 import 'components.dart';
 import 'disconnected_page.dart';
 import 'theme.dart';
+import 'tv_mode.dart';
 
 class ServersPage extends StatelessWidget {
   final void Function(Server) open;
@@ -139,6 +140,7 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
               Navigator.pop(context);
               final confirmed = await showDialog<bool>(
                 context: context,
+                animationStyle: TvMode.animationStyleOf(context),
                 barrierDismissible: false,
                 builder: (context) => GlassConfirmation(
                   title: Text(context.tr('删除服务器连接？')),
@@ -242,6 +244,36 @@ class _ServerFormState extends State<ServerForm> {
     }
   }
 
+  Widget _field({
+    required TextEditingController controller,
+    required InputDecoration decoration,
+    TextInputType? keyboardType,
+    bool obscureText = false,
+    FormFieldValidator<String>? validator,
+    ValueChanged<String>? onSubmitted,
+  }) {
+    final tv = TvMode.of(context);
+    final field = TextFormField(
+      controller: controller,
+      enabled: !busy,
+      keyboardType: keyboardType,
+      obscureText: obscureText,
+      autocorrect: keyboardType != TextInputType.url && controller != username,
+      decoration: decoration,
+      validator: validator,
+      onFieldSubmitted: onSubmitted,
+    );
+    if (!tv) return field;
+    return TvKeyboardTarget(
+      label: decoration.labelText!,
+      controller: controller,
+      enabled: !busy,
+      keyboardType: keyboardType,
+      obscureText: obscureText,
+      child: field,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     child: Form(
@@ -268,6 +300,8 @@ class _ServerFormState extends State<ServerForm> {
                         child: GlassOptionButton(
                           entry.value,
                           selected: protocol == entry.key,
+                          autofocus:
+                              TvMode.of(context) && protocol == entry.key,
                           onPressed: busy
                               ? null
                               : () => setState(() => protocol = entry.key),
@@ -277,9 +311,8 @@ class _ServerFormState extends State<ServerForm> {
                   ],
                 ),
                 const SizedBox(height: 18),
-                TextFormField(
+                _field(
                   controller: name,
-                  enabled: !busy,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(CupertinoIcons.tag, size: 19),
                     labelText: context.tr('名称'),
@@ -287,12 +320,9 @@ class _ServerFormState extends State<ServerForm> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                TextFormField(
+                _field(
                   controller: address,
-                  enabled: !busy,
                   keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  textCapitalization: TextCapitalization.none,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(CupertinoIcons.link, size: 19),
                     labelText: context.tr('服务器地址'),
@@ -308,10 +338,8 @@ class _ServerFormState extends State<ServerForm> {
                   },
                 ),
                 const SizedBox(height: 16),
-                TextFormField(
+                _field(
                   controller: username,
-                  enabled: !busy,
-                  autocorrect: false,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(CupertinoIcons.person, size: 19),
                     labelText: context.tr('用户名'),
@@ -321,24 +349,27 @@ class _ServerFormState extends State<ServerForm> {
                       : null,
                 ),
                 const SizedBox(height: 16),
-                TextFormField(
+                _field(
                   controller: password,
-                  enabled: !busy,
                   obscureText: obscure,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(CupertinoIcons.lock, size: 19),
                     labelText: context.tr('密码'),
-                    suffixIcon: IconButton(
-                      tooltip: obscure
-                          ? context.tr('显示密码')
-                          : context.tr('隐藏密码'),
-                      icon: Icon(
-                        obscure ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
-                      ),
-                      onPressed: () => setState(() => obscure = !obscure),
-                    ),
+                    suffixIcon: TvMode.of(context)
+                        ? null
+                        : IconButton(
+                            tooltip: obscure
+                                ? context.tr('显示密码')
+                                : context.tr('隐藏密码'),
+                            icon: Icon(
+                              obscure
+                                  ? CupertinoIcons.eye
+                                  : CupertinoIcons.eye_slash,
+                            ),
+                            onPressed: () => setState(() => obscure = !obscure),
+                          ),
                   ),
-                  onFieldSubmitted: (_) => submit(),
+                  onSubmitted: (_) => submit(),
                 ),
                 if (widget.existing?.importedSession == true ||
                     widget.loginAsNewDevice)

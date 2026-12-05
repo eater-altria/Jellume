@@ -15,6 +15,7 @@ import '../l10n/strings.dart';
 import 'page_visibility.dart';
 import '../export/poster_renderer.dart';
 import 'components.dart';
+import 'tv_mode.dart';
 
 class LibraryPosterExportPage extends StatefulWidget {
   final Server server;
@@ -363,24 +364,41 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     ],
   );
 
+  Widget _countField() {
+    final enabled = _canEdit && !_allInOne;
+    final label = context.tr('每张长图包含');
+    final formatters = [FilteringTextInputFormatter.digitsOnly];
+    final field = TextField(
+      key: const ValueKey('poster-count'),
+      controller: _count,
+      enabled: enabled,
+      keyboardType: TextInputType.number,
+      textInputAction: TextInputAction.done,
+      onTapOutside: (_) => FocusScope.of(context).unfocus(),
+      inputFormatters: formatters,
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: context.tr('部'),
+        errorText: _itemsPerFile <= 0 ? context.tr('请输入大于 0 的整数') : null,
+      ),
+      onChanged: (_) => setState(_discardResult),
+    );
+    if (!TvMode.of(context)) return field;
+    return TvKeyboardTarget(
+      label: label,
+      controller: _count,
+      enabled: enabled,
+      keyboardType: TextInputType.number,
+      inputFormatters: formatters,
+      onSubmitted: (_) => setState(_discardResult),
+      child: field,
+    );
+  }
+
   Widget _splitGroup() => _ExportGroup(
     title: context.tr('拆分方式'),
     children: [
-      TextField(
-        key: const ValueKey('poster-count'),
-        controller: _count,
-        enabled: _canEdit && !_allInOne,
-        keyboardType: TextInputType.number,
-        textInputAction: TextInputAction.done,
-        onTapOutside: (_) => FocusScope.of(context).unfocus(),
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: InputDecoration(
-          labelText: context.tr('每张长图包含'),
-          suffixText: context.tr('部'),
-          errorText: _itemsPerFile <= 0 ? context.tr('请输入大于 0 的整数') : null,
-        ),
-        onChanged: (_) => setState(_discardResult),
-      ),
+      _countField(),
       Wrap(
         spacing: 8,
         runSpacing: 4,

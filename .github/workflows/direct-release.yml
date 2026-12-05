@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build unsigned Direct APK
+    name: Build unsigned Direct APKs
     if: github.repository == 'eater-altria/Jellume' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -22,7 +22,8 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version_name: ${{ steps.version.outputs.version_name }}
       version_code: ${{ steps.version.outputs.version_code }}
-      aot_sha256: ${{ steps.apk.outputs.aot_sha256 }}
+      aot_sha256_arm64: ${{ steps.apk.outputs.aot_sha256_arm64 }}
+      aot_sha256_armv7: ${{ steps.apk.outputs.aot_sha256_armv7 }}
       artifact: ${{ steps.apk.outputs.artifact }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -37,19 +38,15 @@ jobs:
         with:
           android: 'true'
       - run: flutter pub get --enforce-lockfile
-      - name: Build and verify the unsigned APK
+      - name: Build and verify the unsigned ARM64 and ARMv7 APKs
         id: apk
         env:
-          ORG_GRADLE_PROJECT_unsignedRelease: 'true'
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
-          flutter build apk --release --flavor direct --target-platform android-arm64
-          python3 tool/verify_android_release.py
-          apk=build/app/outputs/flutter-apk/app-direct-release.apk
-          aot_sha256=$(unzip -p "$apk" lib/arm64-v8a/libapp.so | sha256sum | cut -d' ' -f1)
-          mkdir -p "$RUNNER_TEMP/direct-input"
-          cp "$apk" "$RUNNER_TEMP/direct-input/unsigned.apk"
-          cp pubspec.yaml "$RUNNER_TEMP/direct-input/pubspec.yaml"
-          echo "aot_sha256=$aot_sha256" >> "$GITHUB_OUTPUT"
+          staging="$RUNNER_TEMP/direct-input"
+          bash tool/ci_build_direct_apks.sh "$staging" "$VERSION_NAME" "$VERSION_CODE"
+          cp pubspec.yaml "$staging/pubspec.yaml"
           echo "artifact=direct-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -59,7 +56,7 @@ jobs:
           retention-days: 1
 
   release:
-    name: Sign and publish Direct APK
+    name: Sign and publish Direct APKs
     needs: build
     if: github.repository == 'eater-altria/Jellume' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
@@ -84,7 +81,7 @@ jobs:
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: .tmp/direct-build
-      - name: Sign with the original Direct key and verify the artifact
+      - name: Sign with the original Direct key and verify both APKs
         run: bash tool/ci_sign_direct_apk.sh
         env:
           DIRECT_KEYSTORE_BASE64: ${{ secrets.DIRECT_KEYSTORE_BASE64 }}
@@ -93,7 +90,8 @@ jobs:
           DIRECT_SIGNING_CERT_SHA256: ${{ vars.DIRECT_SIGNING_CERT_SHA256 }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
           VERSION_CODE: ${{ needs.build.outputs.version_code }}
-          AOT_SHA256: ${{ needs.build.outputs.aot_sha256 }}
+          AOT_SHA256_ARM64: ${{ needs.build.outputs.aot_sha256_arm64 }}
+          AOT_SHA256_ARMV7: ${{ needs.build.outputs.aot_sha256_armv7 }}
       - name: Publish the signed GitHub release
         run: bash tool/publish_direct_release.sh
         env:

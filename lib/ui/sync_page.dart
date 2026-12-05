@@ -11,6 +11,7 @@ import 'components.dart';
 import 'servers.dart';
 import 'settings_material.dart';
 import 'theme.dart';
+import 'tv_mode.dart';
 
 class SyncPage extends StatefulWidget {
   const SyncPage({super.key});
@@ -82,6 +83,7 @@ class _SyncPageState extends State<SyncPage> {
     final material = MaterialLocalizations.of(context);
     return showDialog<String>(
       context: context,
+      animationStyle: TvMode.animationStyleOf(context),
       builder: (ctx) => SimpleDialog(
         title: Text(context.tr('选择要恢复的备份')),
         children: [
@@ -151,6 +153,7 @@ class _SyncPageState extends State<SyncPage> {
       setState(() => status = (StatusKind.info, '配置已读取，请确认预览'));
       final confirm = await showDialog<bool>(
         context: context,
+        animationStyle: TvMode.animationStyleOf(context),
         barrierDismissible: false,
         builder: (context) => GlassConfirmation(
           title: Text(upload ? context.tr('确认上传？') : context.tr('确认恢复？')),
@@ -317,26 +320,52 @@ class _SyncPageState extends State<SyncPage> {
     super.dispose();
   }
 
-  Widget secretField(
+  Widget backupField(
     TextEditingController controller,
-    String label,
-    bool hidden,
-    VoidCallback toggle,
-  ) => TextField(
-    controller: controller,
-    enabled: !busy,
-    obscureText: hidden,
-    autocorrect: false,
-    enableSuggestions: false,
-    decoration: InputDecoration(
-      labelText: label,
-      suffixIcon: IconButton(
-        tooltip: hidden ? context.tr('显示密码') : context.tr('隐藏密码'),
-        icon: Icon(hidden ? CupertinoIcons.eye : CupertinoIcons.eye_slash),
-        onPressed: busy ? null : toggle,
+    String label, {
+    String? hint,
+    TextInputType? keyboardType,
+    bool hidden = false,
+    VoidCallback? toggle,
+  }) {
+    final tv = TvMode.of(context);
+    final visibility = toggle == null
+        ? null
+        : IconButton(
+            tooltip: hidden ? context.tr('显示密码') : context.tr('隐藏密码'),
+            icon: Icon(hidden ? CupertinoIcons.eye : CupertinoIcons.eye_slash),
+            onPressed: busy ? null : toggle,
+          );
+    final field = TextField(
+      controller: controller,
+      enabled: !busy,
+      obscureText: hidden,
+      autocorrect: toggle == null,
+      enableSuggestions: toggle == null,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        suffixIcon: tv ? null : visibility,
       ),
-    ),
-  );
+    );
+    if (!tv) return field;
+    final target = TvKeyboardTarget(
+      label: label,
+      controller: controller,
+      keyboardType: keyboardType,
+      obscureText: hidden,
+      enabled: !busy,
+      child: field,
+    );
+    if (visibility == null) return target;
+    return Row(
+      children: [
+        Expanded(child: target),
+        const SizedBox(width: 8),
+        visibility,
+      ],
+    );
+  }
 
   Widget failedCheck(Server server, Object failure) {
     final expired = failure is ApiException && failure.status == 401;
@@ -405,10 +434,8 @@ class _SyncPageState extends State<SyncPage> {
                           status = null;
                           failures = {};
                         });
-                        await AppScope.read(context).preferences.setString(
-                          'cloudBackup/provider',
-                          item.name,
-                        );
+                        await AppScope.read(context).preferences
+                            .setString('cloudBackup/provider', item.name);
                       },
               ),
           ],
@@ -433,34 +460,28 @@ class _SyncPageState extends State<SyncPage> {
           padding: const EdgeInsets.all(16),
           children: [
             if (provider == BackupProvider.webDav) ...[
-              TextField(
-                controller: directory,
-                enabled: !busy,
-                decoration: InputDecoration(
-                  labelText: context.tr('WebDAV 目录'),
-                  hintText: 'https://dav.example.com/folder',
-                ),
+              backupField(
+                directory,
+                context.tr('WebDAV 目录'),
+                hint: 'https://dav.example.com/folder',
+                keyboardType: TextInputType.url,
               ),
               const SizedBox(height: 16),
-              TextField(
-                controller: user,
-                enabled: !busy,
-                decoration: InputDecoration(labelText: context.tr('WebDAV 账号')),
-              ),
+              backupField(user, context.tr('WebDAV 账号')),
               const SizedBox(height: 16),
-              secretField(
+              backupField(
                 password,
                 context.tr('WebDAV 密码'),
-                hidePassword,
-                () => setState(() => hidePassword = !hidePassword),
+                hidden: hidePassword,
+                toggle: () => setState(() => hidePassword = !hidePassword),
               ),
               const SizedBox(height: 16),
             ],
-            secretField(
+            backupField(
               passphrase,
               context.tr('加密口令（至少 10 字符）'),
-              hidePassphrase,
-              () => setState(() => hidePassphrase = !hidePassphrase),
+              hidden: hidePassphrase,
+              toggle: () => setState(() => hidePassphrase = !hidePassphrase),
             ),
           ],
         ),

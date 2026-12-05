@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify ARM64 release builds
+    name: Verify Android release builds
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -35,7 +35,7 @@ jobs:
       - uses: ./.github/actions/setup-flutter
         with:
           android: 'true'
-      - name: Build and verify Direct APK and Play AAB
+      - name: Build and verify Direct APKs and Play AAB
         run: bash tool/ci_android_release.sh verify
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -14,6 +15,7 @@ import '../ui/components.dart';
 import '../ui/playback_glass.dart';
 import '../ui/detail.dart';
 import '../ui/theme.dart';
+import '../ui/tv_mode.dart';
 import 'danmaku.dart';
 import 'dlna.dart';
 import 'dlna_widgets.dart';
@@ -65,6 +67,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   int openMenus = 0;
   bool switching = false, gestureDragging = false;
   Timer? hide;
+  final _tvScreenFocus = FocusNode(debugLabel: 'TV playback');
+  final _tvTransportFocus = FocusNode(debugLabel: 'TV play/pause');
+  bool _tv = false;
+  bool _dlnaCastingEnabled = false;
   bool controls = true,
       menuOpen = false,
       landscape = false,
@@ -104,13 +110,22 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final television = TvMode.of(context);
+    _dlnaCastingEnabled =
+        !TvMode.isTelevision(context) &&
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
     final host = Theme.of(context);
     if (!identical(host, _hostTheme)) {
       _hostTheme = host;
-      _playbackTheme = playbackTheme(host);
+      final base = playbackTheme(host);
+      _playbackTheme = television ? tvTheme(base) : base;
     }
 
     if (session != null) return;
+    _tv = television;
+    if (_tv) controls = false;
     final app = AppScope.select(context, (s) => s.settings)!;
     queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
       ..addListener(update)
@@ -126,7 +141,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           )
           ..addListener(update)
           ..open();
-    if (app.flag('autoFullscreenOnPlay')) fullscreen();
+    if (!_tv && app.flag('autoFullscreenOnPlay')) fullscreen();
     if (app.flag('danmakuEnabled')) loadDanmaku();
     armHide();
   }
@@ -167,7 +182,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> cast() async {
     final current = session;
-    if (current == null || !current.ready || menuOpen || switching || exiting) {
+    if (!_dlnaCastingEnabled ||
+        current == null ||
+        !current.ready ||
+        menuOpen ||
+        switching ||
+        exiting) {
       return;
     }
     final account = current.app.activeId;
@@ -181,6 +201,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         effect: GlassEffect.playback,
       );
       if (mounted &&
+          _dlnaCastingEnabled &&
           tv != null &&
           session == current &&
           current.app.activeId == account &&
@@ -216,6 +237,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void armHide() {
     hide?.cancel();
+    if (_tv) return;
     final seconds = session?.app.value('autoHideControlsSeconds') ?? 3;
     if (seconds <= 0) return;
     hide = Timer(Duration(milliseconds: (seconds * 1000).round()), () {
@@ -234,6 +256,72 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     armHide();
   }
 
+  bool get _canControlTvPlayback =>
+      session != null &&
+      session!.ready &&
+      !session!.closed &&
+      session!.error == null &&
+      !switching &&
+      !exiting &&
+      casting == null;
+
+  void _hideTvControls() {
+    setState(() => controls = false);
+    _tvScreenFocus.requestFocus();
+  }
+
+  KeyEventResult _handleTvKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    final mediaKey =
+        key == LogicalKeyboardKey.mediaPlayPause ||
+        key == LogicalKeyboardKey.mediaPlay ||
+        key == LogicalKeyboardKey.mediaPause;
+    final select =
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.gameButtonA;
+    final surfaceKey =
+        node.hasPrimaryFocus &&
+        (select ||
+            key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown);
+    if (!_canControlTvPlayback || (!mediaKey && !surfaceKey)) {
+      return KeyEventResult.ignored;
+    }
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.handled;
+    }
+
+    final s = session!;
+    if (mediaKey || select) {
+      if (event is KeyDownEvent) {
+        if (key == LogicalKeyboardKey.mediaPlay) {
+          unawaited(s.player.play());
+        } else if (key == LogicalKeyboardKey.mediaPause) {
+          unawaited(s.player.pause());
+        } else {
+          unawaited(s.player.playOrPause());
+        }
+      }
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      final forward = key == LogicalKeyboardKey.arrowRight;
+      final seconds = s.app.value(forward ? 'forwardSeconds' : 'rewindSeconds');
+      final offset = Duration(milliseconds: (seconds * 1000).round());
+      unawaited(s.seek(s.player.state.position + (forward ? offset : -offset)));
+    } else if (event is KeyDownEvent) {
+      setState(() => controls = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && controls && _canControlTvPlayback) {
+          _tvTransportFocus.requestFocus();
+        }
+      });
+    }
+    return KeyEventResult.handled;
+  }
+
   Future<void> exit() async {
     if (exiting) return;
     exiting = true;
@@ -249,8 +337,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     try {
       await brightness.close();
     } catch (_) {}
-    await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!_tv) {
+      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     if (!mounted) return;
     final route = ModalRoute.of(context);
     if (route?.isCurrent == true) {
@@ -296,10 +386,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           SheetHeader(title),
           Flexible(
             child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: children,
-              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: children),
             ),
           ),
           const SizedBox(height: 16),
@@ -537,8 +624,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> adjacent(int direction) async {
     final target = queue?.adjacent(direction);
+    if (target != null) await _switchTo(target);
+  }
+
+  Future<void> _switchTo(MediaItem target) async {
     final old = session;
-    if (target == null || old == null || switching || exiting) return;
+    if (target.id == item.id || old == null || switching || exiting) return;
     final rate = previousRate ?? old.player.state.rate;
     setState(() {
       switching = true;
@@ -607,6 +698,31 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
+  void _tvEpisodes() {
+    final episodes = queue!.items;
+    menu(context.tr('剧集'), [
+      SizedBox(
+        height: MediaQuery.sizeOf(context).height * .58,
+        child: ListView.builder(
+          itemCount: episodes.length,
+          itemBuilder: (context, index) {
+            final episode = episodes[index];
+            final selected = episode.id == item.id;
+            return ListTile(
+              autofocus: index == 0,
+              title: Text(episode.localizedDisplayTitle(context.strings)),
+              trailing: selected ? const Icon(CupertinoIcons.checkmark) : null,
+              onTap: () {
+                Navigator.pop(context);
+                unawaited(_switchTo(episode));
+              },
+            );
+          },
+        ),
+      ),
+    ]);
+  }
+
   void more() => menu(context.tr('播放设置'), [
     ListTile(
       leading: const Icon(CupertinoIcons.speedometer),
@@ -632,6 +748,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         subtitles();
       },
     ),
+    if (_tv && (queue?.items.length ?? 0) > 1)
+      ListTile(
+        leading: const Icon(CupertinoIcons.list_bullet),
+        title: Text(context.tr('剧集')),
+        onTap: () {
+          Navigator.pop(context);
+          _tvEpisodes();
+        },
+      ),
     ListTile(
       leading: const Icon(CupertinoIcons.rectangle_stack),
       title: Text(context.tr('媒体版本与码率')),
@@ -723,20 +848,23 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           Expanded(
             child: ListenableBuilder(
               listenable: volume,
-              builder: (context, _) => Slider(
-                key: const ValueKey('system-volume-slider'),
-                value: volume.value ?? 0,
-                max: 100,
-                label: '${(volume.value ?? 0).round()}%',
-                onChanged: volume.value == null
-                    ? null
-                    : (v) {
-                        volume.set(v).catchError((Object _) {
-                          if (context.mounted && !exiting) {
-                            toast(context, context.tr('调节失败，请重试'));
-                          }
-                        });
-                      },
+              builder: (context, _) => tvSliderNavigation(
+                context,
+                Slider(
+                  key: const ValueKey('system-volume-slider'),
+                  value: volume.value ?? 0,
+                  max: 100,
+                  label: '${(volume.value ?? 0).round()}%',
+                  onChanged: volume.value == null
+                      ? null
+                      : (v) {
+                          volume.set(v).catchError((Object _) {
+                            if (context.mounted && !exiting) {
+                              toast(context, context.tr('调节失败，请重试'));
+                            }
+                          });
+                        },
+                ),
               ),
             ),
           ),
@@ -747,6 +875,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     hide?.cancel();
+    _tvScreenFocus.dispose();
+    _tvTransportFocus.dispose();
     WidgetsBinding.instance.removeObserver(this);
     playbackWindow.removeListener(windowChanged);
     playbackWindow.dispose();
@@ -760,15 +890,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     brightness.close().catchError((Object _) {});
     session?.removeListener(update);
     session?.dispose();
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (!_tv) {
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Theme(
     data: _playbackTheme,
-    child: Builder(builder: _buildPlayer),
+    child: _tv
+        ? Focus(
+            autofocus: true,
+            focusNode: _tvScreenFocus,
+            onKeyEvent: _handleTvKey,
+            child: Builder(builder: _buildPlayer),
+          )
+        : Builder(builder: _buildPlayer),
   );
 
   Widget _titleLogo(BuildContext context, PlaybackSession session) {
@@ -804,7 +943,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) unawaited(exit());
+        if (popped) return;
+        if (_tv && controls && _canControlTvPlayback) {
+          _hideTvControls();
+        } else {
+          unawaited(exit());
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -848,7 +992,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         opacity: s.app.value('danmakuOpacity'),
                       ),
                     ),
-                  if (localControls)
+                  if (localControls && !_tv)
                     IgnorePointer(
                       ignoring: switching || exiting,
                       child: PlaybackGestureSurface(
@@ -924,7 +1068,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         retry: () => s.open(),
                       ),
                     ),
-                  if (localControls && (controls || s.error != null || s.loading))
+                  if (localControls &&
+                      (controls || s.error != null || s.loading))
                     PlaybackTopBar(
                       onClose: exit,
                       titleLogo: _titleLogo(context, s),
@@ -936,14 +1081,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       child: Align(
                         alignment: Alignment.bottomCenter,
                         child: Padding(
-                          padding: const EdgeInsets.all(12),
+                          padding: EdgeInsets.all(_tv ? 28 : 12),
                           child: PlaybackGlass.controls(
                             radius: 26,
                             padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
                             child: LayoutBuilder(
                               builder: (context, c) {
-                                final rewindSeconds = s.app.value('rewindSeconds').round();
-                                final forwardSeconds = s.app.value('forwardSeconds').round();
+                                final rewindSeconds = s.app
+                                    .value('rewindSeconds')
+                                    .round();
+                                final forwardSeconds = s.app
+                                    .value('forwardSeconds')
+                                    .round();
                                 return Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -989,47 +1138,55 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                         overlayRadius: 14,
                                                       ),
                                                 ),
-                                                child: Slider(
-                                                  value: duration <= 0
-                                                      ? 0
-                                                      : progress.clamp(
-                                                          0,
-                                                          duration,
+                                                child: tvSliderNavigation(
+                                                  context,
+                                                  Slider(
+                                                    value: duration <= 0
+                                                        ? 0
+                                                        : progress.clamp(
+                                                            0,
+                                                            duration,
+                                                          ),
+                                                    max: duration <= 0
+                                                        ? 1
+                                                        : duration,
+                                                    secondaryTrackValue:
+                                                        duration <= 0
+                                                        ? 0
+                                                        : state
+                                                              .buffer
+                                                              .inMilliseconds
+                                                              .toDouble()
+                                                              .clamp(
+                                                                0,
+                                                                duration,
+                                                              ),
+                                                    activeColor: accent,
+                                                    secondaryActiveColor: accent
+                                                        .withValues(alpha: .38),
+                                                    inactiveColor: accent
+                                                        .withValues(alpha: .18),
+                                                    onChangeStart: (_) {
+                                                      hide?.cancel();
+                                                    },
+                                                    onChanged: duration <= 0
+                                                        ? null
+                                                        : (value) => setState(
+                                                            () => drag = value,
+                                                          ),
+                                                    onChangeEnd: (value) {
+                                                      s.seek(
+                                                        Duration(
+                                                          milliseconds: value
+                                                              .round(),
                                                         ),
-                                                  max: duration <= 0
-                                                      ? 1
-                                                      : duration,
-                                                  secondaryTrackValue:
-                                                      duration <= 0
-                                                      ? 0
-                                                      : state
-                                                            .buffer
-                                                            .inMilliseconds
-                                                            .toDouble()
-                                                            .clamp(0, duration),
-                                                  activeColor: accent,
-                                                  secondaryActiveColor: accent
-                                                      .withValues(alpha: .38),
-                                                  inactiveColor: accent
-                                                      .withValues(alpha: .18),
-                                                  onChangeStart: (_) {
-                                                    hide?.cancel();
-                                                  },
-                                                  onChanged: duration <= 0
-                                                      ? null
-                                                      : (value) => setState(
-                                                          () => drag = value,
-                                                        ),
-                                                  onChangeEnd: (value) {
-                                                    s.seek(
-                                                      Duration(
-                                                        milliseconds: value
-                                                            .round(),
-                                                      ),
-                                                    );
-                                                    setState(() => drag = null);
-                                                    armHide();
-                                                  },
+                                                      );
+                                                      setState(
+                                                        () => drag = null,
+                                                      );
+                                                      armHide();
+                                                    },
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1045,6 +1202,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                       },
                                     ),
                                     PlaybackTransportControls(
+                                      playPauseFocusNode: _tv
+                                          ? _tvTransportFocus
+                                          : null,
                                       playing: state!.playing,
                                       rewindSeconds: rewindSeconds,
                                       forwardSeconds: forwardSeconds,
@@ -1072,30 +1232,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             },
                                       onRewind:
                                           !switching &&
-                                              (s.app.flag('showSkipButtons') ||
+                                              (_tv ||
+                                                  s.app.flag(
+                                                    'showSkipButtons',
+                                                  ) ||
                                                   c.maxWidth > 600)
                                           ? () {
                                               s.seek(
                                                 s.player.state.position -
-                                                    Duration(seconds: rewindSeconds),
+                                                    Duration(
+                                                      seconds: rewindSeconds,
+                                                    ),
                                               );
                                               activity();
                                             }
                                           : null,
                                       onForward:
                                           !switching &&
-                                              (s.app.flag('showSkipButtons') ||
+                                              (_tv ||
+                                                  s.app.flag(
+                                                    'showSkipButtons',
+                                                  ) ||
                                                   c.maxWidth > 600)
                                           ? () {
                                               s.seek(
                                                 s.player.state.position +
-                                                    Duration(seconds: forwardSeconds),
+                                                    Duration(
+                                                      seconds: forwardSeconds,
+                                                    ),
                                               );
                                               activity();
                                             }
                                           : null,
                                       actions: [
-                                        if (playbackWindow.supported)
+                                        if (!_tv && playbackWindow.supported)
                                           IconButton(
                                             tooltip: context.tr('小窗播放'),
                                             onPressed:
@@ -1127,7 +1297,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                                 : CupertinoIcons.bubble_left,
                                           ),
                                         ),
-                                        if (c.maxWidth > 500)
+                                        if (_tv || c.maxWidth > 500)
                                           IconButton(
                                             tooltip: context.tr('字幕'),
                                             onPressed: subtitles,
@@ -1142,22 +1312,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                             CupertinoIcons.ellipsis,
                                           ),
                                         ),
-                                        if (MediaQuery.orientationOf(context) ==
-                                            Orientation.landscape)
+                                        if (_dlnaCastingEnabled &&
+                                            MediaQuery.orientationOf(context) ==
+                                                Orientation.landscape)
                                           IconButton(
                                             tooltip: context.tr('DLNA 投屏'),
-                                            onPressed: s.ready && s.error == null
+                                            onPressed:
+                                                s.ready && s.error == null
                                                 ? cast
                                                 : null,
                                             icon: const Icon(Icons.cast),
                                           ),
-                                        IconButton(
-                                          tooltip: context.tr('横竖屏切换'),
-                                          onPressed: fullscreen,
-                                          icon: const Icon(
-                                            CupertinoIcons.fullscreen,
+                                        if (!_tv)
+                                          IconButton(
+                                            tooltip: context.tr('横竖屏切换'),
+                                            onPressed: fullscreen,
+                                            icon: const Icon(
+                                              CupertinoIcons.fullscreen,
+                                            ),
                                           ),
-                                        ),
                                       ],
                                     ),
                                   ],

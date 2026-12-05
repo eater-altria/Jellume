@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
+import 'tv_mode.dart';
 
 // Playback uses the controls and colours that preceded the browsing redesign.
 ThemeData playbackTheme(ThemeData host) {
@@ -83,7 +84,34 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
 
   @override
   Widget build(BuildContext context) {
+    final content = glassForeground(
+      context,
+      widget.dark,
+      Material(
+        type: MaterialType.transparency,
+        child: Padding(padding: widget.padding, child: widget.child),
+      ),
+    );
     final reduced = MediaQuery.highContrastOf(context);
+    if (TvMode.isTelevision(context)) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(widget.radius),
+        child: DecoratedBox(
+          decoration: reduced
+              ? _playbackDecoration(
+                  context,
+                  radius: widget.radius,
+                  dark: widget.dark,
+                )
+              : tvSurfaceDecoration(
+                  context,
+                  radius: widget.radius,
+                  dark: widget.dark,
+                ),
+          child: content,
+        ),
+      );
+    }
     ui.ImageFilter filter = widget._overVideo
         ? _controlBlur
         : widget.prominent
@@ -150,14 +178,7 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
               overVideo: widget._overVideo,
               refracts: refracts,
             ),
-            child: glassForeground(
-              context,
-              widget.dark,
-              Material(
-                type: MaterialType.transparency,
-                child: Padding(padding: widget.padding, child: widget.child),
-              ),
-            ),
+            child: content,
           ),
         ),
       ),

@@ -40,6 +40,8 @@ Jellume 是免费的 iOS 和 Android 客户端，用 Flutter 开发，通过 med
 
 ### DLNA 投屏
 
+DLNA 投屏发送只在 Android 和 iOS 移动端提供。
+
 横屏播放时，点「更多播放设置」和「横竖屏切换」之间的投屏图标，选择同一局域网内已开启 DLNA 接收的电视。原片由手机中转，投屏期间请保持播放器在前台。中途投屏时，手机会等电视开始播放后再发送跳转指令，并读回播放位置确认。如果电视一直无法确认跳转，手机会保留投屏前的进度。
 
 投屏页显示的是电视返回的播放位置。点「结束投屏」时，手机会先读取电视的最终位置，再停止投屏，然后把本地播放器定位到同一位置并保持暂停，点播放就能继续。如果用电视遥控器停止播放，或电视断线导致无法读取位置，本地会使用最近一次确认过的进度。播放进度会沿用当前媒体账号的播放会话回传。
@@ -69,6 +71,22 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 
 桌面版的功能和界面仍在逐项适配。本地文件播放、网络链接播放、IPTV、iOS 画中画和备用线路同步尚未实现。连接请求沿用 `SenPlayer/6.2.2` 标识。播放器缓存与会话切换、字幕匹配和记忆、弹幕边界处理以及部分设置还需要完善。真实服务器兼容性、真机解码、HDR、性能以及原生环境的 WebDAV 完整流程需要单独验证，Web 播放尚未验收。
 
+### Android TV 预览
+
+Android TV 默认使用轻量渲染。浏览界面和播放控件使用带细描边的静态底色，详情页保留主图，背景使用静态渐变。页面、菜单和弹窗直接切换，首页轮播用遥控器手动切换。
+
+服务器页、媒体页、设置和应用内弹窗共用同一套电视端纵向滚动方式。按上下方向键时，焦点会移到附近可选的控件，遇到长简介、图片或列表的空档时会分段滚动。如果滚动区域里暂时没有可见控件，就用区域边框标出焦点。
+
+Direct 提供 ARM64 和 ARMv7 安装包，安装后可以从 Android TV 或 Google TV 主屏幕打开 Jellume。如果电视只支持 32 位 ARM 应用，请选择 ARMv7 APK。电视端沿用手机端的 Jellyfin / Emby 登录方式。在服务器、搜索和媒体页面，可以用方向键移动焦点，按确认键打开项目。编辑服务器信息或搜索内容时，按确认键打开电视键盘。
+
+播放时，按确认键暂停或继续，左右键快退或快进，上下键打开控制栏。控制栏里可以操作进度条、字幕和更多播放设置，音轨和可用的剧集列表在播放设置里。按返回键会先关闭当前菜单或控制栏，再退出播放器。
+
+在云端备份页，按确认键打开加密口令输入。按电视键盘上的完成键返回表单，再按向下方向键，就可以选择预览并上传或预览并恢复。
+
+电视界面目前随 Direct 渠道提供。在 macOS ARM64 的 API 34 电视模拟器上，已经验证了遥控登录、搜索、播放控制、字幕切换和续播回传。模拟器截屏里的视频区域是黑的，真机画面、硬件解码、HDR 和性能需要单独验证。
+
+1.3.4 在 Android TV 模拟器上验证了按方向键从详情页底部回到顶部、返回后恢复搜索结果焦点，以及打开和关闭播放设置。在 ARMv7 电视真机上验证了覆盖安装和启动。
+
 ## 开发与构建
 
 项目使用 Flutter 3.50.1 和 Dart 3.14.0。iOS 最低支持 15，开发需要 macOS、Xcode 和 CocoaPods。Android 使用 SDK 36、JDK 21 和仓库内的 Gradle Wrapper。
@@ -92,7 +110,7 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 
 推送到 `main` 后，`Direct APK release` 会用原来的 Direct 签名生成 ARM64 APK，并把 APK 和 SHA-256 校验文件发布到 [GitHub Releases](https://github.com/eater-altria/Jellume/releases/latest)。这个安装包可以覆盖同一签名的旧 Direct 版本。
 
-自发行版 `direct` 和 iOS 的包标识为 `app.altriayu.jellume`，Google Play 版为 `app.altriayu.jellume.play`。两个 Android 渠道独立保存数据。发布包只支持 ARM64，覆盖安装时必须使用对应渠道原来的签名。
+自发行版 `direct` 和 iOS 的包标识是 `app.altriayu.jellume`，Google Play 版是 `app.altriayu.jellume.play`。两个 Android 渠道独立保存数据，覆盖安装时必须使用对应渠道原来的签名。自动发布的 Direct APK 是 ARM64 版本，ARMv7 版本可以按下文单独构建。
 
 在本地创建 `android/key.properties`，里面的 `storeFile` 路径相对于 `android/` 目录解析。不要把密钥和这个配置文件提交到仓库。
 
@@ -109,6 +127,15 @@ keyPassword=REPLACE_WITH_LOCAL_SECRET
 flutter build apk --release --flavor direct --target-platform android-arm64
 python3 tool/verify_android_release.py
 ```
+
+如果电视只支持 32 位 ARM 应用，可以单独构建 ARMv7 的 Direct APK。两次构建会输出到同一个路径，所以先把 ARM64 安装包复制到交付目录，再构建 ARMv7。
+
+```sh
+flutter build apk --release --flavor direct --target-platform android-arm
+python3 tool/verify_android_release.py --abi armeabi-v7a
+```
+
+交付时按架构区分文件名，例如 `Jellume-1.3.0-direct-armv7.apk`。
 
 Google Play 版本用 `flutter build appbundle --release --flavor play --target-platform android-arm64` 构建 AAB。如果需要交付 Play APK，把命令里的 `appbundle` 改成 `apk`，再运行 `python3 tool/verify_android_release.py --flavor play`。iOS 的归档、签名和商店提交见 [iOS 发布指南](IOS_RELEASE.md)。
 

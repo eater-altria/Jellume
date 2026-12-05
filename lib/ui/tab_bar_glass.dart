@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
+import 'tv_mode.dart';
 
 /// The live tab control supplies the moving lens. At rest its selection is a
 /// flat tint; add a stationary bevel that yields as soon as the user touches it.
@@ -34,7 +35,14 @@ class _TabBarGlassState extends State<TabBarGlass> {
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
+  Widget build(BuildContext context) => TvMode.isTelevision(context)
+      ? DecoratedBox(
+          decoration: tvSurfaceDecoration(context, radius: 100),
+          child: widget.child,
+        )
+      : _buildLens(context);
+
+  Widget _buildLens(BuildContext context) => Listener(
     onPointerDown: (_) => touch(true),
     onPointerCancel: (_) => touch(false),
     onPointerUp: (_) => touch(false),

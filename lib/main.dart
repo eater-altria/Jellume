@@ -19,26 +19,30 @@ import 'ui/search_history.dart';
 import 'ui/servers.dart';
 import 'ui/settings.dart';
 import 'ui/theme.dart';
+import 'ui/tv_mode.dart';
 import 'ui/tab_bar_glass.dart';
 import 'ui/page_visibility.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final television = await TvMode.detectAndroidTv();
   MediaKit.ensureInitialized();
   unawaited(PlayerCacheStorage.instance.cleanupStale());
-  await Glass.initialize();
+  if (!television) await Glass.initialize();
   final app = AppState(await SharedPreferences.getInstance());
   await app.load();
-  runApp(JellumeApp(app: app));
+  runApp(JellumeApp(app: app, television: television));
 }
 
 class JellumeApp extends StatefulWidget {
   final AppState app;
   final DistributionPolicy? distribution;
+  final bool television;
   const JellumeApp({
     super.key,
     required this.app,
     this.distribution,
+    this.television = false,
   });
   @override
   State<JellumeApp> createState() => _JellumeAppState();
@@ -116,9 +120,16 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final television = widget.television;
+    final tvLayout =
+        television &&
+        (policy.channel == DistributionChannel.direct ||
+            policy.channel == DistributionChannel.development);
     final material = MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorObservers: [observer],
+      scrollBehavior: television ? const TvScrollBehavior() : null,
+      themeAnimationStyle: television ? AnimationStyle.noAnimation : null,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: isDark(context)
             ? SystemUiOverlayStyle.light.copyWith(
@@ -132,7 +143,21 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
         child: MaterialUiCompatibilityBridge(
           child: DistributionGate(
             policy: policy,
-            child: (_) => NavigationActivity(observer: observer, child: child!),
+            child: (_) => NavigationActivity(
+              observer: observer,
+              child: television
+                  ? MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(disableAnimations: true),
+                      child: tvLayout
+                          ? MediaQuery.withClampedTextScaling(
+                              minScaleFactor: 1.12,
+                              child: child!,
+                            )
+                          : child!,
+                    )
+                  : child!,
+            ),
           ),
         ),
       ),
@@ -144,16 +169,22 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
         AppStrings.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
-      theme: _theme,
-      darkTheme: _darkTheme,
+      theme: television ? tvTheme(_theme, focus: tvLayout) : _theme,
+      darkTheme: television ? tvTheme(_darkTheme, focus: tvLayout) : _darkTheme,
       themeMode: _themeMode,
       home: const MobileShell(),
     );
     return AppScope(
       state: app,
-      child: liquid.LiquidGlassWidgets.wrap(
-        brightnessResolver: Theme.maybeBrightnessOf,
-        child: material,
+      child: TvMode(
+        enabled: tvLayout,
+        televisionDevice: television,
+        child: television
+            ? material
+            : liquid.LiquidGlassWidgets.wrap(
+                brightnessResolver: Theme.maybeBrightnessOf,
+                child: material,
+              ),
       ),
     );
   }
@@ -195,6 +226,52 @@ class _MobileShellState extends State<MobileShell> {
     tab = value;
     loaded.add(value);
   });
+
+  Widget _tvNavigation(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 144,
+      child: Center(
+        child: SingleChildScrollView(
+          child: Glass(
+            effect: GlassEffect.scrollOverlay,
+            prominent: true,
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Semantics(
+                      selected: tab == i,
+                      child: TextButton.icon(
+                        autofocus: tab == i,
+                        style: TextButton.styleFrom(
+                          alignment: AlignmentDirectional.centerStart,
+                          minimumSize: const Size(0, 52),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          backgroundColor: tab == i
+                              ? colors.onSurface.withValues(alpha: .11)
+                              : null,
+                        ),
+                        onPressed: () => select(i),
+                        icon: Icon(icons[i], size: 20),
+                        label: Text(
+                          context.tr(labels[i]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -318,7 +395,10 @@ class _MobileShellState extends State<MobileShell> {
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.active)!;
     final server = app.active;
-    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final tv = TvMode.of(context);
+    final television = TvMode.isTelevision(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = tv || width >= 700;
     final tabBarBottom =
         MediaQuery.paddingOf(context).bottom + TabBarGlass.bottomGap;
     final bottomInset = wide
@@ -351,6 +431,7 @@ class _MobileShellState extends State<MobileShell> {
       SettingsPage(bottomInset: bottomInset),
     ];
     final liveLens =
+        !television &&
         Glass.shadersReady &&
         !MediaQuery.highContrastOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
@@ -360,9 +441,15 @@ class _MobileShellState extends State<MobileShell> {
         settingsBackground: tab == 4,
         child: SafeArea(
           bottom: false,
+          minimum: tv
+              ? const EdgeInsets.fromLTRB(22, 10, 22, 10)
+              : EdgeInsets.zero,
           child: Row(
             children: [
-              if (wide)
+              if (tv) ...[
+                _tvNavigation(context),
+                SizedBox(width: (width * .035).clamp(24.0, 48.0)),
+              ] else if (wide)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
                   child: Glass(
@@ -393,7 +480,15 @@ class _MobileShellState extends State<MobileShell> {
                       children: List.generate(
                         5,
                         (i) => loaded.contains(i)
-                            ? TickerMode(enabled: tab == i, child: pages[i])
+                            ? TickerMode(
+                                enabled: tab == i,
+                                child: tv
+                                    ? ExcludeFocus(
+                                        excluding: tab != i,
+                                        child: pages[i],
+                                      )
+                                    : pages[i],
+                              )
                             : const SizedBox.shrink(),
                       ),
                     ),
@@ -419,6 +514,7 @@ class _MobileShellState extends State<MobileShell> {
     );
     // The static server list includes the live bottom bar. Cache them together
     // so the bar's own backdrop is present when the sheet samples the scene.
+    if (television) return scaffold;
     final cacheServerList =
         tab == 1 &&
         liveLens &&

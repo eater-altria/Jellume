@@ -29,13 +29,7 @@ fi
 export ORG_GRADLE_PROJECT_unsignedRelease=true
 flutter pub get --enforce-lockfile
 if [[ "$mode" == verify ]]; then
-  flutter build apk --release --flavor direct --target-platform android-arm64
-  python3 tool/verify_android_release.py
-  apk=build/app/outputs/flutter-apk/app-direct-release.apk
-  aapt="${ANDROID_HOME:?Install Android SDK}/build-tools/36.0.0/aapt"
-  badging=$("$aapt" dump badging "$apk")
-  [[ "$badging" == *"package: name='app.altriayu.jellume' versionCode='$version_code' versionName='$version_name'"* ]]
-  [[ "$(awk '/^native-code:/ {print}' <<< "$badging")" == "native-code: 'arm64-v8a'" ]]
+  bash tool/ci_build_direct_apks.sh "${RUNNER_TEMP:-/tmp}/direct-verify" "$version_name" "$version_code"
 fi
 
 flutter build appbundle --release --flavor play --target-platform android-arm64

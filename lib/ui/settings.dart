@@ -13,6 +13,7 @@ import 'artwork_cache_settings.dart';
 import 'theme.dart';
 import 'settings_material.dart';
 import 'sync_page.dart';
+import 'tv_mode.dart';
 
 const _sections = [
   <String, (String, IconData)>{
@@ -99,14 +100,25 @@ class _SettingFieldState extends State<_SettingField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextFormField(
-    controller: controller,
-    focusNode: focus,
-    keyboardType: widget.keyboardType,
-    decoration: widget.decoration,
-    onFieldSubmitted: (_) => commit(),
-    onTapOutside: (_) => focus.unfocus(),
-  );
+  Widget build(BuildContext context) {
+    final field = TextFormField(
+      controller: controller,
+      focusNode: focus,
+      keyboardType: widget.keyboardType,
+      decoration: widget.decoration,
+      onFieldSubmitted: (_) => commit(),
+      onTapOutside: (_) => focus.unfocus(),
+    );
+    return TvMode.of(context)
+        ? TvKeyboardTarget(
+            label: widget.decoration.labelText!,
+            controller: controller,
+            keyboardType: widget.keyboardType,
+            onSubmitted: (_) => commit(),
+            child: field,
+          )
+        : field;
+  }
 }
 
 class SettingsPage extends StatelessWidget {
@@ -321,16 +333,19 @@ class _SettingsDetailState extends State<SettingsDetail> {
                 ],
               ),
             ),
-            Slider(
-              value: (pending ?? app.value(key)).clamp(min, max),
-              min: min,
-              max: max,
-              divisions: max - min >= 10 ? (max - min).round() : 20,
-              onChanged: (v) => local(() => pending = v),
-              onChangeEnd: (v) {
-                local(() => pending = null);
-                app.setSetting(key, v);
-              },
+            tvSliderNavigation(
+              context,
+              Slider(
+                value: (pending ?? app.value(key)).clamp(min, max),
+                min: min,
+                max: max,
+                divisions: max - min >= 10 ? (max - min).round() : 20,
+                onChanged: (v) => local(() => pending = v),
+                onChangeEnd: (v) {
+                  local(() => pending = null);
+                  app.setSetting(key, v);
+                },
+              ),
             ),
           ],
         ),
@@ -484,6 +499,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
               onTap: () async {
                 final confirm = await showDialog<bool>(
                   context: context,
+                  animationStyle: TvMode.animationStyleOf(context),
                   builder: (dialog) => GlassConfirmation(
                     title: Text(dialog.tr('恢复默认设置')),
                     content: Text(dialog.tr('将恢复显示、播放和弹幕等设置。')),

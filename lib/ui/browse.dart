@@ -8,9 +8,37 @@ import '../core/models.dart';
 import '../core/pagination.dart';
 import 'components.dart';
 import 'theme.dart';
+import 'tv_mode.dart';
 import 'detail.dart';
 import 'page_visibility.dart';
 import 'library_poster_export_page.dart';
+
+Widget _filterSearchField(
+  BuildContext context, {
+  Key? key,
+  required TextEditingController controller,
+  required String label,
+  required ValueChanged<String> onChanged,
+}) {
+  final field = TextField(
+    key: key,
+    controller: controller,
+    decoration: InputDecoration(
+      hintText: label,
+      prefixIcon: const Icon(CupertinoIcons.search),
+    ),
+    onChanged: onChanged,
+  );
+  return TvMode.of(context)
+      ? TvKeyboardTarget(
+          key: key,
+          label: label,
+          controller: controller,
+          onSubmitted: onChanged,
+          child: field,
+        )
+      : field;
+}
 
 void openMedia(
   BuildContext context,
@@ -85,10 +113,8 @@ class _BrowsePageState extends State<BrowsePage>
     with PageVisibility<BrowsePage> {
   MediaPager? pager;
   final scroll = ScrollController();
-  String sort = 'SortName',
-      order = 'Ascending',
-      view = 'items',
-      facetSearch = '';
+  final facetSearch = TextEditingController();
+  String sort = 'SortName', order = 'Ascending', view = 'items';
   Json filters = {};
   Json? facets;
   Object? facetError;
@@ -225,7 +251,7 @@ class _BrowsePageState extends State<BrowsePage>
     if (view == next) return;
     setState(() {
       view = next;
-      facetSearch = '';
+      facetSearch.clear();
       filters = {...filters}..remove('Filters');
     });
     if (facetMode) {
@@ -238,6 +264,46 @@ class _BrowsePageState extends State<BrowsePage>
 
   Future<void> selectSort() async {
     var selectedSort = sort, selectedOrder = order;
+    const orders = {'Ascending': '升序', 'Descending': '降序'};
+    final tv = TvMode.of(context);
+
+    Widget options(
+      Map<String, String> labels,
+      String choice,
+      ValueChanged<String> select,
+    ) {
+      if (tv) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final entry in labels.entries)
+                ChoiceChip(
+                  label: Text(context.tr(entry.value)),
+                  selected: entry.key == choice,
+                  onSelected: (_) => select(entry.key),
+                ),
+            ],
+          ),
+        );
+      }
+      return RadioGroup<String>(
+        groupValue: choice,
+        onChanged: (value) => select(value!),
+        child: Column(
+          children: [
+            for (final entry in labels.entries)
+              RadioListTile<String>(
+                title: Text(context.tr(entry.value)),
+                value: entry.key,
+              ),
+          ],
+        ),
+      );
+    }
+
     final applied = await sheet<bool>(
       context,
       StatefulBuilder(
@@ -246,35 +312,16 @@ class _BrowsePageState extends State<BrowsePage>
             mainAxisSize: MainAxisSize.min,
             children: [
               SheetHeader(context.tr('排序方式')),
-              RadioGroup<String>(
-                groupValue: selectedSort,
-                onChanged: (v) => local(() => selectedSort = v!),
-                child: Column(
-                  children: [
-                    for (final entry in librarySorts.entries)
-                      RadioListTile<String>(
-                        title: Text(context.tr(entry.value)),
-                        value: entry.key,
-                      ),
-                  ],
-                ),
+              options(
+                librarySorts,
+                selectedSort,
+                (value) => local(() => selectedSort = value),
               ),
               const Divider(),
-              RadioGroup<String>(
-                groupValue: selectedOrder,
-                onChanged: (v) => local(() => selectedOrder = v!),
-                child: Column(
-                  children: [
-                    RadioListTile<String>(
-                      title: Text(context.tr('升序')),
-                      value: 'Ascending',
-                    ),
-                    RadioListTile<String>(
-                      title: Text(context.tr('降序')),
-                      value: 'Descending',
-                    ),
-                  ],
-                ),
+              options(
+                orders,
+                selectedOrder,
+                (value) => local(() => selectedOrder = value),
               ),
               Padding(
                 padding: const EdgeInsets.all(20),
@@ -335,6 +382,7 @@ class _BrowsePageState extends State<BrowsePage>
     facetScope.cancel();
     pager?.dispose();
     scroll.dispose();
+    facetSearch.dispose();
     super.dispose();
   }
 
@@ -354,17 +402,15 @@ class _BrowsePageState extends State<BrowsePage>
         ),
       );
     }
-    final values =
-        filterValues(facets ?? {}, view == 'genres' ? 'Genres' : 'Tags')
-            .where(
-              (value) =>
-                  value.toLowerCase().contains(facetSearch.toLowerCase()),
-            )
-            .toList();
+    final query = facetSearch.text.toLowerCase();
+    final values = filterValues(
+      facets ?? {},
+      view == 'genres' ? 'Genres' : 'Tags',
+    ).where((value) => value.toLowerCase().contains(query)).toList();
     return values.isEmpty
         ? SliverFillRemaining(
             child: FeedbackPane(
-              title: facetSearch.isEmpty
+              title: query.isEmpty
                   ? context.tr('服务器暂无分类信息')
                   : context.tr('没有匹配的分类'),
             ),
@@ -500,6 +546,7 @@ class _BrowsePageState extends State<BrowsePage>
                         onPressed: selectSort,
                       ),
                     PopupMenuButton<String>(
+                      popUpAnimationStyle: TvMode.animationStyleOf(context),
                       tooltip: context.tr('视图'),
                       initialValue: view,
                       onSelected: selectView,
@@ -545,13 +592,12 @@ class _BrowsePageState extends State<BrowsePage>
               (!facetLoading || facets != null)) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-              child: TextField(
+              child: _filterSearchField(
+                context,
                 key: ValueKey(view),
-                decoration: InputDecoration(
-                  hintText: context.tr('搜索类型或标签'),
-                  prefixIcon: Icon(CupertinoIcons.search),
-                ),
-                onChanged: (v) => setState(() => facetSearch = v),
+                controller: facetSearch,
+                label: context.tr('搜索类型或标签'),
+                onChanged: (_) => setState(() {}),
               ),
             ),
             if (facetLoading) const LinearProgressIndicator(),
@@ -564,6 +610,9 @@ class _BrowsePageState extends State<BrowsePage>
         'grid/${widget.server.id}/${widget.title}/${facetMode ? view : 'media'}',
       ),
       controller: scroll,
+      scrollCacheExtent: TvMode.of(context)
+          ? const ScrollCacheExtent.viewport(.75)
+          : null,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         header,
@@ -714,6 +763,7 @@ class _BrowsePageState extends State<BrowsePage>
                 child: liquid.GlassBackdropGroup(
                   enabled:
                       canPop &&
+                      !TvMode.isTelevision(context) &&
                       Theme.of(context).platform == TargetPlatform.android,
                   child: Row(
                     children: [
@@ -722,6 +772,9 @@ class _BrowsePageState extends State<BrowsePage>
                       if (canExport) ...[
                         GlassNavigationButton(
                           child: PopupMenuButton<String>(
+                            popUpAnimationStyle: TvMode.animationStyleOf(
+                              context,
+                            ),
                             iconColor: glassControlForeground(
                               Theme.of(context).colorScheme,
                             ),
@@ -872,7 +925,7 @@ class _FilterSheetState extends State<FilterSheet> {
   final scope = RequestScope();
   Future<Json>? future;
   final Map<String, Set<String>> selected = {};
-  String search = '';
+  final search = TextEditingController();
   late bool favoritesOnly = widget.initial['Filters'] == 'IsFavorite';
   @override
   void initState() {
@@ -896,6 +949,7 @@ class _FilterSheetState extends State<FilterSheet> {
   @override
   void dispose() {
     scope.cancel();
+    search.dispose();
     super.dispose();
   }
 
@@ -906,12 +960,11 @@ class _FilterSheetState extends State<FilterSheet> {
       SheetHeader(context.tr('筛选媒体')),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: TextField(
-          decoration: InputDecoration(
-            prefixIcon: Icon(CupertinoIcons.search),
-            hintText: context.tr('搜索选项'),
-          ),
-          onChanged: (s) => setState(() => search = s),
+        child: _filterSearchField(
+          context,
+          controller: search,
+          label: context.tr('搜索选项'),
+          onChanged: (_) => setState(() {}),
         ),
       ),
       Flexible(
@@ -968,8 +1021,9 @@ class _FilterSheetState extends State<FilterSheet> {
                       runSpacing: 6,
                       children: filterValues(snapshot.data!, entry.key)
                           .where(
-                            (s) =>
-                                s.toLowerCase().contains(search.toLowerCase()),
+                            (s) => s.toLowerCase().contains(
+                              search.text.toLowerCase(),
+                            ),
                           )
                           .map(
                             (value) => FilterChip(

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jellume/core/api.dart';
@@ -9,11 +10,23 @@ import 'package:jellume/player/session.dart';
 import 'package:jellume/player/transport_controls.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/theme.dart';
+import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dlna_fixture.dart';
+
+const server = Server(
+  id: 'dlna-fixture',
+  name: 'Fixture',
+  address: 'http://127.0.0.1:5277/proxy',
+  protocol: 'jellyfin',
+  userId: 'fixture-user',
+  userName: 'fixture',
+  token: 'synthetic-token',
+  deviceId: 'dlna-test',
+);
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -25,16 +38,6 @@ void main() {
     final tv = await FixtureRenderer.start();
     addTearDown(tv.close);
     final app = AppState(await SharedPreferences.getInstance());
-    const server = Server(
-      id: 'dlna-fixture',
-      name: 'Fixture',
-      address: 'http://127.0.0.1:5277/proxy',
-      protocol: 'jellyfin',
-      userId: 'fixture-user',
-      userName: 'fixture',
-      token: 'synthetic-token',
-      deviceId: 'dlna-test',
-    );
     app.servers = [server];
     app.activeId = server.id;
     app.settings = {
@@ -182,5 +185,47 @@ void main() {
     tv.position = '00:00:49';
     await page.exit();
     expect(app.current(server, item).positionTicks, 490000000);
+  });
+
+  testWidgets('landscape TV playback has no DLNA casting controls', (
+    tester,
+  ) async {
+    MediaKit.ensureInitialized();
+    await Glass.initialize();
+    tester.view.physicalSize = const Size(1920, 1080);
+    addTearDown(tester.view.resetPhysicalSize);
+    final app = AppState(await SharedPreferences.getInstance())
+      ..servers = [server]
+      ..activeId = server.id;
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      app.dispose();
+    });
+    final item = await app.api(server).item('episode-0', RequestScope());
+    await tester.pumpWidget(
+      AppScope(
+        state: app,
+        child: TvMode(
+          enabled: true,
+          child: MaterialApp(
+            home: PlayerPage(server: server, item: item),
+          ),
+        ),
+      ),
+    );
+    final dynamic page = tester.state(find.byType(PlayerPage));
+    final session = page.session as PlaybackSession;
+    for (var i = 0; i < 200 && !session.ready; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(session.ready, isTrue);
+    await tester.sendKeyEvent(
+      LogicalKeyboardKey.arrowDown,
+      platform: 'android',
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(PlaybackTransportControls), findsOneWidget);
+    expect(find.byTooltip('更多播放设置'), findsOneWidget);
+    expect(find.byTooltip('DLNA 投屏'), findsNothing);
   });
 }

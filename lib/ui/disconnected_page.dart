@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
 import 'components.dart';
+import 'tv_mode.dart';
 
 enum DisconnectedTab { home, servers, search }
 
@@ -53,28 +54,45 @@ class MediaSearchField extends StatelessWidget {
     ),
   );
 
-  Widget _input(BuildContext context, bool canClear) => TextField(
-    controller: controller,
-    focusNode: focusNode,
-    textInputAction: TextInputAction.search,
-    decoration: InputDecoration(
-      hintText: context.tr('电影、剧集、合集…'),
-      prefixIcon: const Icon(CupertinoIcons.search),
-      border: InputBorder.none,
-      enabledBorder: InputBorder.none,
-      focusedBorder: InputBorder.none,
-      filled: false,
-      suffixIcon: !canClear
-          ? null
-          : IconButton(
-              tooltip: context.tr('清空搜索'),
-              icon: const Icon(CupertinoIcons.xmark_circle_fill),
-              onPressed: onClear,
-            ),
-    ),
-    onChanged: onChanged,
-    onSubmitted: onSubmitted,
-  );
+  Widget _input(BuildContext context, bool canClear) {
+    final tv = TvMode.of(context) && controller != null;
+    final hint = context.tr('电影、剧集、合集…');
+    final clear = IconButton(
+      tooltip: context.tr('清空搜索'),
+      icon: const Icon(CupertinoIcons.xmark_circle_fill),
+      onPressed: onClear,
+    );
+    final input = TextField(
+      controller: controller,
+      focusNode: focusNode,
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        hintText: hint,
+        prefixIcon: const Icon(CupertinoIcons.search),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        filled: false,
+        suffixIcon: canClear && !tv ? clear : null,
+      ),
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+    );
+    if (!tv) return input;
+    return Row(
+      children: [
+        Expanded(
+          child: TvKeyboardTarget(
+            label: hint,
+            controller: controller!,
+            onSubmitted: onSubmitted,
+            child: input,
+          ),
+        ),
+        if (canClear) clear,
+      ],
+    );
+  }
 }
 
 class DisconnectedPage extends StatelessWidget {

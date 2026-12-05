@@ -14,6 +14,7 @@ import 'media_artwork_frame.dart';
 import 'browse.dart';
 import 'components.dart';
 import 'theme.dart';
+import 'tv_mode.dart';
 import 'servers.dart';
 import 'disconnected_page.dart';
 
@@ -84,6 +85,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final api = app.api(server);
     final heroes = controller?.heroes ?? <MediaItem>[];
     final hero = controller?.hero;
+    final tv = TvMode.of(context);
     final sections =
         controller?.sections.where((entry) => entry.key != 'resume').toList() ??
         [];
@@ -94,6 +96,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
         onRefresh: load,
         child: CustomScrollView(
           key: PageStorageKey('home/${server.id}'),
+          scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
           slivers: [
             SliverToBoxAdapter(
               child: PageTitle(
@@ -194,6 +197,9 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                     SizedBox(
                       height: 116,
                       child: ListView.separated(
+                        scrollCacheExtent: tv
+                            ? const ScrollCacheExtent.viewport(.5)
+                            : null,
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         scrollDirection: Axis.horizontal,
                         itemCount: libraries.length,
@@ -308,6 +314,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
       if (mounted &&
           widget.active &&
           widget.items.length > 1 &&
+          !TvMode.isTelevision(context) &&
           !MediaQuery.disableAnimationsOf(context) &&
           (ModalRoute.of(context)?.isCurrent ?? true)) {
         pages.animateToPage(
@@ -336,7 +343,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
   void move(int direction) {
     if (!pages.hasClients || widget.items.length < 2) return;
     final target = (index + direction) % widget.items.length;
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (TvMode.isTelevision(context) ||
+        MediaQuery.disableAnimationsOf(context)) {
       pages.jumpToPage(target);
     } else {
       pages.animateToPage(
@@ -614,6 +622,10 @@ class _MediaSectionState extends State<MediaSection> {
 
   Widget _section(BuildContext context) {
     final pager = widget.pager;
+    final tv = TvMode.of(context);
+    final cardWidth = widget.landscape
+        ? (tv ? 252.0 : 235.0)
+        : (tv ? 160.0 : 130.0);
     if (!pager.loading && pager.error == null && pager.items.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -672,11 +684,14 @@ class _MediaSectionState extends State<MediaSection> {
             SizedBox(
               height: mediaCardExtent(
                 context,
-                widget.landscape ? 235 : 130,
+                cardWidth,
                 landscape: widget.landscape,
               ),
               child: ListView.separated(
                 key: PageStorageKey(widget.pager),
+                scrollCacheExtent: tv
+                    ? const ScrollCacheExtent.viewport(.5)
+                    : null,
                 controller: scroll,
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 scrollDirection: Axis.horizontal,
@@ -687,7 +702,7 @@ class _MediaSectionState extends State<MediaSection> {
                 itemBuilder: (context, i) => i == pager.items.length
                     ? SizedBox(width: 130, child: PagerFooter(pager: pager))
                     : SizedBox(
-                        width: widget.landscape ? 235 : 130,
+                        width: cardWidth,
                         child: MediaCard(
                           server: widget.server,
                           item: pager.items[i],

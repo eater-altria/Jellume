@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'tv_mode.dart';
+
 const accentPresets = [
   0xffffffff,
   0xff0a84ff,
@@ -68,6 +70,21 @@ BoxDecoration glassDecoration(
     border: Border.all(
       color: Colors.white.withValues(alpha: night ? .22 : .86),
       width: prominent ? 1.2 : .8,
+    ),
+  );
+}
+
+BoxDecoration tvSurfaceDecoration(
+  BuildContext context, {
+  required double radius,
+  bool dark = false,
+}) {
+  final night = dark || isDark(context);
+  return BoxDecoration(
+    color: night ? const Color(0xff202b3d) : const Color(0xfff2f6fc),
+    borderRadius: BorderRadius.circular(radius),
+    border: Border.all(
+      color: night ? const Color(0xff526176) : const Color(0xffbacada),
     ),
   );
 }
@@ -370,16 +387,22 @@ Widget glassForeground(BuildContext context, bool dark, Widget child) {
   final theme = forceDark
       ? (_darkGlassThemes[host] ??= _darkGlassTheme(host))
       : host;
+  final effectiveTheme = forceDark && TvMode.of(context)
+      ? tvTheme(theme)
+      : theme;
+  final style = IconButton.styleFrom(
+    foregroundColor: glassControlForeground(effectiveTheme.colorScheme),
+    disabledForegroundColor: effectiveTheme.colorScheme.onSurface.withValues(
+      alpha: .38,
+    ),
+  );
   final controls = IconButtonTheme(
     data: IconButtonThemeData(
-      style: IconButton.styleFrom(
-        foregroundColor: glassControlForeground(theme.colorScheme),
-        disabledForegroundColor: theme.colorScheme.onSurface.withValues(
-          alpha: .38,
-        ),
-      ),
+      style: TvMode.of(context)
+          ? effectiveTheme.iconButtonTheme.style?.merge(style) ?? style
+          : style,
     ),
     child: child,
   );
-  return forceDark ? Theme(data: theme, child: controls) : controls;
+  return forceDark ? Theme(data: effectiveTheme, child: controls) : controls;
 }

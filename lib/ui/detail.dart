@@ -14,6 +14,7 @@ import 'browse.dart';
 import 'page_visibility.dart';
 import 'components.dart';
 import 'theme.dart';
+import 'tv_mode.dart';
 
 class DetailPage extends StatefulWidget {
   final Server server;
@@ -25,6 +26,7 @@ class DetailPage extends StatefulWidget {
 
 class _DetailPageState extends State<DetailPage>
     with PageVisibility<DetailPage> {
+  final _scroll = ScrollController();
   late MediaItem media = widget.initial;
   RequestScope scope = RequestScope();
   bool detailsPending = false, similarPending = false;
@@ -148,6 +150,7 @@ class _DetailPageState extends State<DetailPage>
   }
 
   Future<void> play({bool restart = false, MediaItem? item}) async {
+    if (TvMode.of(context) && ModalRoute.of(context)?.isCurrent != true) return;
     var target = item ?? media;
     if (target.isSeries) {
       if (episodes.isEmpty) {
@@ -197,6 +200,7 @@ class _DetailPageState extends State<DetailPage>
 
   @override
   void dispose() {
+    _scroll.dispose();
     favoriteRequest?.cancel();
     scope.cancel();
     episodeScope.cancel();
@@ -228,12 +232,15 @@ class _DetailPageState extends State<DetailPage>
     );
     final padding = MediaQuery.paddingOf(context);
     final size = MediaQuery.sizeOf(context);
+    final tv = TvMode.of(context);
     final compact = size.width > size.height && size.height < 600;
     final bodyMargin = EdgeInsets.symmetric(
       horizontal: ((size.width - 840) / 2).clamp(0.0, double.infinity),
     );
     final content = CustomScrollView(
+      controller: tv ? _scroll : null,
       scrollBehavior: _DetailScrollBehavior(ScrollConfiguration.of(context)),
+      scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
       slivers: [
         SliverAppBar(
           pinned: true,
@@ -403,6 +410,7 @@ class _DetailPageState extends State<DetailPage>
                             effect: GlassEffect.navigation,
                             padding: EdgeInsets.zero,
                             child: FilledButton.icon(
+                              autofocus: tv && !loading,
                               style: FilledButton.styleFrom(
                                 backgroundColor: Colors.transparent,
                                 foregroundColor: glassControlForeground(
@@ -637,6 +645,9 @@ class _DetailPageState extends State<DetailPage>
                         height: mediaCardExtent(context, 235, landscape: true),
                         child: ListView.separated(
                           key: ValueKey(seasonId),
+                          scrollCacheExtent: tv
+                              ? const ScrollCacheExtent.viewport(.5)
+                              : null,
                           scrollDirection: Axis.horizontal,
                           itemCount: episodes.length,
                           separatorBuilder: (_, _) => const SizedBox(width: 12),
@@ -786,7 +797,7 @@ class _DetailPageState extends State<DetailPage>
         SliverToBoxAdapter(child: SizedBox(height: 32 + padding.bottom)),
       ],
     );
-    return Scaffold(
+    final page = Scaffold(
       body: _DetailBackdropScope(
         image: backdrop,
         child: Stack(
@@ -800,7 +811,9 @@ class _DetailPageState extends State<DetailPage>
               right: padding.right + 14,
               top: padding.top + 6,
               child: liquid.GlassBackdropGroup(
-                enabled: Theme.of(context).platform == TargetPlatform.android,
+                enabled:
+                    !TvMode.isTelevision(context) &&
+                    Theme.of(context).platform == TargetPlatform.android,
                 child: const Row(children: [GlassBackButton(), Spacer()]),
               ),
             ),
@@ -808,6 +821,7 @@ class _DetailPageState extends State<DetailPage>
         ),
       ),
     );
+    return tv ? TvScrollNavigation(controller: _scroll, child: page) : page;
   }
 }
 
@@ -816,7 +830,8 @@ class _DetailPageState extends State<DetailPage>
 bool _fitsGlassActionRow(BuildContext context, double width, String label) {
   final theme = Theme.of(context);
   final scaler = MediaQuery.textScalerOf(context);
-  if (theme.platform != TargetPlatform.android ||
+  if (TvMode.isTelevision(context) ||
+      theme.platform != TargetPlatform.android ||
       Glass.navigationQuality != liquid.GlassQuality.premium ||
       MediaQuery.highContrastOf(context) ||
       MediaQuery.boldTextOf(context) ||
