@@ -54,6 +54,12 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 | 静态分析和单元、组件测试 | `flutter analyze`、`flutter test` |
 | iOS 模拟器构建 | `flutter build ios --simulator --debug` |
 
+### GitHub Actions
+
+提交 PR 或推送到 `main` 时，会运行 Flutter 静态分析、单元测试和组件测试、iOS 模拟器构建，以及隐私站点的 dry-run。`Native smoke tests` 每晚自动运行，也可以手动触发，使用专用模拟器和合成数据检查 iOS 的 WebDAV 恢复、多语言布局，以及 Android 的 WebDAV 和 DLNA。真机上的安装覆盖、冷启动、播放和性能验证仍按下文执行。
+
+手动触发 `Android release` 可以检查 Direct APK 和 Play AAB，不需要签名密钥。Google Play Alpha、隐私站点发布和凭据配置见 [CI 发布流程](CI_RELEASE.md)。
+
 ### Android 发布
 
 自发行版 `direct` 和 iOS 的包标识为 `app.altriayu.jellume`，Google Play 版为 `app.altriayu.jellume.play`。两个 Android 渠道独立保存数据。发布包只支持 ARM64，覆盖安装时必须使用对应渠道原来的签名。

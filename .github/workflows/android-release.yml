@@ -1,0 +1,90 @@
+name: Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Version tag on the selected main commit (required for Play)
+        type: string
+      publish_play:
+        description: Sign with the dedicated upload key and submit to Google Play Alpha
+        type: boolean
+        default: false
+      play_release_notes:
+        description: Optional zh-CN release notes for Play Alpha
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify ARM64 release builds
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+        with:
+          android: 'true'
+      - name: Build and verify Direct APK and Play AAB
+        run: bash tool/ci_android_release.sh verify
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+
+  play:
+    name: Submit to Google Play Alpha
+    needs: verify
+    if: inputs.publish_play && github.repository == 'eater-altria/Jellume' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: google-play-alpha
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+        with:
+          android: 'true'
+      - name: Build and verify the Play AAB
+        id: aab
+        run: bash tool/ci_android_release.sh play
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+      - name: Sign and verify the bundle
+        run: bash tool/ci_sign_play_bundle.sh build/app/outputs/bundle/playRelease/app-play-release.aab
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ vars.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+          DIRECT_SIGNING_CERT_SHA256: ${{ vars.DIRECT_SIGNING_CERT_SHA256 }}
+      - name: Obtain a scoped Google access token
+        id: play-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Upload and submit Alpha release
+        run: python3 tool/publish_play_alpha.py build/app/outputs/bundle/playRelease/app-play-release.aab "$VERSION_CODE"
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.play-auth.outputs.access_token }}
+          VERSION_CODE: ${{ steps.aab.outputs.version_code }}
+          PLAY_RELEASE_NOTES: ${{ inputs.play_release_notes }}

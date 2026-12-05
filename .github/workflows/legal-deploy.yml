@@ -1,0 +1,43 @@
+name: Deploy legal site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legal-site-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'eater-altria/Jellume' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: legal-site
+    defaults:
+      run:
+        working-directory: legal-site
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: legal-site/package-lock.json
+      - run: npm ci
+      - run: npm run check
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Deploy to Cloudflare
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Configure the environment's deployment token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Configure the Cloudflare account ID}"
+          npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'

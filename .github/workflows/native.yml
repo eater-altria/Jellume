@@ -1,0 +1,73 @@
+name: Native smoke tests
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 19 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS WebDAV and localized layout
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - name: Boot a clean iOS simulator
+        run: |
+          device=$(xcrun simctl create 'Jellume CI' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          echo "IOS_DEVICE=$device" >> "$GITHUB_ENV"
+      - run: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/webdav_restore_native_test.dart -d "$IOS_DEVICE"
+      - run: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/localization_native_test.dart -d "$IOS_DEVICE"
+
+  android:
+    name: Android WebDAV and synthetic DLNA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/setup-flutter
+        with:
+          android: 'true'
+      - run: flutter pub get --enforce-lockfile
+      - name: Prepare synthetic media and KVM
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
+          python3 -m venv .tmp/ci-venv
+          .tmp/ci-venv/bin/pip install Pillow==12.2.0
+          .tmp/ci-venv/bin/python tool/generate_fixture.py
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          disable-animations: true
+          script: bash tool/ci_android_native.sh

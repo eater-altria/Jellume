@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject an APK containing a stale Dart AOT image, even if its version changed."""
+"""Reject an APK or AAB containing a stale Dart AOT image."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -38,15 +38,18 @@ def compiled_aot(root, variant):
     return root / 'build/app/intermediates/flutter' / variant / 'arm64-v8a/app.so'
 
 
-def verify(apk, compiled):
+def verify(archive, compiled):
+    is_bundle = archive.suffix.lower() == '.aab'
+    kind = 'AAB' if is_bundle else 'APK'
+    lib_prefix = 'base/lib' if is_bundle else 'lib'
     current_id = elf_build_id(compiled.read_bytes())
-    with ZipFile(apk) as package:
-        packaged = package.read('lib/arm64-v8a/libapp.so')
+    with ZipFile(archive) as package:
+        packaged = package.read(f'{lib_prefix}/arm64-v8a/libapp.so')
     packaged_id = elf_build_id(packaged)
     if packaged_id != current_id:
         raise ValueError(
-            f'STALE APK: compiled Dart build ID {current_id}, '
-            f'packaged {packaged_id}. Do not install or distribute this APK.'
+            f'STALE {kind}: compiled Dart build ID {current_id}, '
+            f'packaged {packaged_id}. Do not distribute this archive.'
         )
     print(f'Dart AOT build ID matches: {current_id}')
     print(f'Packaged libapp.so SHA-256: {hashlib.sha256(packaged).hexdigest()}')
@@ -55,13 +58,15 @@ def verify(apk, compiled):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--flavor', choices=['direct', 'play'], default='direct')
-    parser.add_argument('--apk', type=Path)
+    archive = parser.add_mutually_exclusive_group()
+    archive.add_argument('--apk', type=Path)
+    archive.add_argument('--aab', type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    apk = args.apk or root / f'build/app/outputs/flutter-apk/app-{args.flavor}-release.apk'
+    path = args.aab or args.apk or root / f'build/app/outputs/flutter-apk/app-{args.flavor}-release.apk'
     compiled = compiled_aot(root, f'{args.flavor}Release')
     try:
-        verify(apk, compiled)
+        verify(path, compiled)
     except (ValueError, OSError, KeyError, struct.error) as error:
         parser.exit(1, f'{error}\n')
 
