@@ -392,23 +392,38 @@ class PlaybackSession extends ChangeNotifier {
         !subs.any((s) => s.id != 'auto' && s.id != 'no')) {
       return;
     }
-    _subtitlePending = false;
     if (app.flag('rememberSubtitle') && savedSub != null) {
-      final external = externalSubtitles
+      final delivered = serverSubtitles
           .where((s) => s.preference == savedSub)
           .firstOrNull;
-      if (external != null) {
+      if (delivered != null) {
+        _subtitlePending = false;
         // A subtitle failure must not turn otherwise working video into an error.
         try {
-          await selectServerSubtitle(external);
+          await selectServerSubtitle(delivered);
         } catch (_) {}
         return;
       }
-      final sub = subs.where((t) => t.id == savedSub).firstOrNull;
+      // Older builds saved downloaded copies of embedded streams as server:N.
+      final rememberedIndex = savedSub.startsWith('server:')
+          ? int.tryParse(savedSub.substring(7))
+          : null;
+      final sub = subs
+          .where(
+            (t) =>
+                t.id == savedSub ||
+                (rememberedIndex != null &&
+                    embeddedSubtitleStream(t)?['Index'] == rememberedIndex),
+          )
+          .firstOrNull;
+      if (rememberedIndex != null && sub == null) return;
+      _subtitlePending = false;
       if (sub != null) await player.setSubtitleTrack(sub);
     } else if (app.text('preferredSubtitleLanguage') == 'off') {
+      _subtitlePending = false;
       await player.setSubtitleTrack(SubtitleTrack.no());
     } else {
+      _subtitlePending = false;
       final preference = app.text('preferredSubtitleLanguage');
       bool matches(SubtitleTrack t) {
         final text = '${t.language} ${t.title}'.toLowerCase();
@@ -428,16 +443,33 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  List<ServerSubtitle> get externalSubtitles => app
+  // A remux or transcode may omit tracks that exist in the original file.
+  bool get _usesSourceTracks =>
+      !transcode && source?['SupportsDirectPlay'] != false;
+
+  Json? embeddedSubtitleStream(SubtitleTrack track) {
+    if (!_usesSourceTracks ||
+        track.data ||
+        track.uri ||
+        serverSubtitleIndices.containsKey(track.id)) {
+      return null;
+    }
+    final stream = _sourceStream('Subtitle', track.id);
+    return stream?['IsExternal'] == false ? stream : null;
+  }
+
+  List<ServerSubtitle> get serverSubtitles => app
       .api(server)
-      .externalSubtitles(
+      .serverSubtitles(
         item.id,
         source ?? {},
         rule: app.text('externalSubtitleRule'),
+        includeEmbedded: !_usesSourceTracks,
       );
 
   Future<void> selectSubtitle(SubtitleTrack track) async {
     if (closed || !ready) return;
+    _subtitlePending = false;
     _subtitleScope?.cancel();
     final generation = ++_subtitleGeneration;
     await player.setSubtitleTrack(track);
@@ -456,6 +488,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<void> selectServerSubtitle(ServerSubtitle subtitle) async {
     if (closed || !ready) return;
+    _subtitlePending = false;
     final cached = subtitle.index == null
         ? null
         : player.state.tracks.subtitle
@@ -528,12 +561,16 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  int? _streamIndex(String type, String trackId) {
+  Json? _sourceStream(String type, String trackId) {
     final ordinal = int.tryParse(trackId);
     if (ordinal == null || ordinal < 1) return null;
     final streams = objects(source?['MediaStreams'])
         .where((s) => s['Type'] == type && s['IsExternal'] != true);
-    final index = streams.elementAtOrNull(ordinal - 1)?['Index'];
+    return streams.elementAtOrNull(ordinal - 1);
+  }
+
+  int? _streamIndex(String type, String trackId) {
+    final index = _sourceStream(type, trackId)?['Index'];
     return index is int ? index : null;
   }
 

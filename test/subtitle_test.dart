@@ -20,7 +20,7 @@ void main() {
                 'https://fixture.invalid/proxy${protocol == 'emby' ? '/emby' : ''}',
           }),
         );
-        final subs = api.externalSubtitles('item/a', {
+        final source = {
           'Id': 'source/a',
           'MediaStreams': [
             {
@@ -44,6 +44,8 @@ void main() {
             {
               'Type': 'Subtitle',
               'Index': 5,
+              'DeliveryMethod': 'External',
+              'DeliveryUrl': '/captions/extract',
               'IsExternal': false,
               'Codec': 'srt',
             },
@@ -55,12 +57,23 @@ void main() {
             },
             {'Type': 'Subtitle', 'IsExternal': true, 'Codec': 'srt'},
           ],
-        });
+        };
+        final subs = api.serverSubtitles('item/a', source);
         expect(subs.map((s) => s.index), [2, 3, 4]);
         expect(
           subs.first.uri.toString().split('?').first,
           '${api.base}/Videos/item%2Fa/source%2Fa/Subtitles/2/0/Stream.srt',
         );
+        expect(subs.map((s) => s.isExternal), [true, true, null]);
+        final remux = api.serverSubtitles(
+          'item/a',
+          source,
+          rule: 'none',
+          includeEmbedded: true,
+        );
+        expect(remux.map((s) => s.index), [4, 5]);
+        expect(remux.last.isExternal, false);
+        expect(remux.last.uri.path, '${api.base.path}/captions/extract');
         expect(subs.first.preference, 'server:2');
         expect(subs[1].uri.path, '${api.base.path}/Subtitles/3');
         expect(subs[1].uri.queryParameters, {'format': 'ass'});

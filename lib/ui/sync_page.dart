@@ -6,6 +6,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../sync/server_sync.dart';
 import 'components.dart';
+import 'servers.dart';
 import 'settings_material.dart';
 import 'theme.dart';
 
@@ -21,6 +22,9 @@ class _SyncPageState extends State<SyncPage> {
       password = TextEditingController(),
       passphrase = TextEditingController();
   WebDav client = WebDav();
+  RequestScope? checks;
+  Map<Server, Object> failures = {};
+  bool saving = false;
   bool initialized = false, busy = false;
   bool hidePassword = true, hidePassphrase = true;
   (StatusKind, String)? status;
@@ -46,6 +50,7 @@ class _SyncPageState extends State<SyncPage> {
       busy = true;
       status = (StatusKind.loading, '正在读取云端配置…');
       error = null;
+      failures = {};
     });
     try {
       final uri = syncAddress(directory.text);
@@ -93,7 +98,7 @@ class _SyncPageState extends State<SyncPage> {
                 (s) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
-                    '${s.name} · ${s.label} · ${s.userName}',
+                    '${s.name} · ${s.label} · ${s.userName}\n${s.address}',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
@@ -142,13 +147,26 @@ class _SyncPageState extends State<SyncPage> {
           create: remote.body == null,
         );
       } else {
-        await app.saveServers(plan.servers);
+        setState(() => status = (StatusKind.loading, '正在验证媒体库登录…'));
+        final scope = checks = RequestScope();
+        final results = await checkRestoredSessions(
+          plan.servers.take(plan.added + plan.updated),
+          scope,
+        );
+        if (!mounted || work.closed) return;
+        if (revision != app.revision) {
+          throw const FormatException('本机服务器列表已改变，请重新预览');
+        }
+        setState(() => saving = true);
+        await app.saveServers(plan.servers, expectedRevision: revision);
+        if (!mounted || work.closed) return;
+        failures = results;
       }
       if (mounted && !work.closed) {
         setState(
           () => status = (
-            StatusKind.success,
-            upload ? '加密配置已上传' : '服务器连接已恢复，可直接浏览媒体',
+            failures.isEmpty ? StatusKind.success : StatusKind.info,
+            upload ? '加密配置已上传' : '服务器连接已恢复',
           ),
         );
       }
@@ -157,12 +175,19 @@ class _SyncPageState extends State<SyncPage> {
         setState(() => error = e);
       }
     } finally {
-      if (mounted && identical(client, work)) setState(() => busy = false);
+      if (mounted && identical(client, work)) {
+        checks = null;
+        setState(() {
+          busy = false;
+          saving = false;
+        });
+      }
     }
   }
 
   @override
   void dispose() {
+    checks?.cancel();
     client.close();
     directory.dispose();
     user.dispose();
@@ -193,6 +218,36 @@ class _SyncPageState extends State<SyncPage> {
       ),
     ),
   );
+
+  Widget failedCheck(Server server, Object failure) {
+    final expired = failure is ApiException && failure.status == 401;
+    return ListTile(
+      title: Text('${server.name} · ${server.userName}'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            expired
+                ? context.tr('登录凭据已失效（HTTP 401）')
+                : context.tr('未能验证媒体库：{0}', [
+                    failure is ApiException
+                        ? 'HTTP ${failure.status}'
+                        : readableError(failure, context.strings),
+                  ]),
+          ),
+          if (expired)
+            TextButton(
+              onPressed: () => ServerForm.show(
+                context,
+                existing: server,
+                loginAsNewDevice: true,
+              ),
+              child: Text(context.tr('登录为本机设备')),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => GlassRoutePage(
@@ -263,10 +318,12 @@ class _SyncPageState extends State<SyncPage> {
             ),
           ],
         ),
-        if (busy) ...[
+        if (busy && !saving) ...[
           const SizedBox(height: 16),
           TextButton(
             onPressed: () {
+              checks?.cancel();
+              checks = null;
               client.close();
               client = WebDav();
               setState(() {
@@ -288,6 +345,9 @@ class _SyncPageState extends State<SyncPage> {
                   : context.tr(status!.$2),
             ),
           ),
+        for (final entry in failures.entries)
+          if (AppScope.of(context).servers.contains(entry.key))
+            failedCheck(entry.key, entry.value),
       ],
     ),
   );

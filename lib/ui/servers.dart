@@ -178,10 +178,18 @@ Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
 
 class ServerForm extends StatefulWidget {
   final Server? existing;
-  static Future<void> show(BuildContext context, {Server? existing}) =>
-      sheet(context, ServerForm(existing: existing), effect: GlassEffect.panel);
+  final bool loginAsNewDevice;
+  static Future<void> show(
+    BuildContext context, {
+    Server? existing,
+    bool loginAsNewDevice = false,
+  }) => sheet(
+    context,
+    ServerForm(existing: existing, loginAsNewDevice: loginAsNewDevice),
+    effect: GlassEffect.panel,
+  );
 
-  const ServerForm({super.key, this.existing});
+  const ServerForm({super.key, this.existing, this.loginAsNewDevice = false});
   @override
   State<ServerForm> createState() => _ServerFormState();
 }
@@ -221,7 +229,7 @@ class _ServerFormState extends State<ServerForm> {
         password: password.text,
         scope: scope,
         existing: widget.existing,
-        registerDevice: register,
+        registerDevice: register || widget.loginAsNewDevice,
       );
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -332,7 +340,10 @@ class _ServerFormState extends State<ServerForm> {
                   ),
                   onFieldSubmitted: (_) => submit(),
                 ),
-                if (widget.existing != null && protocol == 'emby')
+                if (widget.existing?.importedSession == true ||
+                    widget.loginAsNewDevice)
+                  Text(context.tr('本次登录将为此设备创建独立会话。'))
+                else if (widget.existing != null)
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: register,

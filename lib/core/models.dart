@@ -28,6 +28,7 @@ int? _mediaIndex(Object? value) {
 class Server {
   final String id, name, address, protocol, userId, userName, token, deviceId;
   final bool authorizationOnly;
+  final bool importedSession;
   final String version, remoteServerId, clientName;
   const Server({
     required this.id,
@@ -39,6 +40,7 @@ class Server {
     required this.token,
     required this.deviceId,
     this.authorizationOnly = false,
+    this.importedSession = false,
     this.version = '',
     this.remoteServerId = '',
     this.clientName = '',
@@ -54,6 +56,7 @@ class Server {
     token: string(j['token']),
     deviceId: string(j['deviceId']),
     authorizationOnly: j['authorizationOnly'] == true,
+    importedSession: j['importedSession'] == true,
     version: string(j['version']),
     remoteServerId: string(j['remoteServerId']),
     clientName: string(j['clientName']),
@@ -73,6 +76,10 @@ class Server {
     if (clientName.isNotEmpty) 'clientName': clientName,
   };
   String get label => protocol == 'emby' ? 'Emby' : 'Jellyfin';
+  Json toStorageJson() => {
+    ...toJson(),
+    if (importedSession) 'importedSession': true,
+  };
 }
 
 class MediaItem {

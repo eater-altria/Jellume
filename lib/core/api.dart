@@ -473,10 +473,11 @@ class MediaApi {
     );
   }
 
-  List<ServerSubtitle> externalSubtitles(
+  List<ServerSubtitle> serverSubtitles(
     String itemId,
     Json source, {
     String rule = 'sameFolderSameName',
+    bool includeEmbedded = false,
   }) {
     const formats = {
       'subrip': 'srt',
@@ -490,9 +491,11 @@ class MediaApi {
     final result = <ServerSubtitle>[];
     for (final stream in objects(source['MediaStreams'])) {
       final delivery = string(stream['DeliveryUrl']);
+      final isExternal = stream['IsExternal'];
       if (stream['Type'] != 'Subtitle' ||
-          (stream['IsExternal'] != true && delivery.isEmpty) ||
-          (stream['IsExternal'] == true &&
+          (isExternal == false && !includeEmbedded) ||
+          (isExternal != true && delivery.isEmpty) ||
+          (isExternal == true &&
               !matchesExternalSubtitleRule(
                 string(source['Path']),
                 string(stream['Path']),
@@ -514,6 +517,7 @@ class MediaApi {
       result.add(
         ServerSubtitle(
           index: index,
+          isExternal: isExternal is bool ? isExternal : null,
           title: string(
             stream['DisplayTitle'],
             string(stream['Title'], string(stream['Language'])),

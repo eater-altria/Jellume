@@ -39,6 +39,15 @@ void main() {
           {
             'Type': 'Subtitle',
             'Index': 2,
+            'IsExternal': false,
+            'Codec': 'subrip',
+            'DisplayTitle': 'English - SUBRIP',
+            'DeliveryMethod': 'External',
+            'DeliveryUrl': '/captions/embedded',
+          },
+          {
+            'Type': 'Subtitle',
+            'Index': 7,
             'IsExternal': true,
             'Codec': 'subrip',
             'DisplayTitle': 'Server SRT',
@@ -94,6 +103,8 @@ void main() {
           if (request.headers.value('x-emby-token') !=
               'synthetic-subtitle-token') {
             request.response.statusCode = 401;
+          } else if (route.endsWith('/embedded')) {
+            request.response.statusCode = 404;
           } else if (route.endsWith('/retry') && fail) {
             request.response.statusCode = 503;
           } else {
@@ -132,7 +143,11 @@ void main() {
       app.servers = [server];
       app.activeId = server.id;
       app.settings = {...AppState.defaults, 'autoHideControlsSeconds': 0};
-      await app.preferences.remove('subtitle/${server.id}/subtitle-source');
+      // Older versions remembered the embedded track as a downloaded subtitle.
+      await app.preferences.setString(
+        'subtitle/${server.id}/subtitle-source',
+        'server:2',
+      );
       addTearDown(() async {
         if (!releaseSlow.isCompleted) releaseSlow.complete();
         await tester.pumpWidget(const SizedBox.shrink());
@@ -183,7 +198,7 @@ void main() {
         );
       }
 
-      Future<void> select(String title) async {
+      Future<void> select(String title, {String label = '服务器外挂字幕'}) async {
         await wait(() => find.byType(SheetHeader).evaluate().isEmpty);
         page().subtitles();
         final row = find.byWidgetPredicate(
@@ -192,7 +207,7 @@ void main() {
               w.title is Text &&
               (w.title as Text).data == title &&
               w.subtitle is Text &&
-              (w.subtitle as Text).data == '服务器外挂字幕',
+              (w.subtitle as Text).data == label,
         );
         // Video can keep scheduling frames after the sheet has finished opening.
         await wait(
@@ -201,31 +216,51 @@ void main() {
               ModalRoute.of(tester.element(row))?.animation?.isCompleted ==
                   true,
         );
+        expect(find.text(title), findsOneWidget);
         await tester.ensureVisible(row);
         await tester.tap(row);
       }
 
       await open();
       await page().fullscreen();
-      await session().player.pause();
       await session().seek(const Duration(seconds: 5));
+      await wait(
+        () => session().player.state.subtitle.join().contains(
+          'SYNTHETIC EMBEDDED',
+        ),
+      );
+      expect(session().reportBody()['SubtitleStreamIndex'], 2);
+      await session().selectSubtitle(SubtitleTrack.no());
+      await select('English - SUBRIP', label: '内嵌字幕');
+      await wait(
+        () =>
+            !page().menuOpen &&
+            session().reportBody()['SubtitleStreamIndex'] == 2,
+      );
+      await wait(
+        () => session().player.state.subtitle.join().contains(
+          'SYNTHETIC EMBEDDED',
+        ),
+      );
+      expect(requests, isEmpty);
+      await session().player.pause();
       await select('Server SRT');
       await wait(
-        () => session().selectedServerSubtitle == 2 && page().menuOpen == false,
+        () => session().selectedServerSubtitle == 7 && page().menuOpen == false,
       );
       await wait(
         () => session().player.state.subtitle.join().contains('SYNTHETIC SRT'),
       );
       expect(
         requests.last.uri.path,
-        '/proxy/Videos/subtitle-item/subtitle-source/Subtitles/2/0/Stream.srt',
+        '/proxy/Videos/subtitle-item/subtitle-source/Subtitles/7/0/Stream.srt',
       );
       expect(requests.last.headers.value('x-media-only'), isNull);
       expect(
         app.preferences.getString('subtitle/${server.id}/subtitle-source'),
-        'server:2',
+        'server:7',
       );
-      expect(session().reportBody()['SubtitleStreamIndex'], 2);
+      expect(session().reportBody()['SubtitleStreamIndex'], 7);
       if (Platform.isAndroid) {
         await binding.convertFlutterSurfaceToImage();
       }
@@ -272,16 +307,16 @@ void main() {
       expect(session().selectedServerSubtitle, isNull);
       await select('Server SRT');
       await wait(
-        () => session().selectedServerSubtitle == 2 && page().menuOpen == false,
+        () => session().selectedServerSubtitle == 7 && page().menuOpen == false,
       );
       await page().exit();
       await tester.pumpAndSettle();
       await open();
-      await wait(() => session().selectedServerSubtitle == 2);
+      await wait(() => session().selectedServerSubtitle == 7);
       // A later explicit choice cancels a pending download and cannot be replaced
       // by that download's eventual response.
       final pending = session().selectServerSubtitle(
-        session().externalSubtitles.last,
+        session().serverSubtitles.last,
       );
       await slowArrived.future;
       await session().selectSubtitle(SubtitleTrack.no());

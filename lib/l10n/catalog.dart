@@ -1,6 +1,13 @@
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
+  '正在验证媒体库登录…': ['Checking library access…', '正在驗證媒體庫登入…', 'ライブラリへのアクセスを確認中…'],
+  '服务器连接已恢复': ['Server connections restored', '伺服器連線已恢復', 'サーバー接続を復元しました'],
+  '登录凭据已失效（HTTP 401）': ['Sign-in credentials were rejected (HTTP 401)', '登入憑證已失效（HTTP 401）', 'ログイン情報が拒否されました（HTTP 401）'],
+  '未能验证媒体库：{0}': ['Could not verify library access: {0}', '無法驗證媒體庫：{0}', 'ライブラリへのアクセスを確認できませんでした：{0}'],
+  '媒体库响应无效': ['Invalid library response', '媒體庫回應無效', 'ライブラリの応答が無効です'],
+  '登录为本机设备': ['Sign in as this device', '以本機裝置登入', 'この端末としてログイン'],
+  '本次登录将为此设备创建独立会话。': ['Signing in will create a separate session for this device.', '這次登入將為此裝置建立獨立工作階段。', 'この端末専用のセッションでログインします。'],
   'DLNA 投屏': ['Cast with DLNA', 'DLNA 投放', 'DLNA キャスト'],
   '正在搜索局域网内的电视…': ['Searching for TVs on your network…', '正在搜尋區域網路內的電視…', 'ネットワーク上のテレビを検索中…'],
   '搜索失败，请检查 Wi-Fi 和本地网络权限。': ['Search failed. Check Wi-Fi and local network permissions.', '搜尋失敗，請檢查 Wi-Fi 和本機網路權限。', '検索できません。Wi-Fi とローカルネットワークの権限を確認してください。'],
@@ -797,6 +804,8 @@ const messageCatalog = <String, List<String>>{
   '关闭字幕': ['Disable subtitles', '關閉字幕', '字幕をオフ'],
   '字幕 {0}': ['Subtitle {0}', '字幕 {0}', '字幕 {0}'],
   '外挂字幕': ['External subtitles', '外掛字幕', '外部字幕'],
+  '内嵌字幕': ['Embedded subtitles', '內嵌字幕', '内蔵字幕'],
+  '服务器字幕': ['Server subtitles', '伺服器字幕', 'サーバー字幕'],
   '服务器外挂字幕': ['Server external subtitles', '伺服器外掛字幕', 'サーバーの外部字幕'],
   '导入字幕文件': ['Import subtitle file', '匯入字幕檔案', '字幕ファイルを読み込む'],
   '章节': ['Chapters', '章節', 'チャプター'],

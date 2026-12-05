@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -121,6 +122,92 @@ void main() {
     app.dispose();
   });
 
+  test('restores only local session ownership from secure storage', () async {
+    final saved = await app.connect(
+      name: 'Phone',
+      address: origin,
+      protocol: 'jellyfin',
+      username: 'tester',
+      password: password,
+      scope: RequestScope(),
+    );
+    final cloud = Server.fromJson({
+      ...saved.toJson(),
+      'id': 'remote',
+      'deviceId': 'source',
+      'token': 'old',
+    });
+    Server merge(Server local, Server incoming) =>
+        planImport([local], [incoming]).servers.single;
+    final imported = planImport([], [cloud]).servers.single;
+    expect(imported.importedSession, isTrue);
+    expect(imported.toJson(), isNot(contains('importedSession')));
+    await app.saveServers([imported]);
+    await app.load();
+    expect(app.servers.single.importedSession, isTrue);
+    final updated = merge(app.servers.single, saved);
+    expect(updated.token, saved.token);
+    expect(updated.importedSession, isTrue);
+    final local = merge(saved, cloud);
+    expect(local.token, saved.token);
+    expect(local.deviceId, saved.deviceId);
+    expect(local.id, saved.id);
+    expect(local.importedSession, isFalse);
+    for (final differentIdentity in [
+      {'address': '$origin/other'},
+      {'userId': 'another-user'},
+      {'protocol': 'emby'},
+      {'remoteServerId': 'another-server'},
+    ]) {
+      final other = Server.fromJson({
+        ...cloud.toJson(),
+        'id': saved.id,
+        ...differentIdentity,
+      });
+      final result = merge(saved, other);
+      expect(result.importedSession, isTrue);
+      expect(result.token, cloud.token);
+      expect(result.deviceId, cloud.deviceId);
+    }
+    final staleRevision = app.revision;
+    await app.saveServers([local]);
+    await expectLater(
+      app.saveServers([imported], expectedRevision: staleRevision),
+      throwsFormatException,
+    );
+    expect(app.servers.single, same(local));
+  });
+
+  test(
+    'a cancelled media library check never returns a restore result',
+    () async {
+      final requestReceived = Completer<void>();
+      final release = Completer<void>();
+      final slow = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => slow.close(force: true));
+      slow.listen((request) async {
+        requestReceived.complete();
+        await release.future;
+        await request.response.close();
+      });
+      final scope = RequestScope();
+      final server = Server.fromJson({
+        'address': 'http://127.0.0.1:${slow.port}',
+        'userId': 'tester',
+        'token': 'test',
+        'deviceId': 'imported',
+      });
+      final cancelled = expectLater(
+        checkRestoredSessions([server], scope),
+        throwsA(isA<Cancelled>()),
+      );
+      await requestReceived.future;
+      scope.cancel();
+      release.complete();
+      await cancelled;
+    },
+  );
+
   Future<Server> connect(
     String protocol, {
     String path = '/proxy',
@@ -197,45 +284,37 @@ void main() {
     );
   }
 
-  test(
-    'legacy verified roots and Authorization-only mode survive reauthentication',
-    () async {
-      final legacy = Server(
-        id: 'legacy',
-        name: 'Legacy',
-        address: '$origin/legacy',
-        protocol: 'emby',
-        userId: 'old-user',
-        userName: 'old-name',
-        token: 'old-token',
-        deviceId: 'stable-device',
-        authorizationOnly: true,
-        clientName: 'Old client',
-      );
-      await app.saveServers([legacy]);
-      final saved = await connect('emby', path: '/legacy', existing: legacy);
-      expect(saved.address, '$origin/legacy');
-      expect(saved.authorizationOnly, true);
-      expect(saved.clientName, legacy.clientName);
-      checkIdentity(
-        calls.first,
-        'emby',
-        'stable-device',
-        authenticated: false,
-        authorizationOnly: true,
-      );
-      checkIdentity(
-        calls.last,
-        'emby',
-        'stable-device',
-        authorizationOnly: true,
-      );
-      final moved = await connect('emby', path: '/new-proxy', existing: saved);
-      expect(moved.authorizationOnly, false);
-      expect(moved.address, '$origin/new-proxy/emby');
-      checkIdentity(calls.last, 'emby', 'stable-device');
-    },
-  );
+  test('legacy verified roots and Authorization-only mode survive reauthentication', () async {
+    final legacy = Server(
+      id: 'legacy',
+      name: 'Legacy',
+      address: '$origin/legacy',
+      protocol: 'emby',
+      userId: 'old-user',
+      userName: 'old-name',
+      token: 'old-token',
+      deviceId: 'stable-device',
+      authorizationOnly: true,
+      clientName: 'Old client',
+    );
+    await app.saveServers([legacy]);
+    final saved = await connect('emby', path: '/legacy', existing: legacy);
+    expect(saved.address, '$origin/legacy');
+    expect(saved.authorizationOnly, true);
+    expect(saved.clientName, legacy.clientName);
+    checkIdentity(
+      calls.first,
+      'emby',
+      'stable-device',
+      authenticated: false,
+      authorizationOnly: true,
+    );
+    checkIdentity(calls.last, 'emby', 'stable-device', authorizationOnly: true);
+    final moved = await connect('emby', path: '/new-proxy', existing: saved);
+    expect(moved.authorizationOnly, false);
+    expect(moved.address, '$origin/new-proxy/emby');
+    checkIdentity(calls.last, 'emby', 'stable-device');
+  });
 
   test('a blocked public endpoint retains successful authentication', () async {
     publicStatus = 403;

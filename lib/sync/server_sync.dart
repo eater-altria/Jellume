@@ -161,8 +161,8 @@ Future<List<Server>> _decryptSnapshot(String input, String passphrase) async {
   List<Server> local,
   List<Server> incoming,
 ) {
-  String key(Server s) =>
-      '${s.protocol}/${normalizeAddress(s.address)}/${s.userId}';
+  (String, Uri, String) key(Server s) =>
+      (s.protocol, normalizeAddress(s.address), s.userId);
   final claimed = <String>{};
   var added = 0, updated = 0;
   final next = incoming.map((remote) {
@@ -175,7 +175,25 @@ Future<List<Server>> _decryptSnapshot(String input, String passphrase) async {
     final id = existing?.id ?? remote.id;
     if (!claimed.add(id)) throw const FormatException('同步配置身份冲突');
     existing == null ? added++ : updated++;
-    return Server.fromJson({...remote.toJson(), 'id': id});
+    final keepLocalSession =
+        existing != null &&
+        !existing.importedSession &&
+        key(existing) == key(remote) &&
+        (existing.remoteServerId.isEmpty ||
+            remote.remoteServerId.isEmpty ||
+            existing.remoteServerId == remote.remoteServerId);
+    return Server.fromJson({
+      ...remote.toJson(),
+      'id': id,
+      'importedSession': !keepLocalSession,
+      if (keepLocalSession) ...{
+        'token': existing.token,
+        'deviceId': existing.deviceId,
+        'authorizationOnly': existing.authorizationOnly,
+        if (remote.remoteServerId.isEmpty)
+          'remoteServerId': existing.remoteServerId,
+      },
+    });
   }).toList();
   final retained = local.where((s) => !claimed.contains(s.id)).toList();
   return (
@@ -184,6 +202,40 @@ Future<List<Server>> _decryptSnapshot(String input, String passphrase) async {
     updated: updated,
     retained: retained.length,
   );
+}
+
+Future<Map<Server, Object>> checkRestoredSessions(
+  Iterable<Server> servers,
+  RequestScope scope,
+) async {
+  final failures = <Server, Object>{};
+  Future<void> check(Server server) async {
+    scope.check();
+    final api = MediaApi(server);
+    try {
+      final result = await api.get('/Users/${api.uid}/Views', scope: scope);
+      if (object(result)['Items'] is! List) {
+        throw const FormatException('媒体库响应无效');
+      }
+    } on Cancelled {
+      rethrow;
+    } catch (error) {
+      failures[server] = error;
+    } finally {
+      api.close();
+    }
+  }
+
+  final pending = servers.iterator;
+  Future<void> worker() async {
+    while (pending.moveNext()) {
+      await check(pending.current);
+    }
+  }
+
+  await Future.wait(List.generate(4, (_) => worker()));
+  scope.check();
+  return failures;
 }
 
 bool privateHost(String host) {

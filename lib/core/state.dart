@@ -17,6 +17,7 @@ class AppState extends ChangeNotifier {
   final Map<String, Json> userData = {};
   int cardSettingsRevision = 0, favoriteRevision = 0;
   Future<void> _settingWrites = Future.value();
+  Future<void> _serverWrites = Future.value();
   static const cardSettings = {
     'showFolderTime',
     'showMediaDuration',
@@ -183,15 +184,28 @@ class AppState extends ChangeNotifier {
     await preferences.setString('activeServer', server.id);
   }
 
-  Future<void> saveServers(List<Server> next) async {
+  Future<void> saveServers(List<Server> next, {int? expectedRevision}) {
+    final baseRevision = expectedRevision ?? revision;
+    final snapshot = List<Server>.unmodifiable(next);
+    final written = _serverWrites.then((_) async {
+      if (revision != baseRevision) {
+        throw const FormatException('本机服务器列表已改变，请重新预览');
+      }
+      await _persistServers(snapshot);
+    });
+    _serverWrites = written.catchError((Object _) {});
+    return written;
+  }
+
+  Future<void> _persistServers(List<Server> next) async {
     await secure.write(
       key: 'servers',
-      value: jsonEncode(next.map((s) => s.toJson()).toList()),
+      value: jsonEncode(next.map((s) => s.toStorageJson()).toList()),
     );
     for (final old in servers) {
       if (!next.any((s) => identical(s, old))) _apis.remove(old)?.close();
     }
-    servers = List.unmodifiable(next);
+    servers = next;
     revision++;
     notifyListeners();
   }
@@ -206,6 +220,7 @@ class AppState extends ChangeNotifier {
     Server? existing,
     bool registerDevice = false,
   }) async {
+    final baseRevision = revision;
     final entry = normalizeAddress(address).toString();
     final mediaEntry = normalizeAddress(address, stripWebPath: true).toString();
     final sameEntry =
@@ -228,7 +243,7 @@ class AppState extends ChangeNotifier {
       userName: username,
       token: '',
       authorizationOnly: sameEntry && existing.authorizationOnly,
-      deviceId: registerDevice
+      deviceId: registerDevice || existing?.importedSession == true
           ? const Uuid().v4()
           : existing?.deviceId ?? const Uuid().v4(),
       clientName: existing?.clientName ?? '',
@@ -280,7 +295,10 @@ class AppState extends ChangeNotifier {
     } else {
       next[index] = server;
     }
-    await saveServers(next);
+    await saveServers(
+      next,
+      expectedRevision: existing != null ? baseRevision : null,
+    );
     await select(server);
     return server;
   }

@@ -33,4 +33,15 @@ draw.text((26, 2), 'O R B I T', fill='white')
 logo.resize((340, 80), Image.Resampling.NEAREST).save(root / 'orbit-logo.png')
 if not (root / 'sample.mp4').exists():
     subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-c:a', 'aac', '-movflags', '+faststart', str(root / 'sample.mp4')], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-print('Synthetic fixture artwork and 60-second H.264 video prepared.')
+if not (root / 'embedded-subtitle.mkv').exists():
+    cues = ''.join(
+        f'{i+1}\n00:00:{i:02},000 --> 00:00:{i:02},999\nSYNTHETIC EMBEDDED CAPTION {i+1}\n\n'
+        for i in range(60)
+    )
+    subprocess.run([
+        'ffmpeg', '-loglevel', 'error', '-i', str(root / 'sample.mp4'),
+        '-f', 'srt', '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0',
+        '-map', '1:s:0', '-c', 'copy', '-metadata:s:s:0', 'language=eng',
+        str(root / 'embedded-subtitle.mkv'),
+    ], input=cues.encode(), check=True)
+print('Synthetic fixture artwork and video prepared.')

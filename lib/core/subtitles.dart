@@ -1,10 +1,12 @@
 /// A server subtitle keeps its stream index separate from mpv's track IDs.
 class ServerSubtitle {
   final int? index;
+  final bool? isExternal;
   final String title, language;
   final Uri uri;
   const ServerSubtitle({
     required this.index,
+    required this.isExternal,
     required this.title,
     required this.language,
     required this.uri,
