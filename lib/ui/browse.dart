@@ -1,4 +1,7 @@
+import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
@@ -111,9 +114,15 @@ class BrowsePage extends StatefulWidget {
 
 class _BrowsePageState extends State<BrowsePage>
     with PageVisibility<BrowsePage> {
+  static const _gridPadding = 18.0;
+
   MediaPager? pager;
   final scroll = ScrollController();
   final facetSearch = TextEditingController();
+  final _gridViewport = GlobalKey();
+  Rect? _displayHinge;
+  ({double left, double right})? _localHinge;
+  bool _measuringHinge = false;
   String sort = 'SortName', order = 'Ascending', view = 'items';
   Json filters = {};
   Json? facets;
@@ -155,6 +164,7 @@ class _BrowsePageState extends State<BrowsePage>
   @override
   void visibilityChanged(bool active) {
     if (active) {
+      _measureGridHinge();
       if (facetMode) {
         if (_facetInterrupted) loadFacets();
       } else {
@@ -168,6 +178,47 @@ class _BrowsePageState extends State<BrowsePage>
         facetScope.cancel();
       }
     }
+  }
+
+  Rect? _verticalDuoHinge(BuildContext context) {
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.iOS ||
+        TvMode.isTelevision(context) ||
+        TvMode.isAppleTv(context)) {
+      return null;
+    }
+    for (final feature in MediaQuery.displayFeaturesOf(context)) {
+      if (feature.type == DisplayFeatureType.hinge &&
+          feature.state == DisplayFeatureState.postureHalfOpened &&
+          feature.bounds.height > feature.bounds.width) {
+        return feature.bounds;
+      }
+    }
+    return null;
+  }
+
+  void _measureGridHinge() {
+    if (_measuringHinge || _displayHinge == null || !isPageActive) return;
+    _measuringHinge = true;
+    // Ancestor layout offsets are final after the frame. Recheck on rendered
+    // frames while folded so position changes without a resize are covered.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuringHinge = false;
+      final hinge = _displayHinge;
+      if (!mounted || hinge == null || !isPageActive) return;
+      final route = ModalRoute.of(context);
+      final box = _gridViewport.currentContext?.findRenderObject();
+      if (box is RenderBox &&
+          route?.animation?.isCompleted != false &&
+          route?.secondaryAnimation?.isDismissed != false) {
+        final local = (
+          left: box.globalToLocal(hinge.centerLeft).dx - _gridPadding,
+          right: box.globalToLocal(hinge.centerRight).dx - _gridPadding,
+        );
+        if (_localHinge != local) setState(() => _localHinge = local);
+      }
+      _measureGridHinge();
+    });
   }
 
   void reconcileFavorites() {
@@ -461,6 +512,21 @@ class _BrowsePageState extends State<BrowsePage>
   Widget build(BuildContext context) {
     AppScope.select(context, (s) => favorites ? s.favoriteRevision : 0);
     final page = pager, items = pager?.items ?? <MediaItem>[];
+    final hinge = !facetMode && items.isNotEmpty
+        ? _verticalDuoHinge(context)
+        : null;
+    if (_displayHinge != hinge) {
+      _displayHinge = hinge;
+      _localHinge = null;
+    }
+    final gridInset = hinge == null
+        ? 0.0
+        : MediaQuery.paddingOf(context).left + _gridPadding;
+    _measureGridHinge();
+    final localHinge = hinge == null
+        ? null
+        : _localHinge ??
+              (left: hinge.left - gridInset, right: hinge.right - gridInset);
     final summary = [
       for (final key in ['Genres', 'Tags', 'Years'])
         ...string(filters[key])
@@ -638,10 +704,10 @@ class _BrowsePageState extends State<BrowsePage>
           )
         else ...[
           SliverPadding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(_gridPadding),
             sliver: SliverGrid.builder(
               itemCount: items.length,
-              gridDelegate: MediaGridDelegate(context),
+              gridDelegate: MediaGridDelegate(context, localHinge: localHinge),
               itemBuilder: (context, i) => MediaCard(
                 key: ValueKey('$view/$filters/${items[i].id}'),
                 server: widget.server,
@@ -665,6 +731,7 @@ class _BrowsePageState extends State<BrowsePage>
           top: !widget.isLatest,
           bottom: false,
           child: Stack(
+            key: _gridViewport,
             fit: StackFit.expand,
             children: [
               Column(
