@@ -755,11 +755,20 @@ class GlassNavigationButton extends StatelessWidget {
 }
 
 class GlassBackButton extends StatelessWidget {
-  const GlassBackButton({super.key});
+  final bool autofocus;
+  const GlassBackButton({super.key, this.autofocus = false});
 
   @override
-  Widget build(BuildContext context) =>
-      const GlassNavigationButton(child: BackButton());
+  Widget build(BuildContext context) => GlassNavigationButton(
+    child: autofocus
+        ? IconButton(
+            autofocus: true,
+            icon: const BackButtonIcon(),
+            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: () => Navigator.maybePop(context),
+          )
+        : const BackButton(),
+  );
 }
 
 class GlassHeaderTitle extends StatelessWidget {
@@ -781,14 +790,21 @@ class GlassHeaderTitle extends StatelessWidget {
 
 /// Shared route chrome. The title can grow with system text size.
 class GlassHeader extends StatelessWidget {
+  static const _padding = EdgeInsets.fromLTRB(14, 6, 14, 6);
   final String title;
   final List<Widget> actions;
-  const GlassHeader(this.title, {super.key, this.actions = const []});
+  final bool reserveBackButtonSpace;
+  const GlassHeader(
+    this.title, {
+    super.key,
+    this.actions = const [],
+    this.reserveBackButtonSpace = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+      padding: _padding,
       child: liquid.GlassBackdropGroup(
         enabled:
             !TvMode.usesLightweightRendering(context) &&
@@ -798,7 +814,10 @@ class GlassHeader extends StatelessWidget {
         child: Row(
           children: [
             if (ModalRoute.of(context)?.impliesAppBarDismissal == true) ...[
-              const GlassBackButton(),
+              if (reserveBackButtonSpace)
+                const SizedBox.square(dimension: GlassNavigationButton.diameter)
+              else
+                const GlassBackButton(),
               const SizedBox(width: 12),
             ],
             Expanded(child: GlassHeaderTitle(title)),
@@ -817,16 +836,84 @@ class GlassHeader extends StatelessWidget {
   }
 }
 
+/// Reserve the header's natural height once. The content moves with the scroll
+/// offset while the title stays in place and dissolves into the page backdrop.
+class FadingHeaderSliver extends StatelessWidget {
+  const FadingHeaderSliver({
+    super.key,
+    required this.child,
+    required this.fadeDistance,
+  });
+
+  final Widget child;
+  final double fadeDistance;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final offset = constraints.scrollOffset.clamp(0.0, fadeDistance);
+      final opacity = 1 - Curves.easeInOut.transform(offset / fadeDistance);
+      return SliverToBoxAdapter(
+        child: ClipRect(
+          child: Transform.translate(
+            offset: Offset(0, offset),
+            child: IgnorePointer(
+              ignoring: opacity == 0,
+              child: ExcludeSemantics(
+                excluding: opacity == 0,
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) {
+                    // As on the detail poster, feather the trailing edge.
+                    // End the feather where the first card row approaches.
+                    final bottom = rect.bottom - offset;
+                    return LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.white.withValues(alpha: opacity),
+                        Colors.white.withValues(alpha: .6 * opacity),
+                        Colors.transparent,
+                      ],
+                      stops: const [0, .55, 1],
+                    ).createShader(
+                      Rect.fromLTRB(
+                        rect.left,
+                        bottom - offset.clamp(.01, fadeDistance),
+                        rect.right,
+                        bottom,
+                      ),
+                    );
+                  },
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class GlassRoutePage extends StatelessWidget {
-  final String title;
+  final String? _title;
   final Widget child;
   final bool settingsBackground;
+  final bool _autofocusBack;
   const GlassRoutePage({
     super.key,
-    required this.title,
+    required String this._title,
     required this.child,
     this.settingsBackground = false,
-  });
+  }) : _autofocusBack = false;
+
+  const GlassRoutePage.withPinnedBackButton({
+    super.key,
+    required this.child,
+    this._autofocusBack = false,
+  }) : _title = null,
+       settingsBackground = false;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -837,12 +924,32 @@ class GlassRoutePage extends StatelessWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: Column(
-              children: [
-                GlassHeader(title),
-                Expanded(child: child),
-              ],
-            ),
+            child: _title != null
+                ? Column(
+                    children: [
+                      GlassHeader(_title),
+                      Expanded(child: child),
+                    ],
+                  )
+                : Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      child,
+                      if (ModalRoute.of(context)?.impliesAppBarDismissal ==
+                          true)
+                        PositionedDirectional(
+                          start: GlassHeader._padding.left,
+                          top: GlassHeader._padding.top,
+                          child: liquid.GlassBackdropGroup(
+                            enabled:
+                                !TvMode.usesLightweightRendering(context) &&
+                                Theme.of(context).platform ==
+                                    TargetPlatform.android,
+                            child: GlassBackButton(autofocus: _autofocusBack),
+                          ),
+                        ),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -1498,7 +1605,8 @@ class MediaCard extends StatelessWidget {
   final MediaItem item;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final bool landscape, horizontal;
+  final bool landscape, horizontal, badgesBelowArtwork;
+  final bool showEpisodeSeason;
   const MediaCard({
     super.key,
     required this.server,
@@ -1507,6 +1615,8 @@ class MediaCard extends StatelessWidget {
     this.onLongPress,
     this.landscape = false,
     this.horizontal = false,
+    this.badgesBelowArtwork = false,
+    this.showEpisodeSeason = false,
   });
   @override
   Widget build(BuildContext context) {
@@ -1517,15 +1627,27 @@ class MediaCard extends StatelessWidget {
     final media = app.current(server, item);
     final previews = previewUrls(app.api(server), media, app, landscape);
     final metadata = listMetadata(media, app, context.strings);
+    final historyProgress = media.localizedWatchHistoryProgress(
+      context.strings,
+    );
+    final captionStyle = TextStyle(
+      fontSize: 13,
+      color: secondaryText(context),
+      height: 1.4,
+    );
     final caption = [
       if (media.isEpisode)
-        media.localizedEpisodeSummary(context.strings)
+        media.localizedEpisodeSummary(
+          context.strings,
+          includeSeason: showEpisodeSeason,
+        )
       else if (media.year > 0)
         '${media.year}',
       ...metadata,
     ].where((part) => part.isNotEmpty).join(' · ');
     final hdr = app.flag('showHdrBadge') ? hdrLabel(videoStream(media)) : '';
     final isNew = app.flag('showNewBadge') && isNewMedia(media);
+    final showBadgesBelow = horizontal || badgesBelowArtwork;
     final image = AspectRatio(
       aspectRatio: landscape
           ? 16 / 9
@@ -1557,25 +1679,25 @@ class MediaCard extends StatelessWidget {
                 fit: app.flag('thumbnailFill') ? BoxFit.cover : BoxFit.contain,
               ),
             ),
-            if (!horizontal && media.favorite)
+            if (!showBadgesBelow && media.favorite)
               const Positioned(
                 left: 7,
                 top: 7,
                 child: _Badge(icon: CupertinoIcons.star_fill),
               ),
-            if (!horizontal && media.played)
+            if (!showBadgesBelow && media.played)
               const Positioned(
                 right: 7,
                 bottom: 7,
                 child: _Badge(icon: CupertinoIcons.checkmark),
               ),
-            if (!horizontal && isNew)
+            if (!showBadgesBelow && isNew)
               Positioned(
                 left: media.favorite ? 36 : 7,
                 top: 7,
                 child: _Badge(text: context.tr('新')),
               ),
-            if (!horizontal && hdr.isNotEmpty)
+            if (!showBadgesBelow && hdr.isNotEmpty)
               Positioned(left: 7, bottom: 7, child: _Badge(text: hdr)),
             if (app.flag('showPlayProgress') && media.progress > 0)
               Positioned(
@@ -1613,16 +1735,20 @@ class MediaCard extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               caption,
-              maxLines: 2,
+              maxLines: media.isEpisode && showEpisodeSeason ? null : 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                color: secondaryText(context),
-                height: 1.4,
-              ),
+              style: captionStyle,
             ),
           ),
-        if (horizontal &&
+        if (historyProgress.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: DefaultTextStyle(
+              style: DefaultTextStyle.of(context).style.merge(captionStyle),
+              child: Text(historyProgress),
+            ),
+          ),
+        if (showBadgesBelow &&
             (hdr.isNotEmpty || media.favorite || media.played || isNew))
           Padding(
             padding: const EdgeInsets.only(top: 5),

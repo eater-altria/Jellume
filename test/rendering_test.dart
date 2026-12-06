@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
@@ -11,6 +12,7 @@ import 'package:jellume/ui/artwork_image.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/home.dart';
+import 'package:jellume/ui/tv_mode.dart';
 
 import 'support/fixture_api.dart';
 
@@ -102,7 +104,7 @@ void main() {
   );
 
   testWidgets(
-    'short landscape carousel lays out a long title below the arrows and remains swipeable',
+    'short landscape carousel keeps progress below the artwork and follows swipes',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(640, 320);
@@ -132,7 +134,7 @@ void main() {
                   HeroCarousel(
                     server: fixtureServer,
                     items: items,
-                    active: false,
+                    active: true,
                     onChanged: (item) => selected = item,
                   ),
                 ],
@@ -143,17 +145,20 @@ void main() {
       );
       await tester.pumpAndSettle();
       final title = find.text(first.name);
+      final progress = find.bySemanticsLabel('Tab 1 of 2');
+      final bounds = tester.getRect(find.byType(PageView));
+      expect(tester.getBottomLeft(title).dy, lessThan(bounds.bottom));
       expect(
-        tester.getBottomLeft(find.byTooltip('下一张')).dy,
-        lessThanOrEqualTo(tester.getTopLeft(title).dy),
-      );
-      expect(
-        tester.getBottomLeft(find.text('查看详情')).dy,
+        tester.getBottomLeft(progress).dy,
         lessThan(320),
         reason:
             'Hero bounds ${tester.getRect(find.byType(HeroCarousel))}, viewport ${MediaQuery.sizeOf(tester.element(title))}',
       );
-      final bounds = tester.getRect(find.byType(PageView));
+      expect(tester.getTopLeft(progress).dy, greaterThan(bounds.bottom));
+      expect(find.byTooltip('上一张'), findsNothing);
+      expect(find.byTooltip('下一张'), findsNothing);
+      expect(find.text('1 / 2'), findsNothing);
+      expect(find.text('查看详情'), findsNothing);
       final start = Offset(bounds.right - 36, tester.getCenter(title).dy);
       final gesture = await tester.startGesture(start);
       for (var i = 0; i < 5; i++) {
@@ -163,14 +168,86 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(selected, items.last);
-      expect(find.text('2 / 2'), findsOneWidget);
-      await tester.tap(find.byTooltip('上一张'));
+      expect(find.bySemanticsLabel('Tab 2 of 2'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 8));
       await tester.pumpAndSettle();
       expect(selected, first);
+      expect(progress, findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('TV arrows switch heroes while progress stays out of focus', (
+    tester,
+  ) async {
+    final items = [media('First film'), media('Second film')];
+    SharedPreferences.setMockInitialValues({});
+    final app = FixtureApp(
+      await SharedPreferences.getInstance(),
+      _SynopsisApi(items.last),
+    );
+    final above = FocusNode();
+    final below = FocusNode();
+    addTearDown(app.dispose);
+    addTearDown(above.dispose);
+    addTearDown(below.dispose);
+    await tester.pumpWidget(
+      AppScope(
+        state: app,
+        child: TvMode(
+          enabled: true,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  TextButton(
+                    focusNode: above,
+                    onPressed: () {},
+                    child: const Text('Above'),
+                  ),
+                  HeroCarousel(
+                    server: fixtureServer,
+                    items: items,
+                    active: false,
+                    onChanged: (_) {},
+                  ),
+                  TextButton(
+                    focusNode: below,
+                    onPressed: () {},
+                    child: const Text('Below'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    above.requestFocus();
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await press(LogicalKeyboardKey.arrowDown);
+    final cardFocus = FocusManager.instance.primaryFocus;
+    expect(cardFocus, isNot(above));
+    expect(cardFocus, isNot(below));
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(find.bySemanticsLabel('Tab 2 of 2'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(cardFocus));
+    await press(LogicalKeyboardKey.select);
+    final detail = tester.widget<DetailPage>(find.byType(DetailPage));
+    expect(detail.initial.id, items.last.id);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(cardFocus));
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(below.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'landscape detail shows play and toggles favorite without opening a sheet',

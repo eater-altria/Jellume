@@ -225,6 +225,91 @@ class MediaApi {
           scope: scope,
         ),
       );
+
+  Future<MediaPage> watchHistory(
+    int offset,
+    int limit,
+    RequestScope scope, {
+    String? seriesId,
+  }) async {
+    final page = await query({
+      'StartIndex': offset,
+      'Limit': limit,
+      'IncludeItemTypes': seriesId == null ? 'Movie,Episode' : 'Episode',
+      'ParentId': ?seriesId,
+      'Filters': 'IsPlayed',
+      'EnableUserData': true,
+      'SortBy': 'DatePlayed',
+      'SortOrder': 'Descending',
+    }, scope);
+    if (seriesId != null) return page;
+
+    final seriesIds = {
+      for (final item in page.items)
+        if (item.isEpisode && item.seriesId.trim().isNotEmpty) item.seriesId,
+    };
+    final seriesById = <String, MediaItem>{};
+    if (seriesIds.isNotEmpty) {
+      try {
+        final series = await query({
+          'Ids': seriesIds.join(','),
+          'IncludeItemTypes': 'Series',
+          'Limit': seriesIds.length,
+          'Fields': '',
+          'EnableImageTypes': 'Primary',
+          'EnableUserData': false,
+          'EnableTotalRecordCount': false,
+        }, scope);
+        for (final item in series.items) {
+          if (item.isSeries && seriesIds.contains(item.id)) {
+            seriesById[item.id] = item;
+          }
+        }
+      } on Exception {
+        // Series metadata is optional. The episode still supplies history
+        // and artwork when its series is unavailable.
+        scope.check();
+      }
+    }
+
+    // The first occurrence of a series is its latest watched episode.
+    MediaItem seriesEntry(MediaItem item) {
+      if (!item.isEpisode || item.seriesId.trim().isEmpty) return item;
+      final series = seriesById[item.seriesId];
+      final year = series != null && series.year > 0
+          ? series.year
+          : DateTime.tryParse(string(series?.data['PremiereDate']))?.year;
+      final seriesTag = string(object(series?.data['ImageTags'])['Primary']);
+      final primaryTag = seriesTag.isNotEmpty
+          ? seriesTag
+          : string(item.data['SeriesPrimaryImageTag']);
+      return MediaItem(
+        {
+          'Id': item.seriesId,
+          'Type': 'Series',
+          'Name': string(series?.data['Name'], item.seriesName),
+          'ProductionYear': ?year,
+          if (primaryTag.isNotEmpty) 'ImageTags': {'Primary': primaryTag},
+        },
+        latestWatchedEpisode: (
+          season: item.seasonNumber,
+          episode: item.episodeNumber,
+        ),
+      );
+    }
+
+    return MediaPage(
+      page.items.map(seriesEntry).toList(),
+      page.total,
+      rawCount: page.rawCount,
+      hasMore:
+          page.hasMore ??
+          (page.total != null
+              ? offset + page.rawCount < page.total!
+              : page.rawCount >= limit),
+    );
+  }
+
   Future<MediaPage> resume(int start, RequestScope scope) async =>
       MediaPage.parse(
         await get(

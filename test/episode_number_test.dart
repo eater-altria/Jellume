@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
+import 'package:jellume/l10n/strings.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
 import 'support/fixture_api.dart';
@@ -65,6 +66,18 @@ void main() {
       expect(episode('0').episodeSummary, '合成剧集 · 第0集');
       expect(episode(7, season: null).displayTitle, '合成剧集 · E07 启航');
       expect(episode(null).displayTitle, '合成剧集 · S02 启航');
+      expect(
+        episode(
+          7,
+          season: null,
+        ).localizedEpisodeSummary(AppStrings.source, includeSeason: true),
+        '合成剧集 · 第7集',
+      );
+      expect(
+        episode(null)
+            .localizedEpisodeSummary(AppStrings.source, includeSeason: true),
+        '合成剧集 · 第2季',
+      );
       final movie = media('电影');
       expect(movie.displayTitle, '电影');
       expect(movie.subtitle, '2026 · 1 分钟');

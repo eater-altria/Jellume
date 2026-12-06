@@ -167,14 +167,16 @@ class MediaPager extends ChangeNotifier {
         items = [...previous, ...incoming];
         offset = (refresh ? 0 : offset) + page.rawCount;
         total = page.total;
+        // A transformed page can consume server rows without adding a card.
+        // Follow its explicit continuation even when all IDs were seen before.
         complete =
             page.rawCount == 0 ||
-            incoming.isEmpty ||
             (page.hasMore != null
                 ? !page.hasMore!
-                : total != null
-                ? offset >= total!
-                : page.rawCount < batchSize);
+                : incoming.isEmpty ||
+                      (total != null
+                          ? offset >= total!
+                          : page.rawCount < batchSize));
       } catch (e) {
         if (!disposed && generation == _generation && !scope.cancelled) {
           error = e;

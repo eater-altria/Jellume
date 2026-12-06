@@ -556,7 +556,7 @@ class _BrowsePageState extends State<BrowsePage>
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
     final topInset = widget.isLatest ? MediaQuery.paddingOf(context).top : 0.0;
     final surface = Theme.of(context).colorScheme.surface;
-    final header = _BrowseHeaderSliver(
+    final header = FadingHeaderSliver(
       fadeDistance: topInset + GlassNavigationButton.diameter + 12,
       child: Column(
         children: [
@@ -896,62 +896,6 @@ class _BrowsePageState extends State<BrowsePage>
       ),
     );
   }
-}
-
-/// Reserve the header's natural height once. The grid moves with the scroll
-/// offset while the title stays in place and dissolves into the page backdrop.
-class _BrowseHeaderSliver extends StatelessWidget {
-  const _BrowseHeaderSliver({required this.child, required this.fadeDistance});
-
-  final Widget child;
-  final double fadeDistance;
-
-  @override
-  Widget build(BuildContext context) => SliverLayoutBuilder(
-    builder: (context, constraints) {
-      final offset = constraints.scrollOffset.clamp(0.0, fadeDistance);
-      final opacity = 1 - Curves.easeInOut.transform(offset / fadeDistance);
-      return SliverToBoxAdapter(
-        child: ClipRect(
-          child: Transform.translate(
-            offset: Offset(0, offset),
-            child: IgnorePointer(
-              ignoring: opacity == 0,
-              child: ExcludeSemantics(
-                excluding: opacity == 0,
-                child: ShaderMask(
-                  blendMode: BlendMode.dstIn,
-                  shaderCallback: (rect) {
-                    // As on the detail poster, feather the trailing edge.
-                    // End the feather where the first card row approaches.
-                    final bottom = rect.bottom - offset;
-                    return LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white.withValues(alpha: opacity),
-                        Colors.white.withValues(alpha: .6 * opacity),
-                        Colors.transparent,
-                      ],
-                      stops: const [0, .55, 1],
-                    ).createShader(
-                      Rect.fromLTRB(
-                        rect.left,
-                        bottom - offset.clamp(.01, fadeDistance),
-                        rect.right,
-                        bottom,
-                      ),
-                    );
-                  },
-                  child: child,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
 }
 
 class PagerFooter extends StatelessWidget {

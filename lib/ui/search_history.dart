@@ -17,14 +17,16 @@ import 'tv_mode.dart';
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
   final bool history, active;
+  final MediaItem? series;
   final double bottomInset;
   const SearchHistoryPage({
     super.key,
     this.bottomInset = 0,
     this.server,
     this.history = false,
+    this.series,
     this.active = true,
-  });
+  }) : assert(series == null || history);
   @override
   State<SearchHistoryPage> createState() => _SearchHistoryPageState();
 }
@@ -88,19 +90,17 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
       setState(() {});
       return;
     }
-    final api = AppScope.select(context, (s) => s.active)!.api(server);
+    final api = AppScope.read(context).api(server);
     final term = query.text.trim();
     const batchSize = 36;
     const searchPhases = ['Movie,Series,BoxSet', 'Episode,MusicAlbum'];
     final fetch = widget.history
-        ? (int offset, RequestScope scope) => api.query({
-            'StartIndex': offset,
-            'Limit': batchSize,
-            'IncludeItemTypes': 'Movie,Episode',
-            'Filters': 'IsPlayed',
-            'SortBy': 'DatePlayed',
-            'SortOrder': 'Descending',
-          }, scope)
+        ? (int offset, RequestScope scope) => api.watchHistory(
+            offset,
+            batchSize,
+            scope,
+            seriesId: widget.series?.id,
+          )
         : chainedPages([
             for (final types in searchPhases)
               (offset, limit, scope) => api.query({
@@ -134,15 +134,54 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     subtitle: widget.server?.name ?? context.tr('请先连接服务器'),
   );
 
+  Widget _seriesHeader(BuildContext context, MediaItem series) => GlassHeader(
+    context.tr('{0} · 观看记录', [series.localizedName(context.strings)]),
+    reserveBackButtonSpace: true,
+  );
+
+  void _openItem(BuildContext context, MediaItem item) {
+    final server = widget.server!;
+    if (!widget.history || !item.isSeries) {
+      openMedia(context, server, item);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) {
+          final active = AppScope.select(context, (s) => s.active)?.active;
+          final sameAccount =
+              active?.id == server.id &&
+              active?.userId == server.userId &&
+              active?.token == server.token &&
+              active?.address == server.address;
+          return GlassRoutePage.withPinnedBackButton(
+            autofocusBack: TvMode.of(context),
+            child: SearchHistoryPage(
+              key: ValueKey(sameAccount),
+              server: sameAccount ? active : null,
+              history: true,
+              series: item,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget results(BuildContext context, BoxConstraints constraints) {
     final items = pager!.items;
     const gap = 14.0;
     final width = constraints.maxWidth - 36;
     final tv = TvMode.of(context);
-    final columns = MediaGridDelegate(context).columnsFor(width);
+    final historyOverview = widget.history && widget.series == null;
+    final columns =
+        historyOverview && !tv && MediaQuery.sizeOf(context).width < 700
+        ? 2
+        : MediaGridDelegate(context).columnsFor(width);
     final posterWidth = (width - gap * (columns - 1)) / columns;
-    bool horizontal(MediaItem item) =>
-        widget.history || item.isEpisode || item.type == 'MusicAlbum';
+    bool horizontal(MediaItem item) => widget.history
+        ? !historyOverview
+        : item.isEpisode || item.type == 'MusicAlbum';
     // Keep the server's order even when results of different shapes alternate.
     final starts = <int>[];
     for (var i = 0; i < items.length;) {
@@ -157,18 +196,27 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
       }
     }
     Widget card(MediaItem item) => MediaCard(
+      key: ValueKey(item.id),
       server: widget.server!,
       item: item,
       horizontal: horizontal(item),
-      landscape: item.isEpisode,
-      onTap: () => openMedia(context, widget.server!, item),
+      landscape: item.isEpisode && (!widget.history || widget.series != null),
+      badgesBelowArtwork: historyOverview,
+      showEpisodeSeason: widget.history,
+      onTap: () => _openItem(context, item),
     );
     return CustomScrollView(
       controller: scroll,
       scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        if (widget.history) SliverToBoxAdapter(child: pageTitle(context)),
+        if (historyOverview && items.isNotEmpty)
+          SliverToBoxAdapter(child: pageTitle(context)),
+        if (items.isNotEmpty && widget.series != null)
+          FadingHeaderSliver(
+            fadeDistance: GlassNavigationButton.diameter + 12,
+            child: _seriesHeader(context, widget.series!),
+          ),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 18),
           sliver: SliverList.separated(
@@ -235,16 +283,23 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     return Column(
       children: [
         if (!widget.history || pager?.items.isNotEmpty != true)
-          pageTitle(context),
+          if (widget.series case final series?)
+            _seriesHeader(context, series)
+          else
+            pageTitle(context),
         if (!widget.history) _searchField(),
         Expanded(
           child: widget.server == null
               ? FeedbackPane(
                   bottomInset: widget.bottomInset,
                   title: context.tr('还没有连接服务器'),
-                  message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
-                  actionLabel: context.tr('添加服务器'),
-                  onAction: ServerForm.show,
+                  message: widget.series == null
+                      ? context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。')
+                      : null,
+                  actionLabel: widget.series == null
+                      ? context.tr('添加服务器')
+                      : null,
+                  onAction: widget.series == null ? ServerForm.show : null,
                 )
               : pager == null
               ? FeedbackPane(
@@ -255,7 +310,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                 )
               : pager!.items.isEmpty && pager!.loading
               ? const Center(child: CircularProgressIndicator())
-              : pager!.items.isEmpty
+              : pager!.items.isEmpty &&
+                    (pager!.complete || pager!.error != null)
               ? FeedbackPane(
                   bottomInset: widget.bottomInset,
                   title: pager!.error != null

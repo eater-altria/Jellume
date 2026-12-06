@@ -20,6 +20,38 @@ import '../test/support/fixture_api.dart';
 
 class _GlassFixtureApi extends FixtureApi {
   @override
+  Future<MediaPage> query(Json params, RequestScope scope) {
+    if (params['Ids'] == 'series') {
+      return Future.value(MediaPage([
+        MediaItem({
+          'Id': 'series',
+          'Name': '合成剧集',
+          'Type': 'Series',
+          'ProductionYear': 2021,
+        }),
+      ], 1));
+    }
+    if (params['Filters'] != 'IsPlayed') return super.query(params, scope);
+    final episodes = [
+      for (var n = 1; n <= 16; n++)
+        MediaItem({
+          'Id': 'ep-$n',
+          'Type': 'Episode',
+          'Name': '合成单集 $n',
+          'SeriesId': 'series',
+          'SeriesName': '合成剧集',
+          'ParentIndexNumber': 2,
+          'IndexNumber': n,
+          'UserData': {'Played': true},
+        }),
+    ];
+    final items = params['ParentId'] == 'series'
+        ? episodes
+        : [media('合成电影'), ...episodes];
+    return Future.value(MediaPage(items, items.length));
+  }
+
+  @override
   Future<MediaPage> resume(int start, RequestScope scope) async =>
       MediaPage([media('Continue fixture')], 1);
 
@@ -134,6 +166,61 @@ void main() {
     expect(tester.widget<liquid.GlassTabBar>(tabBar).selectedIndex, 2);
     await tester.tap(find.text('记录').last);
     await capture('history');
+    final seriesHistory = find.widgetWithText(MediaCard, '合成剧集');
+    final movieHistory = find.widgetWithText(MediaCard, '合成电影');
+    Rect coverOf(Finder card) => tester.getRect(
+      find.descendant(of: card, matching: find.byType(AspectRatio)).first,
+    );
+    expect(seriesHistory, findsOneWidget);
+    expect(tester.widget<MediaCard>(seriesHistory).landscape, isFalse);
+    final movieCover = coverOf(movieHistory);
+    final seriesCover = coverOf(seriesHistory);
+    expect(seriesCover.top, movieCover.top);
+    expect(seriesCover.left, greaterThan(movieCover.right));
+    expect(
+      tester.getTopLeft(find.text('合成剧集')).dy,
+      greaterThan(seriesCover.bottom),
+    );
+    final seriesYear = find.descendant(
+      of: seriesHistory,
+      matching: find.text('2021'),
+    );
+    final progress = find.text('观看到第2季第1集');
+    expect(
+      tester.getTopLeft(progress).dy,
+      greaterThan(tester.getBottomLeft(seriesYear).dy),
+    );
+    await tester.tap(seriesHistory);
+    await capture('series-history');
+    final historyTitle = find.text('合成剧集 · 观看记录');
+    final historyBack = find.byType(GlassBackButton);
+    expect(historyTitle, findsOneWidget);
+    expect(
+      tester.widget<MediaCard>(find.widgetWithText(MediaCard, '合成单集 1'))
+          .landscape,
+      isTrue,
+    );
+    expect(find.text('合成电影'), findsNothing);
+    expect(find.textContaining('第2季第1集'), findsOneWidget);
+    final backBounds = tester.getRect(historyBack);
+    final titleBounds = tester.getRect(historyTitle);
+    final historyScroll = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    historyScroll.jumpTo(24);
+    await capture('series-history-fading');
+    expect(tester.getRect(historyBack), backBounds);
+    expect(tester.getRect(historyTitle), titleBounds);
+    historyScroll.jumpTo(160);
+    await capture('series-history-scrolled');
+    expect(tester.getRect(historyBack), backBounds);
+    expect(historyTitle.hitTestable(), findsNothing);
+    historyScroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(historyTitle), titleBounds);
+    await tester.tap(historyBack);
+    await tester.pumpAndSettle();
+    expect(seriesHistory, findsOneWidget);
     await tester.tap(find.text('服务器').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('添加服务器'));

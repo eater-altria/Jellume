@@ -7,6 +7,8 @@ import 'models.dart';
 import 'pagination.dart';
 
 class HomeController extends ChangeNotifier {
+  static const _heroLimit = 10;
+
   final MediaApi api;
   List<MediaItem> libraries = [];
   final Map<String, MediaPager> rows = {};
@@ -34,6 +36,7 @@ class HomeController extends ChangeNotifier {
       if (entry.key == 'resume' || entry.key == 'next') continue;
       _heroRows[entry.key] = entry.value.items;
       for (final item in entry.value.items) {
+        if (byId.length == _heroLimit) break;
         if (!item.isContainer) byId.putIfAbsent(item.id, () => item);
       }
     }

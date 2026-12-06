@@ -11,6 +11,7 @@ import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/library_poster_export_page.dart';
 import 'package:jellume/ui/playback_glass.dart';
+import 'package:jellume/ui/search_history.dart';
 import 'package:jellume/ui/servers.dart';
 import 'package:jellume/ui/settings.dart';
 import 'package:jellume/ui/sync_page.dart';
@@ -510,6 +511,65 @@ void main() {
     expect(find.text('Long detail').hitTestable(), findsOneWidget);
     await _key(tester, LogicalKeyboardKey.arrowDown);
     expect(FocusManager.instance.primaryFocus, isNotNull);
+  });
+
+  testWidgets('TV remote opens series watch history and restores card focus', (
+    tester,
+  ) async {
+    MediaItem episode(int index) => MediaItem({
+      'Id': 'episode-$index',
+      'Name': 'Episode $index',
+      'Type': 'Episode',
+      'SeriesId': 'series',
+      'SeriesName': 'Test Series',
+      'UserData': {'Played': true},
+    });
+    final episodes = [episode(1), episode(2)];
+    final api = FixtureApi()
+      ..onQuery = (params, _) async {
+        final items = params['ParentId'] == 'series'
+            ? episodes
+            : [media('Movie'), ...episodes];
+        return MediaPage(items, items.length);
+      };
+    await _openTvPage(
+      tester,
+      const Scaffold(
+        body: SearchHistoryPage(server: fixtureServer, history: true),
+      ),
+      api: api,
+    );
+    final series = find.widgetWithText(MediaCard, 'Test Series');
+    expect(series, findsOneWidget);
+    expect(tester.widget<MediaCard>(series).landscape, isFalse);
+    final movie = find.widgetWithText(MediaCard, 'Movie');
+    await _focusControl(tester, movie);
+    await _key(tester, LogicalKeyboardKey.arrowRight);
+    expect(_hasFocus(series), isTrue);
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(find.text('Test Series · 观看记录'), findsOneWidget);
+    expect(
+      tester
+          .widget<MediaCard>(find.widgetWithText(MediaCard, 'Episode 1'))
+          .landscape,
+      isTrue,
+    );
+    expect(find.text('Movie'), findsNothing);
+    expect(api.calls.last.params['ParentId'], 'series');
+
+    final back = find.byType(GlassBackButton);
+    expect(_hasFocus(back), isTrue);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_hasFocus(find.widgetWithText(MediaCard, 'Episode 1')), isTrue);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_hasFocus(find.widgetWithText(MediaCard, 'Episode 2')), isTrue);
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    expect(_hasFocus(back), isTrue);
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(_hasFocus(series), isTrue);
+    await _key(tester, LogicalKeyboardKey.arrowLeft);
+    expect(_hasFocus(movie), isTrue);
   });
 
   testWidgets('TV remote scrolls through the server list and back', (

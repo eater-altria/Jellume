@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/home_controller.dart';
 import 'package:jellume/core/models.dart';
+
 import 'support/fixture_api.dart';
 
 MediaItem collection(String id) => MediaItem({
@@ -37,6 +39,37 @@ void main() {
       expect(home.hero, same(snapshot.last));
       expect(home.heroes, same(snapshot));
       expect(home.hero, same(snapshot.last));
+    },
+  );
+
+  test(
+    'carousel shows the first ten unique media items across libraries',
+    () async {
+      final api = FixtureApi();
+      api.onViews = (_) async =>
+          MediaPage([collection('first'), collection('second')], 2);
+      final first = [
+        collection('folder'),
+        for (var i = 0; i < 6; i++) media('$i'),
+      ];
+      final second = [media('5'), for (var i = 6; i < 15; i++) media('$i')];
+      api.onQuery = (params, _) async => params['ParentId'] == 'first'
+          ? MediaPage(first, first.length)
+          : MediaPage(second, second.length);
+      final home = HomeController(api);
+      addTearDown(home.dispose);
+
+      await home.refresh();
+      expect(
+        home.heroes.map((item) => item.id),
+        List.generate(10, (i) => '$i'),
+      );
+      expect(home.rows['second']!.items, second);
+
+      home.selectHero(home.heroes.last);
+      home.rows['second']!.removeWhere((item) => item.id == '9');
+      expect(home.heroes.last.id, '10');
+      expect(home.hero, same(home.heroes.first));
     },
   );
 
@@ -127,7 +160,10 @@ void main() {
 
       libraries = [collection('third'), collection('first')];
       await home.refresh();
-      expect(home.heroes.map((item) => item.id), ['third-movie', 'first-movie']);
+      expect(home.heroes.map((item) => item.id), [
+        'third-movie',
+        'first-movie',
+      ]);
       expect(home.hero!.id, 'third-movie');
 
       libraries = [];

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
@@ -317,6 +318,7 @@ class HeroCarousel extends StatefulWidget {
 
 class _HeroCarouselState extends State<HeroCarousel> {
   int index = 0;
+  bool focusedOnTv = false;
   final pages = PageController();
   Timer? timer;
   @override
@@ -325,6 +327,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
     timer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted &&
           widget.active &&
+          !focusedOnTv &&
+          pages.hasClients &&
           widget.items.length > 1 &&
           !TvMode.usesLightweightRendering(context) &&
           !MediaQuery.disableAnimationsOf(context) &&
@@ -352,9 +356,23 @@ class _HeroCarouselState extends State<HeroCarousel> {
     }
   }
 
-  void move(int direction) {
-    if (!pages.hasClients || widget.items.length < 2) return;
-    final target = (index + direction) % widget.items.length;
+  KeyEventResult handleDirection(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final direction = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      _ => 0,
+    };
+    final ltr = Directionality.of(context) == TextDirection.ltr;
+    final target = index + (ltr ? direction : -direction);
+    if (direction == 0 ||
+        target < 0 ||
+        target >= widget.items.length ||
+        !pages.hasClients) {
+      return KeyEventResult.ignored;
+    }
     if (TvMode.usesLightweightRendering(context) ||
         MediaQuery.disableAnimationsOf(context)) {
       pages.jumpToPage(target);
@@ -365,6 +383,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
         curve: Curves.easeInOut,
       );
     }
+    return KeyEventResult.handled;
   }
 
   @override
@@ -387,8 +406,9 @@ class _HeroCarouselState extends State<HeroCarousel> {
       item.localizedSubtitle(context.strings),
       if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
     ].where((s) => s.isNotEmpty).join('  ');
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(30),
+    const radius = 30.0;
+    final artwork = ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
       child: Stack(
         children: [
           Positioned.fill(
@@ -399,19 +419,11 @@ class _HeroCarouselState extends State<HeroCarousel> {
                 setState(() => index = i);
                 widget.onChanged(widget.items[i]);
               },
-              itemBuilder: (context, i) {
-                final movie = widget.items[i];
-                return GestureDetector(
-                  onTap: () => openMedia(context, widget.server, movie),
-                  onLongPress: () =>
-                      mediaActions(context, widget.server, movie),
-                  child: Artwork(
-                    url: app.flag('showPreviewImage')
-                        ? homeHeroArtwork(api, movie)
-                        : null,
-                  ),
-                );
-              },
+              itemBuilder: (context, i) => Artwork(
+                url: app.flag('showPreviewImage')
+                    ? homeHeroArtwork(api, widget.items[i])
+                    : null,
+              ),
             ),
           ),
           const Positioned.fill(
@@ -432,98 +444,40 @@ class _HeroCarouselState extends State<HeroCarousel> {
               ),
             ),
           ),
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: compact
-                  ? (appleTv ? 200 : 170)
-                  : (size.height * (appleTv ? .43 : .36)).clamp(
-                      210.0,
-                      appleTv ? 500.0 : 420.0,
-                    ),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 16 : 20,
-                vertical: compact ? 8 : 14,
+          IgnorePointer(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: compact
+                    ? (appleTv ? 200 : 170)
+                    : (size.height * (appleTv ? .43 : .36)).clamp(
+                        210.0,
+                        appleTv ? 500.0 : 420.0,
+                      ),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: IgnorePointer(
-                          child: Text(
-                            context.tr('为你精选'),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 16 : 20,
+                  vertical: compact ? 8 : 14,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr('为你精选'),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
-                      if (widget.items.length > 1)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: IgnorePointer(
-                            child: Text(
-                              '${index + 1} / ${widget.items.length}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ArtworkControlGlass(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: context.tr('上一张'),
-                              onPressed: widget.items.length < 2
-                                  ? null
-                                  : () => move(-1),
-                              color: ArtworkControlGlass.foreground(context),
-                              icon: const Icon(
-                                CupertinoIcons.chevron_left,
-                                size: 18,
-                              ),
-                            ),
-                            const SizedBox(
-                              height: 18,
-                              child: VerticalDivider(
-                                width: 1,
-                                thickness: .7,
-                                color: Color(0x3817191c),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: context.tr('下一张'),
-                              onPressed: widget.items.length < 2
-                                  ? null
-                                  : () => move(1),
-                              color: ArtworkControlGlass.foreground(context),
-                              icon: const Icon(
-                                CupertinoIcons.chevron_right,
-                                size: 18,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  Padding(
-                    padding: EdgeInsets.only(top: compact ? 4 : 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        IgnorePointer(
-                          child: Text(
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(top: compact ? 4 : 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
                             item.localizedName(context.strings),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -534,11 +488,9 @@ class _HeroCarouselState extends State<HeroCarousel> {
                               height: 1.2,
                             ),
                           ),
-                        ),
-                        if (metadata.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: IgnorePointer(
+                          if (metadata.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
                               child: Text(
                                 metadata,
                                 maxLines: 2,
@@ -549,43 +501,71 @@ class _HeroCarouselState extends State<HeroCarousel> {
                                 ),
                               ),
                             ),
-                          ),
-                        SizedBox(height: compact ? 6 : 12),
-                        ArtworkControlGlass(
-                          child: TextButton.icon(
-                            onPressed: () =>
-                                openMedia(context, widget.server, item),
-                            style: TextButton.styleFrom(
-                              foregroundColor: ArtworkControlGlass.foreground(
-                                context,
-                              ),
-                              minimumSize: const Size(48, 48),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 10,
-                              ),
-                            ),
-                            icon: const Icon(
-                              CupertinoIcons.play_fill,
-                              size: 17,
-                            ),
-                            label: Text(
-                              context.tr('查看详情'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ],
       ),
+    );
+    final card = TvAction(
+      radius: radius,
+      onPressed: () => openMedia(context, widget.server, item),
+      child: GestureDetector(
+        onLongPress: () => mediaActions(context, widget.server, item),
+        child: artwork,
+      ),
+    );
+    final dotColor = Theme.of(context).colorScheme.onSurface;
+    final inactiveDotColor = dotColor.withValues(
+      alpha: MediaQuery.highContrastOf(context) ? .65 : .42,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (TvMode.of(context))
+          Focus(
+            canRequestFocus: false,
+            onKeyEvent: handleDirection,
+            onFocusChange: (focused) => focusedOnTv = focused,
+            child: card,
+          )
+        else
+          card,
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Semantics(
+            container: true,
+            label: MaterialLocalizations.of(context)
+                .tabLabel(tabIndex: index + 1, tabCount: widget.items.length),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (var i = 0; i < widget.items.length; i++)
+                  SizedBox(
+                    width: 15,
+                    height: 12,
+                    child: Center(
+                      child: Container(
+                        width: i == index ? 8 : 6,
+                        height: i == index ? 8 : 6,
+                        decoration: BoxDecoration(
+                          color: i == index ? dotColor : inactiveDotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -13,6 +13,7 @@ import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/servers.dart';
 import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/browse.dart';
+import 'package:jellume/ui/home.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -134,7 +135,11 @@ void main() {
       homeScroll.jumpTo(homeOffset);
       await frames();
       // Home hero directly opens the production detail screen.
-      await tester.tap(find.text('查看详情').first);
+      final carousel = find.byType(HeroCarousel);
+      await tester.ensureVisible(carousel);
+      await tester.tap(
+        find.descendant(of: carousel, matching: find.byType(PageView)),
+      );
       await frames(10);
       await waitFor(find.byType(DetailPage));
       await capture('05-detail-native');

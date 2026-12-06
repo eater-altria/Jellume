@@ -131,7 +131,8 @@ class Server {
 
 class MediaItem {
   final Json data;
-  MediaItem(this.data);
+  final ({int? season, int? episode})? latestWatchedEpisode;
+  MediaItem(this.data, {this.latestWatchedEpisode});
   factory MediaItem.fromJson(Object? json) => MediaItem(object(json));
   String get id => string(data['Id']);
   String get name => localizedName(AppStrings.source);
@@ -190,13 +191,46 @@ class MediaItem {
   int? get episodeNumber => _mediaIndex(data['IndexNumber']);
   int? get seasonNumber => _mediaIndex(data['ParentIndexNumber']);
   String get episodeSummary => localizedEpisodeSummary(AppStrings.source);
-  String localizedEpisodeSummary(AppStrings strings) {
+  String localizedEpisodeSummary(
+    AppStrings strings, {
+    bool includeSeason = false,
+  }) {
+    final position = _localizedEpisodePosition(
+      strings,
+      includeSeason ? seasonNumber : null,
+      episodeNumber,
+    );
     final parts = [
       if (seriesName.isNotEmpty) seriesName,
-      if (episodeNumber != null) strings.text('第{0}集', [episodeNumber]),
+      if (position.isNotEmpty) position,
     ];
     return parts.isEmpty ? localizedName(strings) : parts.join(' · ');
   }
+
+  String localizedWatchHistoryProgress(AppStrings strings) {
+    final latest = latestWatchedEpisode;
+    if (latest == null) return '';
+    final position = _localizedEpisodePosition(
+      strings,
+      latest.season,
+      latest.episode,
+    );
+    return position.isEmpty ? '' : strings.text('观看到{0}', [position]);
+  }
+
+  static String _localizedEpisodePosition(
+    AppStrings strings,
+    int? season,
+    int? episode,
+  ) => switch ((season, episode)) {
+    (final season?, final episode?) => strings.text('第{0}季第{1}集', [
+      season,
+      episode,
+    ]),
+    (final season?, null) => strings.text('第{0}季', [season]),
+    (null, final episode?) => strings.text('第{0}集', [episode]),
+    (null, null) => '',
+  };
 
   String get displayTitle => localizedDisplayTitle(AppStrings.source);
   String localizedDisplayTitle(AppStrings strings) {
@@ -221,7 +255,7 @@ class MediaItem {
   MediaItem withUserData(Json patch) => MediaItem({
     ...data,
     'UserData': {...userData, ...patch},
-  });
+  }, latestWatchedEpisode: latestWatchedEpisode);
 }
 
 class MediaPage {

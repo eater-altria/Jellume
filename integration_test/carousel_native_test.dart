@@ -16,9 +16,7 @@ import '../test/support/fixture_api.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('light carousel lenses select and open the displayed movie', (
-    tester,
-  ) async {
+  testWidgets('carousel swipes and opens the current movie', (tester) async {
     await Glass.initialize();
     final server = Server.fromJson({
       ...fixtureServer.toJson(),
@@ -91,17 +89,20 @@ void main() {
     }
 
     await show(Brightness.light, items);
+    final page = find.byType(PageView);
+    final swipe = tester.getSize(page).width * .8;
     if (Platform.isAndroid) {
       await binding.convertFlutterSurfaceToImage();
       await tester.pump();
     }
     await capture('carousel-first');
-    await tester.tap(find.byTooltip('下一张'));
+    expect(find.bySemanticsLabel('Tab 1 of 2'), findsOneWidget);
+    await tester.drag(page, Offset(-swipe, 0));
     await tester.pumpAndSettle();
     await show(Brightness.dark, items);
-    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Tab 2 of 2'), findsOneWidget);
     await capture('carousel-second');
-    await tester.tap(find.text('查看详情').hitTestable());
+    await tester.tap(page);
     await tester.pumpAndSettle();
     expect(
       tester.widget<DetailPage>(find.byType(DetailPage)).initial.id,
@@ -109,31 +110,12 @@ void main() {
     );
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('上一张'));
+    await tester.drag(page, Offset(swipe, 0));
     await tester.pumpAndSettle();
-    expect(find.text('1 / 2'), findsOneWidget);
+    expect(find.bySemanticsLabel('Tab 1 of 2'), findsOneWidget);
     await show(Brightness.dark, [items.first], highContrast: true);
-    for (final label in ['上一张', '下一张']) {
-      expect(
-        tester
-            .widget<IconButton>(
-              find.byWidgetPredicate(
-                (w) => w is IconButton && w.tooltip == label,
-              ),
-            )
-            .onPressed,
-        isNull,
-      );
-    }
-    expect(
-      find.descendant(
-        of: find.byType(ArtworkControlGlass),
-        matching: find.byWidgetPredicate(
-          (w) => w is Material && w.color == Colors.white,
-        ),
-      ),
-      findsNWidgets(2),
-    );
+    expect(find.bySemanticsLabel('Tab 1 of 1'), findsOneWidget);
+    await capture('carousel-single-high-contrast');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

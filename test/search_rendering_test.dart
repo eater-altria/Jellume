@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,7 +27,7 @@ Future<FixtureApp> pumpSearch(WidgetTester tester, FixtureApi api) async {
 
 void main() {
   testWidgets(
-    'history aligns mixed covers and keeps HDR and watched status outside the artwork',
+    'history lays out two portrait covers with captions and badges underneath',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 720);
@@ -70,7 +71,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final titles = <Rect>[];
+      final covers = <Rect>[];
       for (var i = 0; i < 2; i++) {
         final card = find.byWidgetPredicate(
           (w) => w is MediaCard && w.item.id == items[i].id,
@@ -95,16 +96,17 @@ void main() {
             ),
           ),
         );
-        titles.add(title);
-        expect(
-          cover.width / cover.height,
-          closeTo(i == 0 ? 2 / 3 : 16 / 9, .01),
-        );
-        expect(badge.left, greaterThan(cover.right));
+        covers.add(cover);
+        expect(cover.width / cover.height, closeTo(2 / 3, .01));
+        expect(title.left, closeTo(cover.left, .1));
+        expect(title.top, greaterThan(cover.bottom));
+        expect(badge.top, greaterThanOrEqualTo(title.bottom));
+        expect(watched.top, greaterThanOrEqualTo(title.bottom));
         expect(badge.right, lessThanOrEqualTo(tester.getRect(card).right));
         expect(badge.overlaps(watched), isFalse);
       }
-      expect(titles.first.left, closeTo(titles.last.left, .1));
+      expect(covers.first.top, covers.last.top);
+      expect(covers.last.left, greaterThan(covers.first.right));
       final list = find.byType(CustomScrollView);
       expect(tester.getBottomLeft(list).dy, 720 - 96);
       final gesture = await tester.startGesture(
@@ -120,6 +122,57 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('series watch progress wraps below the premiere year', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi());
+    addTearDown(app.dispose);
+    final series = MediaItem(
+      {'Id': 'series', 'Name': '合成剧集', 'Type': 'Series', 'ProductionYear': 2021},
+      latestWatchedEpisode: (season: 12, episode: 1234),
+    );
+    await tester.pumpWidget(
+      AppScope(
+        state: app,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 108,
+                child: DefaultTextStyle(
+                  style: const TextStyle(),
+                  softWrap: false,
+                  maxLines: 1,
+                  child: MediaCard(
+                    server: fixtureServer,
+                    item: series,
+                    onTap: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final year = find.text('2021');
+    final progress = find.text('观看到第12季第1234集');
+    expect(
+      tester.getTopLeft(progress).dy,
+      greaterThan(tester.getBottomLeft(year).dy),
+    );
+    expect(
+      tester.getSize(progress).height,
+      greaterThan(tester.getSize(year).height),
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(progress).didExceedMaxLines,
+      isFalse,
+    );
+  });
 
   testWidgets(
     'search fetches portrait titles before episodes and albums and preserves proportions at 320px',

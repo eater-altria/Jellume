@@ -120,7 +120,11 @@ void main() {
                 .first,
           )
           .image;
-      await tester.tap(find.byTooltip('下一张'));
+      final carousel = find.descendant(
+        of: find.byType(HeroCarousel),
+        matching: find.byType(PageView),
+      );
+      await tester.drag(carousel, Offset(-tester.getSize(carousel).width * .8, 0));
       await frames();
       final nextImage = tester
           .widget<Ambient>(
