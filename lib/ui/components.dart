@@ -1,10 +1,15 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart'
-    show SliverConstraints, SliverGridLayout;
+    show
+        SliverConstraints,
+        SliverGridGeometry,
+        SliverGridLayout,
+        SliverGridRegularTileLayout;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
 import '../l10n/strings.dart';
@@ -1322,10 +1327,15 @@ double _captionExtent(TextScaler scale) {
 /// Derive geometry during layout. Scrolling changes the sliver constraints,
 /// but only new posters entering the cache extent need a widget build.
 class MediaGridDelegate extends SliverGridDelegate {
+  static const _columnGap = 14.0;
+  static const _rowGap = 18.0;
+
   final double captionExtent;
   final double targetWidth;
   final int maxColumns;
-  MediaGridDelegate(BuildContext context)
+  final ({double left, double right})? localHinge;
+
+  MediaGridDelegate(BuildContext context, {this.localHinge})
     : captionExtent = _captionExtent(MediaQuery.textScalerOf(context)),
       maxColumns = TvMode.isAppleTv(context) ? 5 : 6,
       targetWidth = TvMode.isAppleTv(context)
@@ -1339,22 +1349,110 @@ class MediaGridDelegate extends SliverGridDelegate {
 
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
-    const gap = 14.0;
-    final columns = columnsFor(constraints.crossAxisExtent);
-    final width = (constraints.crossAxisExtent - (columns - 1) * gap) / columns;
+    final extent = constraints.crossAxisExtent;
+    final columns = columnsFor(extent);
+    final hinge = localHinge;
+    if (hinge != null && hinge.right > 0 && hinge.left < extent) {
+      return _hingeLayout(constraints, columns, hinge);
+    }
+    final width = (extent - (columns - 1) * _columnGap) / columns;
     return SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: columns,
-      crossAxisSpacing: gap,
-      mainAxisSpacing: 18,
+      crossAxisSpacing: _columnGap,
+      mainAxisSpacing: _rowGap,
       mainAxisExtent: width / (2 / 3) + captionExtent,
     ).getLayout(constraints);
+  }
+
+  SliverGridLayout _hingeLayout(
+    SliverConstraints constraints,
+    int columns,
+    ({double left, double right}) hinge,
+  ) {
+    final extent = constraints.crossAxisExtent;
+    final leftWidth = math.max(0.0, hinge.left - _columnGap / 2);
+    final rightStart = math.min(extent, hinge.right + _columnGap / 2);
+    final rightWidth = extent - rightStart;
+    final useBoth = math.min(leftWidth, rightWidth) >= targetWidth / 2;
+    final leftColumns = useBoth
+        ? (columns *
+                  (leftWidth + _columnGap) /
+                  (leftWidth + rightWidth + 2 * _columnGap))
+              .round()
+              .clamp(1, columns - 1)
+        : leftWidth >= rightWidth
+        ? columnsFor(leftWidth)
+        : 0;
+    final rightColumns = useBoth
+        ? columns - leftColumns
+        : leftColumns == 0
+        ? columnsFor(rightWidth)
+        : 0;
+    final panes = [
+      if (leftColumns > 0) (start: 0.0, width: leftWidth, count: leftColumns),
+      if (rightColumns > 0)
+        (start: rightStart, width: rightWidth, count: rightColumns),
+    ];
+    // Use the same poster size and row pitch across both panes to keep one
+    // lazy grid, so cache ranges, item order and pagination still share a row.
+    final width = math.max(
+      0.0,
+      panes
+          .map(
+            (pane) => (pane.width - (pane.count - 1) * _columnGap) / pane.count,
+          )
+          .reduce(math.min),
+    );
+    final stride = width + _columnGap;
+    final offsets = <double>[
+      for (final pane in panes)
+        for (var column = 0; column < pane.count; column++)
+          pane.start +
+              (pane.width - (pane.count * stride - _columnGap)) / 2 +
+              column * stride,
+    ];
+    final height = width / (2 / 3) + captionExtent;
+    return _HingeGridLayout(
+      offsets: offsets,
+      mainAxisStride: height + _rowGap,
+      crossAxisStride: stride,
+      childMainAxisExtent: height,
+      childCrossAxisExtent: width,
+      reverseCrossAxis: axisDirectionIsReversed(constraints.crossAxisDirection),
+    );
   }
 
   @override
   bool shouldRelayout(MediaGridDelegate oldDelegate) =>
       captionExtent != oldDelegate.captionExtent ||
       targetWidth != oldDelegate.targetWidth ||
-      maxColumns != oldDelegate.maxColumns;
+      maxColumns != oldDelegate.maxColumns ||
+      localHinge != oldDelegate.localHinge;
+}
+
+class _HingeGridLayout extends SliverGridRegularTileLayout {
+  const _HingeGridLayout({
+    required this.offsets,
+    required super.mainAxisStride,
+    required super.crossAxisStride,
+    required super.childMainAxisExtent,
+    required super.childCrossAxisExtent,
+    required super.reverseCrossAxis,
+  }) : super(crossAxisCount: offsets.length);
+
+  final List<double> offsets;
+
+  @override
+  SliverGridGeometry getGeometryForChildIndex(int index) {
+    final column = index % crossAxisCount;
+    return SliverGridGeometry(
+      scrollOffset: (index ~/ crossAxisCount) * mainAxisStride,
+      crossAxisOffset:
+          offsets[reverseCrossAxis ? crossAxisCount - 1 - column : column],
+      mainAxisExtent: childMainAxisExtent,
+      crossAxisExtent: childCrossAxisExtent,
+    );
+  }
 }
 
 class PressableCard extends StatelessWidget {
