@@ -23,6 +23,7 @@ import 'session.dart';
 import 'queue.dart';
 import 'battery.dart';
 import 'brightness.dart';
+import 'controls_area.dart';
 import 'volume.dart';
 import 'gesture_surface.dart';
 import 'transport_controls.dart';
@@ -1098,7 +1099,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       battery: battery,
                     ),
                   if (localControls && controls && !switching)
-                    SafeArea(
+                    PlaybackControlsArea(
                       child: Align(
                         alignment: Alignment.bottomCenter,
                         child: Padding(
