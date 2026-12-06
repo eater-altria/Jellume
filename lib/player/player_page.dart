@@ -27,6 +27,7 @@ import 'controls_area.dart';
 import 'volume.dart';
 import 'gesture_surface.dart';
 import 'transport_controls.dart';
+import 'playback_fullscreen.dart';
 import 'playback_window.dart';
 import 'playback_menus.dart';
 import 'status_overlay.dart';
@@ -65,6 +66,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final volume = PlaybackVolume();
   late final PlaybackBattery battery;
   late final PlaybackWindow playbackWindow;
+  late final PlaybackFullscreen _fullscreen;
   int openMenus = 0;
   bool switching = false, gestureDragging = false;
   Timer? hide;
@@ -72,11 +74,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final _tvTransportFocus = FocusNode(debugLabel: 'TV play/pause');
   bool _tv = false, _appleTv = false;
   bool _dlnaCastingEnabled = false;
-  bool controls = true,
-      menuOpen = false,
-      landscape = false,
-      fill = false,
-      exiting = false;
+  bool controls = true, menuOpen = false, fill = false, exiting = false;
   double? drag, previousRate;
   DanmakuService danmakuService = DanmakuService();
   RequestScope danmakuScope = RequestScope();
@@ -131,6 +129,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (session != null) return;
     _tv = television;
     _appleTv = TvMode.isAppleTv(context);
+    _fullscreen = PlaybackFullscreen(television: TvMode.isTelevision(context))
+      ..addListener(_fullscreenChanged);
     if (!_appleTv) {
       volume.start();
       battery.start();
@@ -152,7 +152,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           )
           ..addListener(update)
           ..open();
-    if (!_tv && app.flag('autoFullscreenOnPlay')) fullscreen();
+    if (app.flag('autoFullscreenOnPlay')) {
+      unawaited(_fullscreen.toggle(enter: true));
+    } else {
+      unawaited(_fullscreen.refresh());
+    }
     if (app.flag('danmakuEnabled')) loadDanmaku();
     armHide();
   }
@@ -167,6 +171,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (playbackWindow.compact) gestureDragging = false;
     syncPlaybackWindow();
     setState(() {});
+  }
+
+  void _fullscreenChanged() {
+    if (mounted && !exiting) setState(() {});
   }
 
   void syncPlaybackWindow() {
@@ -243,7 +251,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) releaseRate();
+    if (state == AppLifecycleState.resumed) {
+      if (session != null && !exiting) unawaited(_fullscreen.refresh());
+    } else {
+      releaseRate();
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (session != null && !exiting) unawaited(_fullscreen.refresh());
   }
 
   void armHide() {
@@ -348,10 +365,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     try {
       await brightness.close();
     } catch (_) {}
-    if (!_tv) {
-      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
+    await _fullscreen.restore().catchError((Object _) {});
     if (!mounted) return;
     final route = ModalRoute.of(context);
     if (route?.isCurrent == true) {
@@ -361,18 +375,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> fullscreen() async {
-    landscape = !landscape;
-    await SystemChrome.setPreferredOrientations(
-      landscape
-          ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-          : [DeviceOrientation.portraitUp],
-    );
-    await SystemChrome.setEnabledSystemUIMode(
-      landscape ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
-    if (mounted) setState(() {});
-  }
+  Future<void> fullscreen() => _fullscreen.toggle();
 
   Future<void> releaseRate() async {
     final rate = previousRate;
@@ -908,9 +911,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     brightness.close().catchError((Object _) {});
     session?.removeListener(update);
     session?.dispose();
-    if (!_tv) {
-      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (session != null) {
+      _fullscreen.removeListener(_fullscreenChanged);
+      unawaited(_fullscreen.restore().catchError((Object _) {}));
+      _fullscreen.dispose();
     }
     super.dispose();
   }
@@ -1347,10 +1351,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                           ),
                                         if (!_tv)
                                           IconButton(
-                                            tooltip: context.tr('横竖屏切换'),
-                                            onPressed: fullscreen,
-                                            icon: const Icon(
-                                              CupertinoIcons.fullscreen,
+                                            tooltip: context.tr(
+                                              _fullscreen.tooltipKey,
+                                            ),
+                                            onPressed: exiting
+                                                ? null
+                                                : fullscreen,
+                                            icon: Icon(
+                                              _fullscreen.showExitIcon
+                                                  ? CupertinoIcons
+                                                        .fullscreen_exit
+                                                  : CupertinoIcons.fullscreen,
                                             ),
                                           ),
                                       ],

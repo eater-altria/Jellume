@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../core/client_identity.dart';
 import '../core/state.dart';
+import '../player/playback_fullscreen.dart';
 import 'components.dart';
 import 'artwork_cache_settings.dart';
 import 'theme.dart';
@@ -242,6 +243,8 @@ class SettingsDetail extends StatefulWidget {
 }
 
 class _SettingsDetailState extends State<SettingsDetail> {
+  late final _isDuo = PlaybackFullscreen.isDuoDevice();
+
   TextStyle? get rowStyle => Theme.of(context).textTheme.bodyLarge;
   TextStyle? get descriptionStyle =>
       Theme.of(context).textTheme.bodyMedium
@@ -627,7 +630,14 @@ class _SettingsDetailState extends State<SettingsDetail> {
               unit: context.tr(' 秒'),
             ),
           if (!appleTv)
-            toggle(app, 'autoFullscreenOnPlay', context.tr('开始播放时横屏')),
+            FutureBuilder<bool>(
+              future: _isDuo,
+              builder: (context, device) => toggle(
+                app,
+                'autoFullscreenOnPlay',
+                context.tr(device.data == true ? '开始播放时全屏' : '开始播放时横屏'),
+              ),
+            ),
           toggle(app, 'showSkipButtons', context.tr('显示快进快退按钮')),
           toggle(app, 'showSwitchMediaButton', context.tr('显示上一个 / 下一个视频按钮')),
           if (!appleTv)

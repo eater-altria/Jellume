@@ -64,6 +64,17 @@ import UIKit
     let batteryHandler = BatteryStreamHandler()
     batteryStreamHandler = batteryHandler
     batteryChannel.setStreamHandler(batteryHandler)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DuoPlaybackWindow") {
+      let duoChannel = FlutterMethodChannel(name: "app.altriayu.jellume/duo_playback",
+                                            binaryMessenger: registrar.messenger())
+      duoChannel.setMethodCallHandler { [weak registrar] call, result in
+        switch call.method {
+        case "isDuo": result(DuoPlaybackWindow.isDuo)
+        case "state": result(DuoPlaybackWindow.state(for: registrar?.viewController))
+        default: result(FlutterMethodNotImplemented)
+        }
+      }
+    }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
   }
 
@@ -75,6 +86,41 @@ import UIKit
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
     exportResult?(false)
     exportResult = nil
+  }
+}
+
+@MainActor
+private enum DuoPlaybackWindow {
+  static let isDuo: Bool = {
+    guard #available(iOS 27.1, *) else { return false }
+    #if targetEnvironment(simulator)
+    return ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] == "iPhone19,4"
+    #else
+    var system = utsname()
+    uname(&system)
+    let model = withUnsafeBytes(of: &system.machine) { bytes in
+      String(decoding: bytes.prefix(while: { $0 != 0 }), as: UTF8.self)
+    }
+    return model == "iPhone19,4"
+    #endif
+  }()
+
+  static func state(for controller: UIViewController?) -> [String: Bool]? {
+    guard isDuo,
+          let controller,
+          let scene = controller.viewIfLoaded?.window?.windowScene else { return nil }
+    // The scene's physical display is independent of the app's Split View
+    // size, Display Zoom and interface orientation.
+    let pixels = scene.screen.nativeBounds.size
+    let inner = min(pixels.width, pixels.height) == 2007 &&
+                max(pixels.width, pixels.height) == 2853
+    return [
+      "inner": inner,
+      // UIKit exposes the controller's native policy for auto-hiding the home
+      // indicator. Read both preferences so transient system bars don't toggle
+      // the action, including during a system gesture or a window transition.
+      "fullscreen": controller.prefersStatusBarHidden && controller.prefersHomeIndicatorAutoHidden,
+    ]
   }
 }
 
