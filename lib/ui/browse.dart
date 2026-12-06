@@ -472,6 +472,7 @@ class _BrowsePageState extends State<BrowsePage>
         MediaQuery.sizeOf(context).width < 520 ||
         MediaQuery.textScalerOf(context).scale(14) > 21;
     final canExport =
+        !TvMode.isAppleTv(context) &&
         widget.fetch == null &&
         widget.container != null &&
         (widget.libraryRoot || widget.container!.type == 'CollectionFolder') &&
@@ -763,7 +764,7 @@ class _BrowsePageState extends State<BrowsePage>
                 child: liquid.GlassBackdropGroup(
                   enabled:
                       canPop &&
-                      !TvMode.isTelevision(context) &&
+                      !TvMode.usesLightweightRendering(context) &&
                       Theme.of(context).platform == TargetPlatform.android,
                   child: Row(
                     children: [

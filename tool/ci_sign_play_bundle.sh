@@ -30,4 +30,6 @@ jarsigner -keystore "$keystore" -storepass:env PLAY_UPLOAD_STORE_PASSWORD \
   -keypass:env PLAY_UPLOAD_KEY_PASSWORD "$aab" "$PLAY_UPLOAD_KEY_ALIAS"
 jarsigner -verify "$aab"
 [[ "$(certificate_sha256 -jarfile "$aab")" == "$expected" ]]
-python3 tool/verify_android_release.py --flavor play --aab "$aab"
+for abi in armeabi-v7a arm64-v8a; do
+  python3 tool/verify_android_release.py --flavor play --aab "$aab" --abi "$abi"
+done

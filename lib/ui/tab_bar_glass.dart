@@ -35,7 +35,7 @@ class _TabBarGlassState extends State<TabBarGlass> {
   }
 
   @override
-  Widget build(BuildContext context) => TvMode.isTelevision(context)
+  Widget build(BuildContext context) => TvMode.usesLightweightRendering(context)
       ? DecoratedBox(
           decoration: tvSurfaceDecoration(context, radius: 100),
           child: widget.child,

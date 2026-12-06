@@ -163,7 +163,7 @@ class Glass extends StatelessWidget {
       );
     }
     final contrast = MediaQuery.highContrastOf(context);
-    final television = TvMode.isTelevision(context);
+    final lightweight = TvMode.usesLightweightRendering(context);
     final night = dark || isDark(context);
     final android = Theme.of(context).platform == TargetPlatform.android;
     final resolvedEffect = switch (effect) {
@@ -193,14 +193,14 @@ class Glass extends StatelessWidget {
     // package's minimal renderer otherwise starts another backdrop filter.
     final outerGlass = context
         .dependOnInheritedWidgetOfExactType<liquid.InheritedLiquidGlass>();
-    if (television ||
+    if (lightweight ||
         contrast ||
         resolvedEffect == GlassEffect.surface ||
         outerGlass?.avoidsRefraction == true) {
       return ClipRSuperellipse(
         borderRadius: BorderRadius.circular(radius),
         child: DecoratedBox(
-          decoration: television && !contrast
+          decoration: lightweight && !contrast
               ? tvSurfaceDecoration(context, dark: dark, radius: radius)
               : glassDecoration(context, dark: dark, radius: radius),
           child: content,
@@ -292,7 +292,8 @@ class ArtworkControlGlass extends StatelessWidget {
       Theme.of(context).colorScheme.surfaceTint,
       .08,
     )!;
-    if (TvMode.isTelevision(context) || MediaQuery.highContrastOf(context)) {
+    if (TvMode.usesLightweightRendering(context) ||
+        MediaQuery.highContrastOf(context)) {
       return Material(
         color: Colors.white,
         shape: StadiumBorder(side: BorderSide(color: foreground(context))),
@@ -402,7 +403,8 @@ class Ambient extends StatelessWidget {
     children: [
       if (settingsBackground)
         const SettingsBackdrop()
-      else if (contentBackground && !(_detail && TvMode.isTelevision(context)))
+      else if (contentBackground &&
+          !(_detail && TvMode.usesLightweightRendering(context)))
         ColoredBox(
           color: CupertinoDynamicColor.resolve(
             _detail && !MediaQuery.highContrastOf(context)
@@ -423,7 +425,7 @@ class Ambient extends StatelessWidget {
           ),
         ),
       if (projectedLight &&
-          !TvMode.isTelevision(context) &&
+          !TvMode.usesLightweightRendering(context) &&
           !MediaQuery.highContrastOf(context))
         RepaintBoundary(
           child: DecoratedBox(
@@ -471,7 +473,7 @@ class Ambient extends StatelessWidget {
             ),
           ),
         ),
-      if (!TvMode.isTelevision(context) &&
+      if (!TvMode.usesLightweightRendering(context) &&
           image != null &&
           AppScope.select(
             context,
@@ -783,7 +785,7 @@ class GlassHeader extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
       child: liquid.GlassBackdropGroup(
         enabled:
-            !TvMode.isTelevision(context) &&
+            !TvMode.usesLightweightRendering(context) &&
             Theme.of(context).platform == TargetPlatform.android &&
             actions.isNotEmpty &&
             ModalRoute.of(context)?.impliesAppBarDismissal == true,
@@ -1322,17 +1324,23 @@ double _captionExtent(TextScaler scale) {
 class MediaGridDelegate extends SliverGridDelegate {
   final double captionExtent;
   final double targetWidth;
+  final int maxColumns;
   MediaGridDelegate(BuildContext context)
     : captionExtent = _captionExtent(MediaQuery.textScalerOf(context)),
-      targetWidth = TvMode.of(context) ? 175 : 150;
+      maxColumns = TvMode.isAppleTv(context) ? 5 : 6,
+      targetWidth = TvMode.isAppleTv(context)
+          ? 245
+          : TvMode.of(context)
+          ? 175
+          : 150;
+
+  int columnsFor(double width) =>
+      (width / targetWidth).floor().clamp(2, maxColumns);
 
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
     const gap = 14.0;
-    final columns = (constraints.crossAxisExtent / targetWidth).floor().clamp(
-      2,
-      6,
-    );
+    final columns = columnsFor(constraints.crossAxisExtent);
     final width = (constraints.crossAxisExtent - (columns - 1) * gap) / columns;
     return SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: columns,
@@ -1345,7 +1353,8 @@ class MediaGridDelegate extends SliverGridDelegate {
   @override
   bool shouldRelayout(MediaGridDelegate oldDelegate) =>
       captionExtent != oldDelegate.captionExtent ||
-      targetWidth != oldDelegate.targetWidth;
+      targetWidth != oldDelegate.targetWidth ||
+      maxColumns != oldDelegate.maxColumns;
 }
 
 class PressableCard extends StatelessWidget {

@@ -76,7 +76,8 @@ enum CloudBackup {
           case .serverRecordChanged, .batchRequestFailed, .unknownItem: code = "conflict"
           case .notAuthenticated, .accountTemporarilyUnavailable: code = "account"
           case .quotaExceeded: code = "quota"
-          case .badContainer, .missingEntitlement, .permissionFailure: code = "configuration"
+          case .badContainer, .missingEntitlement: code = "configuration"
+          case .permissionFailure: code = "permission"
           default: code = "unavailable"
           }
         }

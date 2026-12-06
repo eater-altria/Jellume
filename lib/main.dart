@@ -7,13 +7,17 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/apple_tv.dart';
 import 'core/artwork_cache.dart';
 import 'core/distribution.dart';
 import 'core/state.dart';
+import 'core/top_shelf.dart';
 import 'l10n/strings.dart';
 import 'player/player_cache.dart';
 import 'ui/components.dart';
 import 'ui/distribution_gate.dart';
+import 'ui/detail.dart';
+import 'core/models.dart';
 import 'ui/home.dart';
 import 'ui/search_history.dart';
 import 'ui/servers.dart';
@@ -25,24 +29,27 @@ import 'ui/page_visibility.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final television = await TvMode.detectAndroidTv();
-  MediaKit.ensureInitialized();
-  unawaited(PlayerCacheStorage.instance.cleanupStale());
-  if (!television) await Glass.initialize();
+  final androidTv = await TvMode.detectAndroidTv();
+  if (!isAppleTv) {
+    MediaKit.ensureInitialized();
+    unawaited(PlayerCacheStorage.instance.cleanupStale());
+  }
+  if (!androidTv) await Glass.initialize();
   final app = AppState(await SharedPreferences.getInstance());
   await app.load();
-  runApp(JellumeApp(app: app, television: television));
+  runApp(JellumeApp(app: app, television: androidTv, appleTv: isAppleTv));
 }
 
 class JellumeApp extends StatefulWidget {
   final AppState app;
   final DistributionPolicy? distribution;
-  final bool television;
+  final bool television, appleTv;
   const JellumeApp({
     super.key,
     required this.app,
     this.distribution,
     this.television = false,
+    this.appleTv = false,
   });
   @override
   State<JellumeApp> createState() => _JellumeAppState();
@@ -120,16 +127,13 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final television = widget.television;
-    final tvLayout =
-        television &&
-        (policy.channel == DistributionChannel.direct ||
-            policy.channel == DistributionChannel.development);
+    final lightweight = widget.television;
+    final television = lightweight || widget.appleTv;
     final material = MaterialApp(
       debugShowCheckedModeBanner: false,
       navigatorObservers: [observer],
       scrollBehavior: television ? const TvScrollBehavior() : null,
-      themeAnimationStyle: television ? AnimationStyle.noAnimation : null,
+      themeAnimationStyle: lightweight ? AnimationStyle.noAnimation : null,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: isDark(context)
             ? SystemUiOverlayStyle.light.copyWith(
@@ -145,16 +149,19 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
             policy: policy,
             child: (_) => NavigationActivity(
               observer: observer,
-              child: television
+              child: lightweight
                   ? MediaQuery(
                       data: MediaQuery.of(context)
                           .copyWith(disableAnimations: true),
-                      child: tvLayout
-                          ? MediaQuery.withClampedTextScaling(
-                              minScaleFactor: 1.12,
-                              child: child!,
-                            )
-                          : child!,
+                      child: MediaQuery.withClampedTextScaling(
+                        minScaleFactor: 1.12,
+                        child: child!,
+                      ),
+                    )
+                  : television
+                  ? MediaQuery.withClampedTextScaling(
+                      minScaleFactor: widget.appleTv ? 1.42 : 1.12,
+                      child: child!,
                     )
                   : child!,
             ),
@@ -169,22 +176,60 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
         AppStrings.delegate,
         ...GlobalMaterialLocalizations.delegates,
       ],
-      theme: television ? tvTheme(_theme, focus: tvLayout) : _theme,
-      darkTheme: television ? tvTheme(_darkTheme, focus: tvLayout) : _darkTheme,
+      theme: television
+          ? tvTheme(_theme, focus: true, lightweightRendering: lightweight)
+          : _theme,
+      darkTheme: television
+          ? tvTheme(_darkTheme, focus: true, lightweightRendering: lightweight)
+          : _darkTheme,
       themeMode: _themeMode,
       home: const MobileShell(),
+      onGenerateRoute: widget.appleTv ? _topShelfRoute : null,
     );
     return AppScope(
       state: app,
       child: TvMode(
-        enabled: tvLayout,
+        enabled: television,
         televisionDevice: television,
-        child: television
+        lightweightRendering: lightweight,
+        appleTv: widget.appleTv,
+        child: lightweight
             ? material
             : liquid.LiquidGlassWidgets.wrap(
                 brightnessResolver: Theme.maybeBrightnessOf,
                 child: material,
               ),
+      ),
+    );
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation information) async {
+    if (!widget.appleTv || information.uri.scheme != 'jellume-tv') return false;
+    final route = _topShelfRoute(
+      RouteSettings(name: information.uri.toString()),
+    );
+    final navigator = observer.navigator;
+    if (route != null && navigator != null) unawaited(navigator.push(route));
+    return true;
+  }
+
+  Route<void>? _topShelfRoute(RouteSettings settings) {
+    final uri = Uri.tryParse(settings.name ?? '');
+    if (uri?.scheme != 'jellume-tv' || uri?.host != 'shelf') return null;
+    final server = app.active;
+    final id = uri!.queryParameters['id'];
+    if (server == null ||
+        id == null ||
+        id.isEmpty ||
+        app.api(server).artworkAccount != uri.queryParameters['account']) {
+      return null;
+    }
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => DetailPage(
+        server: server,
+        initial: MediaItem({'Id': id, 'Name': uri.queryParameters['title']}),
       ),
     );
   }
@@ -201,6 +246,7 @@ class _MobileShellState extends State<MobileShell> {
   int tab = 0;
   bool initialized = false;
   final Set<int> loaded = {};
+  TopShelfPublisher? _topShelf;
   static const labels = ['首页', '服务器', '搜索', '记录', '设置'];
   static const icons = [
     CupertinoIcons.house,
@@ -212,9 +258,14 @@ class _MobileShellState extends State<MobileShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final app = AppScope.select(context, (s) => s.active)!;
+    if (TvMode.isAppleTv(context) && !identical(_topShelf?.app, app)) {
+      _topShelf?.dispose();
+      _topShelf = TopShelfPublisher(app);
+      loaded.add(0);
+    }
     if (!initialized) {
       initialized = true;
-      final app = AppScope.select(context, (s) => s.active)!;
       tab = app.active == null
           ? 1
           : app.value('defaultModule').round().clamp(0, 4);
@@ -229,8 +280,9 @@ class _MobileShellState extends State<MobileShell> {
 
   Widget _tvNavigation(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final appleTv = TvMode.isAppleTv(context);
     return SizedBox(
-      width: 144,
+      width: appleTv ? 180 : 144,
       child: Center(
         child: SingleChildScrollView(
           child: Glass(
@@ -249,14 +301,14 @@ class _MobileShellState extends State<MobileShell> {
                         autofocus: tab == i,
                         style: TextButton.styleFrom(
                           alignment: AlignmentDirectional.centerStart,
-                          minimumSize: const Size(0, 52),
+                          minimumSize: Size(0, appleTv ? 65 : 52),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           backgroundColor: tab == i
                               ? colors.onSurface.withValues(alpha: .11)
                               : null,
                         ),
                         onPressed: () => select(i),
-                        icon: Icon(icons[i], size: 20),
+                        icon: Icon(icons[i], size: appleTv ? 26 : 20),
                         label: Text(
                           context.tr(labels[i]),
                           maxLines: 1,
@@ -275,6 +327,7 @@ class _MobileShellState extends State<MobileShell> {
 
   @override
   void dispose() {
+    _topShelf?.dispose();
     _liveBackdrop.dispose();
     super.dispose();
   }
@@ -396,7 +449,7 @@ class _MobileShellState extends State<MobileShell> {
     final app = AppScope.select(context, (s) => s.active)!;
     final server = app.active;
     final tv = TvMode.of(context);
-    final television = TvMode.isTelevision(context);
+    final lightweight = TvMode.usesLightweightRendering(context);
     final width = MediaQuery.sizeOf(context).width;
     final wide = tv || width >= 700;
     final tabBarBottom =
@@ -412,6 +465,7 @@ class _MobileShellState extends State<MobileShell> {
         key: ValueKey('home/${server?.id}/${server?.token.hashCode}'),
         server: server,
         active: tab == 0,
+        topShelf: _topShelf,
         search: () => select(2),
       ),
       ServersPage(bottomInset: bottomInset, open: (_) => select(0)),
@@ -431,7 +485,7 @@ class _MobileShellState extends State<MobileShell> {
       SettingsPage(bottomInset: bottomInset),
     ];
     final liveLens =
-        !television &&
+        !lightweight &&
         Glass.shadersReady &&
         !MediaQuery.highContrastOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
@@ -514,7 +568,7 @@ class _MobileShellState extends State<MobileShell> {
     );
     // The static server list includes the live bottom bar. Cache them together
     // so the bar's own backdrop is present when the sheet samples the scene.
-    if (television) return scaffold;
+    if (lightweight) return scaffold;
     final cacheServerList =
         tab == 1 &&
         liveLens &&

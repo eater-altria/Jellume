@@ -69,7 +69,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Timer? hide;
   final _tvScreenFocus = FocusNode(debugLabel: 'TV playback');
   final _tvTransportFocus = FocusNode(debugLabel: 'TV play/pause');
-  bool _tv = false;
+  bool _tv = false, _appleTv = false;
   bool _dlnaCastingEnabled = false;
   bool controls = true,
       menuOpen = false,
@@ -89,8 +89,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    volume.start();
-    battery = PlaybackBattery(device: widget.batteryDevice)..start();
+    battery = PlaybackBattery(device: widget.batteryDevice);
     playbackWindow = PlaybackWindow(
       onTogglePlayback: () {
         final s = session;
@@ -120,11 +119,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (!identical(host, _hostTheme)) {
       _hostTheme = host;
       final base = playbackTheme(host);
-      _playbackTheme = television ? tvTheme(base) : base;
+      _playbackTheme = television
+          ? tvTheme(
+              base,
+              lightweightRendering: TvMode.usesLightweightRendering(context),
+            )
+          : base;
     }
 
     if (session != null) return;
     _tv = television;
+    _appleTv = TvMode.isAppleTv(context);
+    if (!_appleTv) {
+      volume.start();
+      battery.start();
+    }
     if (_tv) controls = false;
     final app = AppScope.select(context, (s) => s.settings)!;
     queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
@@ -138,6 +147,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             requestedSource: widget.sourceId,
             restart: widget.restart,
             strings: context.strings,
+            appleTv: _appleTv,
           )
           ..addListener(update)
           ..open();
@@ -558,40 +568,41 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         if (context.mounted) local(() {});
                       },
                     ),
-                    ListTile(
-                      title: Text(context.tr('导入 XML 文件')),
-                      leading: const Icon(CupertinoIcons.folder),
-                      onTap: () async {
-                        final result = await FilePicker.platform.pickFiles(
-                          type: FileType.custom,
-                          allowedExtensions: ['xml', 'json'],
-                          withData: true,
-                        );
-                        if (result == null || !mounted) return;
-                        try {
-                          final bytes = result.files.single.bytes;
-                          if (bytes == null) return;
-                          final owner = session;
-                          final parsed = await parseDanmakuFile(bytes);
-                          if (!mounted ||
-                              !context.mounted ||
-                              owner != session ||
-                              exiting ||
-                              switching) {
-                            return;
+                    if (!_appleTv)
+                      ListTile(
+                        title: Text(context.tr('导入 XML 文件')),
+                        leading: const Icon(CupertinoIcons.folder),
+                        onTap: () async {
+                          final result = await FilePicker.platform.pickFiles(
+                            type: FileType.custom,
+                            allowedExtensions: ['xml', 'json'],
+                            withData: true,
+                          );
+                          if (result == null || !mounted) return;
+                          try {
+                            final bytes = result.files.single.bytes;
+                            if (bytes == null) return;
+                            final owner = session;
+                            final parsed = await parseDanmakuFile(bytes);
+                            if (!mounted ||
+                                !context.mounted ||
+                                owner != session ||
+                                exiting ||
+                                switching) {
+                              return;
+                            }
+                            comments = parsed;
+                            selectedChoice = null;
+                            danmakuError = null;
+                            session!.app.setSetting('danmakuEnabled', true);
+                            setState(() {});
+                            if (context.mounted) local(() {});
+                          } catch (e) {
+                            danmakuError = e;
+                            if (context.mounted) local(() {});
                           }
-                          comments = parsed;
-                          selectedChoice = null;
-                          danmakuError = null;
-                          session!.app.setSetting('danmakuEnabled', true);
-                          setState(() {});
-                          if (context.mounted) local(() {});
-                        } catch (e) {
-                          danmakuError = e;
-                          if (context.mounted) local(() {});
-                        }
-                      },
-                    ),
+                        },
+                      ),
                     ...choices.map(
                       (choice) => ListTile(
                         title: Text(string(choice['episode'])),
@@ -649,6 +660,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         server: widget.server,
         item: targetItem,
         strings: context.strings,
+        appleTv: _appleTv,
       );
       try {
         await replacement.player.setRate(rate);
@@ -732,14 +744,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         menus.speeds();
       },
     ),
-    ListTile(
-      leading: const Icon(CupertinoIcons.speaker_2),
-      title: Text(context.tr('音轨')),
-      onTap: () {
-        Navigator.pop(context);
-        menus.audio();
-      },
-    ),
+    if (!_appleTv ||
+        session!.player.state.tracks.audio.any(
+          (track) => track.id.startsWith('av:'),
+        ))
+      ListTile(
+        leading: const Icon(CupertinoIcons.speaker_2),
+        title: Text(context.tr('音轨')),
+        onTap: () {
+          Navigator.pop(context);
+          menus.audio();
+        },
+      ),
     ListTile(
       leading: const Icon(CupertinoIcons.captions_bubble),
       title: Text(context.tr('字幕')),
@@ -790,7 +806,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         Navigator.pop(context);
       },
     ),
-    if (session!.app.flag('showScreenshotButton'))
+    if (!_appleTv && session!.app.flag('showScreenshotButton'))
       ListTile(
         leading: const Icon(CupertinoIcons.camera),
         title: Text(context.tr('视频截图')),
@@ -840,37 +856,38 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         },
       ),
     ],
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
-        children: [
-          const Icon(CupertinoIcons.speaker_1),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: volume,
-              builder: (context, _) => tvSliderNavigation(
-                context,
-                Slider(
-                  key: const ValueKey('system-volume-slider'),
-                  value: volume.value ?? 0,
-                  max: 100,
-                  label: '${(volume.value ?? 0).round()}%',
-                  onChanged: volume.value == null
-                      ? null
-                      : (v) {
-                          volume.set(v).catchError((Object _) {
-                            if (context.mounted && !exiting) {
-                              toast(context, context.tr('调节失败，请重试'));
-                            }
-                          });
-                        },
+    if (!_appleTv)
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            const Icon(CupertinoIcons.speaker_1),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: volume,
+                builder: (context, _) => tvSliderNavigation(
+                  context,
+                  Slider(
+                    key: const ValueKey('system-volume-slider'),
+                    value: volume.value ?? 0,
+                    max: 100,
+                    label: '${(volume.value ?? 0).round()}%',
+                    onChanged: volume.value == null
+                        ? null
+                        : (v) {
+                            volume.set(v).catchError((Object _) {
+                              if (context.mounted && !exiting) {
+                                toast(context, context.tr('调节失败，请重试'));
+                              }
+                            });
+                          },
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
   ]);
   @override
   void dispose() {
@@ -940,6 +957,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final state = s?.player.state;
     final compact = playbackWindow.compact;
     final localControls = !compact && casting == null;
+    final fit = !compact && fill ? BoxFit.cover : BoxFit.contain;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
@@ -957,23 +975,26 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             : Stack(
                 fit: StackFit.expand,
                 children: [
-                  Video(
-                    key: ObjectKey(s),
-                    controller: s.video,
-                    controls: NoVideoControls,
-                    subtitleViewConfiguration: SubtitleViewConfiguration(
-                      style: const SubtitleViewConfiguration().style.copyWith(
-                        fontSize: 48,
-                        backgroundColor: Colors.transparent,
-                        shadows: const [
-                          Shadow(color: Colors.black87, blurRadius: 2),
-                        ],
+                  if (s.appleTvPlayer case final player?)
+                    KeyedSubtree(key: ObjectKey(s), child: player.video(fit))
+                  else
+                    Video(
+                      key: ObjectKey(s),
+                      controller: s.video,
+                      controls: NoVideoControls,
+                      subtitleViewConfiguration: SubtitleViewConfiguration(
+                        style: const SubtitleViewConfiguration().style.copyWith(
+                          fontSize: 48,
+                          backgroundColor: Colors.transparent,
+                          shadows: const [
+                            Shadow(color: Colors.black87, blurRadius: 2),
+                          ],
+                        ),
                       ),
+                      // This page owns lifecycle policy, including visible PiP.
+                      pauseUponEnteringBackgroundMode: false,
+                      fit: fit,
                     ),
-                    // This page owns lifecycle policy, including visible PiP.
-                    pauseUponEnteringBackgroundMode: false,
-                    fit: !compact && fill ? BoxFit.cover : BoxFit.contain,
-                  ),
                   if (localControls &&
                       s.app.flag('danmakuEnabled') &&
                       comments.isNotEmpty)

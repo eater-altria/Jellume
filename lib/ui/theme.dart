@@ -388,7 +388,10 @@ Widget glassForeground(BuildContext context, bool dark, Widget child) {
       ? (_darkGlassThemes[host] ??= _darkGlassTheme(host))
       : host;
   final effectiveTheme = forceDark && TvMode.of(context)
-      ? tvTheme(theme)
+      ? tvTheme(
+          theme,
+          lightweightRendering: TvMode.usesLightweightRendering(context),
+        )
       : theme;
   final style = IconButton.styleFrom(
     foregroundColor: glassControlForeground(effectiveTheme.colorScheme),

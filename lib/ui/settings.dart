@@ -201,12 +201,14 @@ class SettingsPage extends StatelessWidget {
                       divided: true,
                       children: [
                         for (final entry in section.entries)
-                          row(
-                            context,
-                            context.tr(entry.value.$1),
-                            entry.value.$2,
-                            () => SettingsDetail(group: entry.key),
-                          ),
+                          if (!TvMode.isAppleTv(context) ||
+                              (entry.key != 'gesture' && entry.key != 'video'))
+                            row(
+                              context,
+                              context.tr(entry.value.$1),
+                              entry.value.$2,
+                              () => SettingsDetail(group: entry.key),
+                            ),
                       ],
                     ),
                     if (!identical(section, _sections.last))
@@ -378,6 +380,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.settings)!;
+    final appleTv = TvMode.isAppleTv(context);
     final List<Widget> sections = switch (widget.group) {
       'general' => [
         group(context.tr('个性化'), [
@@ -589,42 +592,46 @@ class _SettingsDetailState extends State<SettingsDetail> {
             unit: context.tr(' 秒'),
           ),
         ]),
-        group(context.tr('缓存'), [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: _SettingField(
-              value: '${app.value('playerCacheSizeMB').round()}',
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: context.tr('预读缓存上限'),
-                suffixText: 'MB',
-                helperText: context.tr(
-                  '1–8192 MB，下次播放时生效；超过 256 MB 自动改用磁盘缓存（预留 1 GB 存储空间），关闭播放后清理',
+        if (!appleTv)
+          group(context.tr('缓存'), [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: _SettingField(
+                value: '${app.value('playerCacheSizeMB').round()}',
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: context.tr('预读缓存上限'),
+                  suffixText: 'MB',
+                  helperText: context.tr(
+                    '1–8192 MB，下次播放时生效；超过 256 MB 自动改用磁盘缓存（预留 1 GB 存储空间），关闭播放后清理',
+                  ),
+                  helperMaxLines: 3,
                 ),
-                helperMaxLines: 3,
+                normalize: (v) =>
+                    '${(int.tryParse(v) ?? app.value('playerCacheSizeMB').round()).clamp(1, 8192)}',
+                onCommit: (v) =>
+                    app.setSetting('playerCacheSizeMB', int.parse(v)),
               ),
-              normalize: (v) =>
-                  '${(int.tryParse(v) ?? app.value('playerCacheSizeMB').round()).clamp(1, 8192)}',
-              onCommit: (v) =>
-                  app.setSetting('playerCacheSizeMB', int.parse(v)),
             ),
-          ),
-        ]),
+          ]),
       ],
       'interface' => [
         group(context.tr('播放控件'), [
-          slider(
-            app,
-            'autoHideControlsSeconds',
-            context.tr('自动隐藏控件'),
-            1,
-            15,
-            unit: context.tr(' 秒'),
-          ),
-          toggle(app, 'autoFullscreenOnPlay', context.tr('开始播放时横屏')),
+          if (!appleTv)
+            slider(
+              app,
+              'autoHideControlsSeconds',
+              context.tr('自动隐藏控件'),
+              1,
+              15,
+              unit: context.tr(' 秒'),
+            ),
+          if (!appleTv)
+            toggle(app, 'autoFullscreenOnPlay', context.tr('开始播放时横屏')),
           toggle(app, 'showSkipButtons', context.tr('显示快进快退按钮')),
           toggle(app, 'showSwitchMediaButton', context.tr('显示上一个 / 下一个视频按钮')),
-          toggle(app, 'showScreenshotButton', context.tr('显示截图入口')),
+          if (!appleTv)
+            toggle(app, 'showScreenshotButton', context.tr('显示截图入口')),
         ]),
       ],
       'gesture' => [
@@ -720,7 +727,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
             [context.tr('同目录同名'), context.tr('同目录'), context.tr('不加载')],
             values: ['sameFolderSameName', 'sameFolder', 'none'],
           ),
-          note(context.tr('播放设置中可选择音轨、字幕或导入本地字幕文件。')),
+          if (!appleTv) note(context.tr('播放设置中可选择音轨、字幕或导入本地字幕文件。')),
         ]),
       ],
       'danmaku' => [

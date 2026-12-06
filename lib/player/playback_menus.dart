@@ -145,37 +145,38 @@ class PlaybackMenus {
                           () => s.selectServerSubtitle(stream),
                         ),
                 ),
-              ListTile(
-                title: Text(context.tr('导入字幕文件')),
-                leading: const Icon(CupertinoIcons.folder),
-                onTap: subtitleLoading
-                    ? null
-                    : () async {
-                        final file = await FilePicker.platform.pickFiles(
-                          type: FileType.custom,
-                          allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
-                        );
-                        if (file == null ||
-                            !sheetContext.mounted ||
-                            s.closed ||
-                            ModalRoute.of(sheetContext)?.isCurrent != true) {
-                          return;
-                        }
-                        final picked = file.files.single;
-                        if (picked.path == null) return;
-                        await chooseSubtitle(
-                          sheetContext,
-                          updateSheet,
-                          s,
-                          () => s.selectSubtitle(
-                            SubtitleTrack.uri(
-                              Uri.file(picked.path!).toString(),
-                              title: picked.name,
+              if (s.appleTvPlayer == null)
+                ListTile(
+                  title: Text(context.tr('导入字幕文件')),
+                  leading: const Icon(CupertinoIcons.folder),
+                  onTap: subtitleLoading
+                      ? null
+                      : () async {
+                          final file = await FilePicker.platform.pickFiles(
+                            type: FileType.custom,
+                            allowedExtensions: ['srt', 'ass', 'ssa', 'vtt'],
+                          );
+                          if (file == null ||
+                              !sheetContext.mounted ||
+                              s.closed ||
+                              ModalRoute.of(sheetContext)?.isCurrent != true) {
+                            return;
+                          }
+                          final picked = file.files.single;
+                          if (picked.path == null) return;
+                          await chooseSubtitle(
+                            sheetContext,
+                            updateSheet,
+                            s,
+                            () => s.selectSubtitle(
+                              SubtitleTrack.uri(
+                                Uri.file(picked.path!).toString(),
+                                title: picked.name,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-              ),
+                          );
+                        },
+                ),
             ],
           ),
         ),

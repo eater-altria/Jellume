@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../core/apple_tv.dart';
+
 /// Losing focus to the notification shade is not backgrounding. On Android,
 /// onStop distinguishes a hidden activity from a visible picture-in-picture.
 class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
@@ -30,6 +32,10 @@ class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
     didChangeAppLifecycleState(
       WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed,
     );
+    if (isAppleTv) {
+      _owner = this;
+      return;
+    }
     if (platform != TargetPlatform.android) return;
     _owner = this;
     channel.setMethodCallHandler((call) async {
@@ -79,7 +85,7 @@ class PlaybackWindow extends ChangeNotifier with WidgetsBindingObserver {
     int? width,
     int? height,
   }) async {
-    if (_disposed || !_nativeReady || _owner != this) return;
+    if (_disposed || _owner != this || (!_nativeReady && !isAppleTv)) return;
     final values = {
       'active': active,
       'playing': playing,

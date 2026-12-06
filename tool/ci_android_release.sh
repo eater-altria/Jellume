@@ -32,9 +32,11 @@ if [[ "$mode" == verify ]]; then
   bash tool/ci_build_direct_apks.sh "${RUNNER_TEMP:-/tmp}/direct-verify" "$version_name" "$version_code"
 fi
 
-flutter build appbundle --release --flavor play --target-platform android-arm64
+flutter build appbundle --release --flavor play --target-platform android-arm,android-arm64
 aab=build/app/outputs/bundle/playRelease/app-play-release.aab
-python3 tool/verify_android_release.py --flavor play --aab "$aab"
+for abi in armeabi-v7a arm64-v8a; do
+  python3 tool/verify_android_release.py --flavor play --aab "$aab" --abi "$abi"
+done
 bundletool=$(mktemp "${RUNNER_TEMP:-/tmp}/bundletool.XXXXXX")
 trap 'rm -f "$bundletool"' EXIT
 curl --fail --silent --show-error --location --retry 3 \
@@ -55,7 +57,7 @@ from zipfile import ZipFile
 with ZipFile(sys.argv[1]) as archive:
     abis = {name.split('/')[2] for name in archive.namelist()
             if name.startswith('base/lib/') and name.endswith('.so')}
-if abis != {'arm64-v8a'}:
+if abis != {'armeabi-v7a', 'arm64-v8a'}:
     raise SystemExit(f'Unexpected AAB ABIs: {sorted(abis)}')
 PY
 

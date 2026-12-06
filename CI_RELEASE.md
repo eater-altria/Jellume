@@ -3,7 +3,7 @@
 ## Android
 
 1. 在 `pubspec.yaml` 里更新语义化版本号和构建号，把发布提交推到 `main`，再给同一个提交打上对应的 `v<版本>` 标签并推送。
-2. 从 `main` 手动运行 Actions 里的 `Android release`。默认任务不带签名凭据，会构建 ARM64 和 ARMv7 两个 Direct APK，以及 ARM64 的 Play AAB，然后校验包标识、构建号、ABI 和 Dart AOT ELF Build ID。
+2. 从 `main` 手动运行 Actions 里的 `Android release`。默认情况下，任务不带签名凭据，会构建 ARM64 和 ARMv7 两个 Direct APK，以及同时包含 `armeabi-v7a` 和 `arm64-v8a` 的 Play AAB。构建完成后，它会校验包标识、构建号、ABI 和两种架构的 Dart AOT ELF Build ID。
 3. 发布到 Google Play 时，填入 `release_tag`、勾选 `publish_play`，简体中文版本说明可按需填写。工作流完成签名后，会继续校验上传证书和 AOT，读取 Play 上已有的版本号，再上传到 Alpha。如果 Play 上已有正在进行的审核，提交会报错，并保留原有审核。
 
 `google-play-alpha` 环境只接受来自 `main` 的部署。先在 Play Console 注册一个独立于 Direct 的上传密钥，给 `app.altriayu.jellume.play` 的服务账号授予发布到测试轨道的权限，再配置 Google Workload Identity Federation，只允许这个仓库的 `google-play-alpha` 环境换取服务账号凭据。

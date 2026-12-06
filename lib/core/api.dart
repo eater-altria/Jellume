@@ -478,6 +478,7 @@ class MediaApi {
     Json source, {
     String rule = 'sameFolderSameName',
     bool includeEmbedded = false,
+    Set<String>? supportedFormats,
   }) {
     const formats = {
       'subrip': 'srt',
@@ -506,6 +507,9 @@ class MediaApi {
       final rawIndex = stream['Index'];
       final index = rawIndex is int && rawIndex >= 0 ? rawIndex : null;
       final format = formats[string(stream['Codec']).toLowerCase()];
+      if (supportedFormats != null && !supportedFormats.contains(format)) {
+        continue;
+      }
       final sourceId = string(source['Id']);
       if (delivery.isEmpty &&
           (index == null || format == null || sourceId.isEmpty)) {

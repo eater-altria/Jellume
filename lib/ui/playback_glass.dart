@@ -93,7 +93,7 @@ class _PlaybackGlassState extends State<PlaybackGlass> {
       ),
     );
     final reduced = MediaQuery.highContrastOf(context);
-    if (TvMode.isTelevision(context)) {
+    if (TvMode.usesLightweightRendering(context)) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(widget.radius),
         child: DecoratedBox(

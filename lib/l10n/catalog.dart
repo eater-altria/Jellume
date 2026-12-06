@@ -18,6 +18,7 @@ const messageCatalog = <String, List<String>>{
   "请在系统设置中登录 iCloud 并允许本应用使用 iCloud": ["Sign in to iCloud in Settings and allow access for this app.", "請在系統設定中登入 iCloud 並允許此 App 使用 iCloud", "設定で iCloud にサインインし、このアプリにアクセスを許可してください。"],
   "iCloud 储存空间不足": ["Your iCloud storage is full", "iCloud 儲存空間不足", "iCloud の空き容量が不足しています"],
   "此版本尚未配置 iCloud 容器": ["The iCloud container is unavailable for this build", "此版本尚未設定 iCloud 容器", "このビルドでは iCloud コンテナを使用できません"],
+  "iCloud 拒绝访问备份，请检查应用的 iCloud 授权": ["iCloud denied access to the backup. Check this app’s iCloud authorization.", "iCloud 拒絕存取備份，請檢查此 App 的 iCloud 授權", "iCloud がバックアップへのアクセスを拒否しました。アプリの iCloud 権限を確認してください。"],
   "无法访问 iCloud，请检查网络后重试": ["Could not reach iCloud. Check your network and retry.", "無法存取 iCloud，請檢查網路後再試", "iCloud にアクセスできません。ネットワークを確認して再試行してください。"],
   "Google Drive 授权配置不可用": ["Google Drive sign-in is not configured for this build", "此版本尚未設定 Google Drive 授權", "このビルドでは Google Drive の認証設定を利用できません"],
   "Google Drive 授权失败，请检查账号和应用授权配置": ["Google Drive authorization failed. Check the account and app authorization settings.", "Google Drive 授權失敗，請檢查帳號與應用程式的授權設定", "Google Drive の認証に失敗しました。アカウントとアプリの認証設定を確認してください。"],

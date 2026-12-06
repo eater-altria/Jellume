@@ -134,7 +134,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     const gap = 14.0;
     final width = constraints.maxWidth - 36;
     final tv = TvMode.of(context);
-    final columns = (width / (tv ? 175 : 150)).floor().clamp(2, 6);
+    final columns = MediaGridDelegate(context).columnsFor(width);
     final posterWidth = (width - gap * (columns - 1)) / columns;
     bool horizontal(MediaItem item) =>
         widget.history || item.isEpisode || item.type == 'MusicAlbum';

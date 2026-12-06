@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import '../core/subtitles.dart';
+import 'apple_tv_player.dart';
 import 'cache_speed.dart';
 import 'player_cache.dart';
 
@@ -28,7 +29,9 @@ class PlaybackSession extends ChangeNotifier {
   final String? requestedSource;
   final bool restart;
   late final Player player;
-  late final VideoController video;
+  VideoController get video => _video!;
+  VideoController? _video;
+  late final AppleTvPlayer? appleTvPlayer;
   final RequestScope scope = RequestScope();
   final List<StreamSubscription<dynamic>> subscriptions = [];
   Timer? reportTimer;
@@ -63,22 +66,30 @@ class PlaybackSession extends ChangeNotifier {
     this.restart = false,
     this.strings = AppStrings.source,
     PlayerCacheStorage? cacheStorage,
+    bool appleTv = false,
   }) : _cacheStorage = cacheStorage ?? PlayerCacheStorage.instance {
     _requestedCacheMB = PlayerCachePolicy.clampMB(
       app.value('playerCacheSizeMB').round(),
     );
+    final configuration = PlayerConfiguration(
+      title: item.localizedDisplayTitle(strings),
+      bufferSize: PlayerCachePolicy.initialBufferBytes(_requestedCacheMB),
+    );
+    appleTvPlayer = appleTv
+        ? AppleTvPlayer(configuration: configuration)
+        : null;
     player = Player(
-      configuration: PlayerConfiguration(
-        title: item.localizedDisplayTitle(strings),
-        bufferSize: PlayerCachePolicy.initialBufferBytes(_requestedCacheMB),
-      ),
+      configuration: configuration,
+      platformPlayer: appleTvPlayer,
     );
-    video = VideoController(
-      player,
-      configuration: VideoControllerConfiguration(
-        enableHardwareAcceleration: app.flag('preferHwDecode'),
-      ),
-    );
+    if (!appleTv) {
+      _video = VideoController(
+        player,
+        configuration: VideoControllerConfiguration(
+          enableHardwareAcceleration: app.flag('preferHwDecode'),
+        ),
+      );
+    }
     _cacheSpeedMonitor = CacheSpeedMonitor.forPlayer(player);
     subscriptions.add(
       player.stream.position.listen((position) {
@@ -139,6 +150,12 @@ class PlaybackSession extends ChangeNotifier {
               ),
         );
         if (diagnostics.length > 20) diagnostics.removeAt(0);
+        if (appleTvPlayer != null) {
+          error = const _DecoderFailure();
+          loading = false;
+          notifyListeners();
+          return;
+        }
         final position = player.state.position;
         _errorTimer?.cancel();
         _errorTimer = Timer(const Duration(seconds: 2), () {
@@ -187,13 +204,14 @@ class PlaybackSession extends ChangeNotifier {
     final selectedId = candidate == null || candidate.isEmpty
         ? null
         : candidate;
+    final appleTv = appleTvPlayer != null;
     final max = maxBitrate ?? 1000000000;
     final options = <String, dynamic>{
       'UserId': server.userId,
       'MaxStreamingBitrate': max,
       'IsPlayback': true,
       'EnableDirectPlay': maxBitrate == null,
-      'EnableDirectStream': maxBitrate == null,
+      'EnableDirectStream': maxBitrate == null && !appleTv,
       'EnableTranscoding': true,
       'MediaSourceId': ?selectedId,
       if (maxBitrate != null) ...{
@@ -217,16 +235,28 @@ class PlaybackSession extends ChangeNotifier {
           body: {
             ...options,
             'DeviceProfile': {
-              'Name': 'SenPlayer mpv Mobile',
+              'Name': appleTv ? 'Jellume Apple TV' : 'SenPlayer mpv Mobile',
               'MaxStreamingBitrate': max,
               'MaxStaticBitrate': max,
-              'DirectPlayProfiles': [
-                {
-                  'Container': 'mp4,m4v,mkv,avi,mov,wmv,ts,m2ts,webm',
-                  'Type': 'Video',
-                },
-                {'Container': 'mp3,aac,flac,wav,ogg,m4a', 'Type': 'Audio'},
-              ],
+              'DirectPlayProfiles': appleTv
+                  ? [
+                      {
+                        'Container': 'mp4,m4v,mov',
+                        'Type': 'Video',
+                        'VideoCodec': 'h264,hevc',
+                        'AudioCodec': 'aac,ac3,eac3,alac,mp3',
+                      },
+                    ]
+                  : [
+                      {
+                        'Container': 'mp4,m4v,mkv,avi,mov,wmv,ts,m2ts,webm',
+                        'Type': 'Video',
+                      },
+                      {
+                        'Container': 'mp3,aac,flac,wav,ogg,m4a',
+                        'Type': 'Audio',
+                      },
+                    ],
               'TranscodingProfiles': [
                 {
                   'Container': 'ts',
@@ -239,7 +269,8 @@ class PlaybackSession extends ChangeNotifier {
                 },
               ],
               'SubtitleProfiles': [
-                for (final format in ['srt', 'ass', 'ssa', 'vtt'])
+                for (final format
+                    in appleTv ? ['srt', 'vtt'] : ['srt', 'ass', 'ssa', 'vtt'])
                   {'Format': format, 'Method': 'External'},
               ],
             },
@@ -262,13 +293,27 @@ class PlaybackSession extends ChangeNotifier {
       source = selected;
       playSessionId = string(result['PlaySessionId']);
       bitrate = maxBitrate;
-      transcode =
-          maxBitrate != null ||
-          (selected['SupportsDirectPlay'] == false &&
-              selected['SupportsDirectStream'] == false &&
-              string(selected['TranscodingUrl']).isNotEmpty);
       final direct = string(selected['DirectStreamUrl']);
       final transcoding = string(selected['TranscodingUrl']);
+      final requiredHeaders = <String, String>{
+        for (final entry in object(selected['RequiredHttpHeaders']).entries)
+          if (entry.value is String) entry.key: entry.value,
+      };
+      // AVPlayer may reuse HTTP headers for redirects and HLS segments.
+      // Use the server's transcode URL when direct play requires custom headers.
+      final needsAppleTvTranscode =
+          appleTv &&
+          (selected['SupportsDirectPlay'] == false ||
+              requiredHeaders.isNotEmpty);
+      if (needsAppleTvTranscode && transcoding.isEmpty) {
+        throw const FormatException('服务器无法提供所选码率，请检查转码权限');
+      }
+      transcode =
+          maxBitrate != null ||
+          needsAppleTvTranscode ||
+          (selected['SupportsDirectPlay'] == false &&
+              selected['SupportsDirectStream'] == false &&
+              transcoding.isNotEmpty);
       final mediaUri = transcode
           ? api.resolveMedia(transcoding)
           : direct.isNotEmpty
@@ -283,10 +328,6 @@ class PlaybackSession extends ChangeNotifier {
               'DeviceId': server.deviceId,
               'api_key': server.token,
             });
-      final requiredHeaders = <String, String>{
-        for (final entry in object(selected['RequiredHttpHeaders']).entries)
-          if (entry.value is String) entry.key: entry.value,
-      };
       final resume =
           position ??
           (!restart && app.flag('resumeFromLastPosition')
@@ -296,10 +337,14 @@ class PlaybackSession extends ChangeNotifier {
               : Duration.zero);
       await player.setVolume(100);
       if (closed || generation != _generation) return;
-      if (!await _configureCache(generation)) return;
+      if (!appleTv && !await _configureCache(generation)) return;
       _cacheSpeedMonitor.start();
       await player.open(
-        Media(mediaUri.toString(), httpHeaders: requiredHeaders, start: resume),
+        Media(
+          mediaUri.toString(),
+          httpHeaders: appleTv ? null : requiredHeaders,
+          start: resume,
+        ),
         play: true,
       );
       lastPosition = resume;
@@ -386,6 +431,38 @@ class PlaybackSession extends ChangeNotifier {
       }
     }
     if (!_subtitlePending || generation != _generation || closed) return;
+    if (appleTvPlayer != null) {
+      _subtitlePending = false;
+      final language = app.text('preferredSubtitleLanguage');
+      final remembered = app.flag('rememberSubtitle') ? savedSub : null;
+      if (remembered == 'no' || language == 'off') return;
+      final available = serverSubtitles;
+      final selected =
+          available
+              .where(
+                (subtitle) =>
+                    subtitle.preference == remembered && remembered != null,
+              )
+              .firstOrNull ??
+          (language == 'auto'
+              ? null
+              : available
+                    .where(
+                      (subtitle) => _matchesSubtitleLanguage(
+                        '${subtitle.language} ${subtitle.title}',
+                        language,
+                      ),
+                    )
+                    .firstOrNull);
+      if (selected != null) {
+        try {
+          await selectServerSubtitle(selected);
+        } catch (_) {
+          // A failed subtitle load leaves the video available.
+        }
+      }
+      return;
+    }
     if (savedSub?.startsWith('server:') != true &&
         savedSub != 'no' &&
         app.text('preferredSubtitleLanguage') != 'off' &&
@@ -425,27 +502,34 @@ class PlaybackSession extends ChangeNotifier {
     } else {
       _subtitlePending = false;
       final preference = app.text('preferredSubtitleLanguage');
-      bool matches(SubtitleTrack t) {
-        final text = '${t.language} ${t.title}'.toLowerCase();
-        if (preference == 'zh-Hans') {
-          return RegExp(r'简|简体|简中|chs|hans|sc\b').hasMatch(text);
-        }
-        if (preference == 'zh-Hant') {
-          return RegExp(r'繁|繁体|繁中|cht|hant|tc\b').hasMatch(text);
-        }
-        return text.contains(preference.toLowerCase());
-      }
-
       final chosen = preference == 'auto'
           ? null
-          : subs.where(matches).firstOrNull;
+          : subs
+                .where(
+                  (track) => _matchesSubtitleLanguage(
+                    '${track.language} ${track.title}',
+                    preference,
+                  ),
+                )
+                .firstOrNull;
       if (chosen != null) await player.setSubtitleTrack(chosen);
     }
   }
 
+  bool _matchesSubtitleLanguage(String label, String preference) {
+    final text = label.toLowerCase();
+    return switch (preference) {
+      'zh-Hans' => RegExp(r'简|简体|简中|chs|hans|sc\b').hasMatch(text),
+      'zh-Hant' => RegExp(r'繁|繁体|繁中|cht|hant|tc\b').hasMatch(text),
+      _ => text.contains(preference.toLowerCase()),
+    };
+  }
+
   // A remux or transcode may omit tracks that exist in the original file.
   bool get _usesSourceTracks =>
-      !transcode && source?['SupportsDirectPlay'] != false;
+      appleTvPlayer == null &&
+      !transcode &&
+      source?['SupportsDirectPlay'] != false;
 
   Json? embeddedSubtitleStream(SubtitleTrack track) {
     if (!_usesSourceTracks ||
@@ -465,6 +549,7 @@ class PlaybackSession extends ChangeNotifier {
         source ?? {},
         rule: app.text('externalSubtitleRule'),
         includeEmbedded: !_usesSourceTracks,
+        supportedFormats: appleTvPlayer != null ? const {'srt', 'vtt'} : null,
       );
 
   Future<void> selectSubtitle(SubtitleTrack track) async {

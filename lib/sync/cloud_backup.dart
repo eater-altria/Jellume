@@ -16,8 +16,10 @@ enum BackupProvider { iCloud, googleDrive, webDav }
 List<BackupProvider> backupProviders(
   TargetPlatform platform, {
   required bool web,
+  bool appleTv = false,
 }) {
   if (web) return [BackupProvider.webDav];
+  if (appleTv) return [BackupProvider.iCloud, BackupProvider.webDav];
   return switch (platform) {
     TargetPlatform.iOS => BackupProvider.values,
     TargetPlatform.android => [
@@ -93,6 +95,7 @@ class ICloudBackup extends BackupStore {
         'quota' => 'iCloud 储存空间不足',
         'size' => '同步配置过大',
         'configuration' => '此版本尚未配置 iCloud 容器',
+        'permission' => 'iCloud 拒绝访问备份，请检查应用的 iCloud 授权',
         _ => '无法访问 iCloud，请检查网络后重试',
       });
     }

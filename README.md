@@ -52,13 +52,13 @@ DLNA 投屏只发送选中的原片，电视需要支持原片的封装格式和
 
 ### 连接同步与隐私
 
-在「设置 → 云端备份」中，可以手动备份或恢复服务器连接和全部应用设置（包含通用、列表、播放、播放界面、手势、视频、音频、字幕和弹幕设置）。iPhone 和 iPad 默认使用 iCloud，也可以改用 Google Drive 或 WebDAV；Android 默认使用 Google Drive，也可以改用 WebDAV，应用会记住这个选择。跨平台换机时，可以在两台设备上选择相同的 Google Drive 或 WebDAV，并使用同一个加密口令。恢复不含应用设置的旧备份时，会只合并服务器连接并保留本机设置。
+在「设置 → 通用 → 云端备份」中，可以手动备份或恢复服务器连接和全部应用设置，包括通用、列表、播放、播放界面、手势、视频、音频、字幕和弹幕设置。iPhone 和 iPad 默认使用 iCloud，也可以改用 Google Drive 或 WebDAV。Apple TV 支持 iCloud 和 WebDAV，会保留之前选中的备份位置。Android 默认使用 Google Drive，也可以改用 WebDAV。iPhone、iPad 和 Apple TV 使用同一 Apple 账号和加密口令时，可以从同一份 iCloud 备份恢复。跨 Apple 和 Android 设备可以使用 WebDAV。恢复不含应用设置的旧备份时，只会合并服务器连接，并保留本机设置。
 
 iCloud 会把加密快照保存在用户的 CloudKit 私有数据库中，用记录版本检查并发更新。Google Drive 使用应用专属的隐藏目录 `appDataFolder`，每次手动备份都会新增一份快照。恢复时可以按时间选择，多台设备同时上传的快照也能分别找回。WebDAV 使用与桌面客户端兼容的 `myjellyfinclient-servers-v1.json` 文件，并通过强 ETag 条件写入防止并发覆盖。各存储位置共用 PBKDF2-SHA256（600,000 次迭代）和 AES-256-GCM 密文格式。
 
 开发和发行配置：
 
-- iCloud 的容器标识为 `iCloud.app.altriayu.jellume`。在 Apple Developer 中将它关联到 Runner 的 App ID，并更新签名描述文件。首次发布前，把 `ServerBackup` 记录类型和它的 `snapshot`（Asset）字段部署到 CloudKit 生产环境。
+- iCloud 容器标识是 `iCloud.app.altriayu.jellume`。在 Apple Developer 里，把它分别关联到 iOS 和 tvOS 的 Runner App ID，再更新两边的描述文件。tvOS 的 Release 使用 CloudKit 生产环境，用来读取和手机发行版相同的加密快照。首次发布前，把 `ServerBackup` 记录类型和 `snapshot`（Asset）字段部署到 CloudKit 生产环境。
 - Google Drive 需要在同一个 Google Cloud 项目中启用 Drive API，并配置 OAuth 同意页面和 `drive.appdata` 范围。为 Android 自发行版和 Play 版分别登记包名和实际安装签名的 SHA-1。为 iOS 的 `app.altriayu.jellume` 创建 OAuth 客户端，把客户端 ID 和反向 URL Scheme 填入 `ios/Flutter/GoogleDrive.xcconfig` 中的 `JELLUME_GOOGLE_IOS_CLIENT_ID` 和 `JELLUME_GOOGLE_IOS_URL_SCHEME`。这些字段都是公开标识，不需要客户端密钥。
 
 确认恢复后，应用会检查连接能否读取媒体库。新设备可以直接使用快照中仍然有效的令牌。如果服务器返回 HTTP 401，可以选择「登录为本机设备」，输入密码，用新的设备标识建立独立会话。再次恢复同一服务器和账号时，应用会保留本机独立登录的凭据。
@@ -77,15 +77,39 @@ Android TV 默认使用轻量渲染。浏览界面和播放控件使用带细描
 
 服务器页、媒体页、设置和应用内弹窗共用同一套电视端纵向滚动方式。按上下方向键时，焦点会移到附近可选的控件，遇到长简介、图片或列表的空档时会分段滚动。如果滚动区域里暂时没有可见控件，就用区域边框标出焦点。
 
-Direct 提供 ARM64 和 ARMv7 安装包，安装后可以从 Android TV 或 Google TV 主屏幕打开 Jellume。如果电视只支持 32 位 ARM 应用，请选择 ARMv7 APK。电视端沿用手机端的 Jellyfin / Emby 登录方式。在服务器、搜索和媒体页面，可以用方向键移动焦点，按确认键打开项目。编辑服务器信息或搜索内容时，按确认键打开电视键盘。
+Google Play 和 Direct 都提供 Android TV 界面，支持从电视主屏幕打开 Jellume。Google Play 的同一个 AAB 同时包含 ARMv7 和 ARM64，Play 会根据设备分发对应的原生库。手动安装 Direct 时，只支持 32 位 ARM 应用的电视请选择 ARMv7 APK。电视端沿用手机端的 Jellyfin / Emby 登录方式。在服务器、搜索和媒体页面，可以用方向键移动焦点，按确认键打开项目。编辑服务器信息或搜索内容时，按确认键打开电视键盘。
 
 播放时，按确认键暂停或继续，左右键快退或快进，上下键打开控制栏。控制栏里可以操作进度条、字幕和更多播放设置，音轨和可用的剧集列表在播放设置里。按返回键会先关闭当前菜单或控制栏，再退出播放器。
 
 在云端备份页，按确认键打开加密口令输入。按电视键盘上的完成键返回表单，再按向下方向键，就可以选择预览并上传或预览并恢复。
 
-电视界面目前随 Direct 渠道提供。在 macOS ARM64 的 API 34 电视模拟器上，已经验证了遥控登录、搜索、播放控制、字幕切换和续播回传。模拟器截屏里的视频区域是黑的，真机画面、硬件解码、HDR 和性能需要单独验证。
+在 macOS ARM64 的 API 34 电视模拟器上，已经验证了遥控登录、搜索、播放控制、字幕切换和续播进度回传。模拟器截屏里的视频区域是黑的，真机画面、硬件解码、HDR 和性能需要单独验证。
 
 1.3.4 在 Android TV 模拟器上验证了按方向键从详情页底部回到顶部、返回后恢复搜索结果焦点，以及打开和关闭播放设置。在 ARMv7 电视真机上验证了覆盖安装和启动。
+
+App Store Connect 目前的供应范围不包含法国。根据苹果针对标准加密算法和现有供应范围的问卷结果，iOS 和 tvOS 的 `ITSAppUsesNonExemptEncryption` 都设为 `false`。同步备份仍使用 PBKDF2-SHA256 和 AES-256-GCM。如果之后调整了供应范围或加密实现，需要重新核对 App Store Connect 的申报要求。
+
+### Apple TV 预览
+
+Apple TV 沿用电视端的方向键、确认和返回操作，保留玻璃材质和页面动效，并遵循系统的减少动态效果设置。播放使用 tvOS 的 AVPlayer，会根据 Jellyfin 或 Emby 的播放协商结果直接播放，或请求服务器提供 HLS 转码。字幕支持服务器提供的 SRT 和 WebVTT，备份支持 iCloud 和 WebDAV。手机端的系统音量、截图、海报导出、本地文件导入、Google Drive 备份和 DLNA 发送暂不提供。
+
+构建使用 [flutter-tvos v3.50.1-tvos.1.13.0](https://github.com/fluttertv/flutter-tvos/releases/tag/v3.50.1-tvos.1.13.0)、Xcode 的 tvOS SDK 和 CocoaPods。将 `flutter-tvos` 加入 `PATH` 后，先运行 `flutter-tvos precache`，再从项目根目录运行 `flutter-tvos build tvos --simulator --debug`。Xcode 中的独立工程位于 `tvos/Runner.xcworkspace`，测试包标识为 `app.altriayu.jellume.tvos`。
+
+部署到真机时，先把 Mac 和 Apple TV 连到同一局域网。在 Apple TV 上打开「设置 → 遥控器与设备 → 遥控器 App 与设备」，然后在 Xcode 的设备窗口里选择 Apple TV，输入电视上的配对验证码。为 tvOS Runner 配置好开发团队和签名后，运行 `flutter-tvos run -d <Apple-TV-ID> --release`。命令行可以用 `DEVELOPMENT_TEAM` 环境变量指定团队 ID。配对步骤见 [Apple 的配对说明](https://developer.apple.com/support/install-beta)。
+
+iOS 和 tvOS 共用同一个 App Store Connect 应用时，构建用于分发的 tvOS 归档需要设置 `JELLUME_TVOS_BUNDLE_IDENTIFIER=app.altriayu.jellume`。先运行 `flutter-tvos build tvos --release --no-codesign` 生成真机 AOT 文件，再用 tvOS Runner 的 Release 配置做归档。分发用的 Runner（`app.altriayu.jellume`）和 TopShelf（`app.altriayu.jellume.top-shelf`）都要关联 `group.app.altriayu.jellume.tvos`。Apple 要求启用了 CloudKit 的 tvOS Runner 带有 `aps-environment` 签名权限。从 App ID 为 `app.altriayu.jellume.tvos` 的开发版切换到 TestFlight 版时，需要重新登录服务器，或者从云端备份恢复连接。
+
+在 tvOS 27.2 的 Apple TV 4K 模拟器上，已经验证了初始焦点、方向键、确认、返回和焦点恢复。用模拟的 Jellyfin 服务器，也验证了登录、Keychain 读写，以及 720p 样片的续播、暂停、跳转和播放进度回传。
+
+在 Apple TV 4K（第 3 代，tvOS 27.3）真机上，已经完成了开发签名、无线安装和启动。真机遥控器、播放、HDR、HLS 转码，以及实际服务器的兼容性仍需验收。
+
+把 Jellume 放在 tvOS 系统首页的顶排。选中图标时，Top Shelf 会显示当前服务器应用内首页轮播里的前八张可用封面。按向上键可以进入系统轮播，再用方向键切换。首次打开应用并加载首页后才会有预览图，切换服务器或关闭预览图时会清除旧的轮播内容。扩展使用 App Group `group.app.altriayu.jellume.tvos` 读取本地缓存的图片和标题，Runner 和 TopShelf 两个目标都需要为这个 App Group 签名。
+
+1.4.0 调大了 Apple TV 应用内的文字、侧栏、媒体库和媒体卡片尺寸。在 tvOS 27.2 模拟器上检查了放大后的首页，并用合成服务器验证了系统首页的八张轮播图和详情跳转。包含 Top Shelf 扩展的 1.4.0（68）已在 Apple TV 4K（第 3 代，tvOS 27.3）上完成开发签名、无线更新并启动。真机上的轮播图和实际服务器仍待验收。
+
+在 Apple TV 4K（第 3 代，tvOS 27.3）真机上，1.4.1（69）已经验证可以签名、安装和启动。签名里包含了与 iPhone、iPad 发行版共用的 CloudKit 生产容器权限。备份预览和取消功能已经用模拟的 CloudKit 响应测过。
+
+Apple TV 真机第一次查询 CloudKit 时，服务端拒绝了 tvOS 应用标识（10/2007）。在 Apple Developer 里，已经把 `app.altriayu.jellume.tvos` 关联到了 `iCloud.app.altriayu.jellume`。在同一个生产环境重新测试后，iCloud 账号检查通过了，私有数据库里查询随机测试记录也通过了。实际备份的读取、解密和恢复，还需要在应用里验收。[Apple 的 CloudKit 容器关联说明](https://developer.apple.com/documentation/technotes/tn3164-debugging-the-synchronization-of-nspersistentcloudkitcontainer)
 
 ## 开发与构建
 
@@ -137,7 +161,14 @@ python3 tool/verify_android_release.py --abi armeabi-v7a
 
 交付时按架构区分文件名，例如 `Jellume-1.3.0-direct-armv7.apk`。
 
-Google Play 版本用 `flutter build appbundle --release --flavor play --target-platform android-arm64` 构建 AAB。如果需要交付 Play APK，把命令里的 `appbundle` 改成 `apk`，再运行 `python3 tool/verify_android_release.py --flavor play`。iOS 的归档、签名和商店提交见 [iOS 发布指南](IOS_RELEASE.md)。
+Google Play 版本使用以下命令构建包含 ARMv7 和 ARM64 的 AAB，并逐个校验两种架构的 Dart AOT。iOS 的归档、签名和商店提交见 [iOS 发布指南](IOS_RELEASE.md)。
+
+```sh
+flutter build appbundle --release --flavor play --target-platform android-arm,android-arm64
+for abi in armeabi-v7a arm64-v8a; do
+  python3 tool/verify_android_release.py --flavor play --aab build/app/outputs/bundle/playRelease/app-play-release.aab --abi "$abi"
+done
+```
 
 ## 原生集成测试
 

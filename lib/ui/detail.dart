@@ -233,9 +233,15 @@ class _DetailPageState extends State<DetailPage>
     final padding = MediaQuery.paddingOf(context);
     final size = MediaQuery.sizeOf(context);
     final tv = TvMode.of(context);
+    final appleTv = TvMode.isAppleTv(context);
+    final episodeWidth = appleTv ? 300.0 : 235.0;
+    final similarWidth = appleTv ? 178.0 : 130.0;
     final compact = size.width > size.height && size.height < 600;
     final bodyMargin = EdgeInsets.symmetric(
-      horizontal: ((size.width - 840) / 2).clamp(0.0, double.infinity),
+      horizontal: ((size.width - (appleTv ? 1080 : 840)) / 2).clamp(
+        0.0,
+        double.infinity,
+      ),
     );
     final content = CustomScrollView(
       controller: tv ? _scroll : null,
@@ -642,7 +648,11 @@ class _DetailPageState extends State<DetailPage>
                       ),
                     if (!episodesLoading && episodes.isNotEmpty)
                       SizedBox(
-                        height: mediaCardExtent(context, 235, landscape: true),
+                        height: mediaCardExtent(
+                          context,
+                          episodeWidth,
+                          landscape: true,
+                        ),
                         child: ListView.separated(
                           key: ValueKey(seasonId),
                           scrollCacheExtent: tv
@@ -652,7 +662,7 @@ class _DetailPageState extends State<DetailPage>
                           itemCount: episodes.length,
                           separatorBuilder: (_, _) => const SizedBox(width: 12),
                           itemBuilder: (context, i) => SizedBox(
-                            width: 235,
+                            width: episodeWidth,
                             child: MediaCard(
                               server: widget.server,
                               item: episodes[i],
@@ -718,14 +728,14 @@ class _DetailPageState extends State<DetailPage>
                   ),
                 ),
                 child: SizedBox(
-                  height: mediaCardExtent(context, 130),
+                  height: mediaCardExtent(context, similarWidth),
                   child: ListView.separated(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
                     itemCount: similar.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 13),
                     itemBuilder: (context, i) => SizedBox(
-                      width: 130,
+                      width: similarWidth,
                       child: MediaCard(
                         server: widget.server,
                         item: similar[i],
@@ -812,7 +822,7 @@ class _DetailPageState extends State<DetailPage>
               top: padding.top + 6,
               child: liquid.GlassBackdropGroup(
                 enabled:
-                    !TvMode.isTelevision(context) &&
+                    !TvMode.usesLightweightRendering(context) &&
                     Theme.of(context).platform == TargetPlatform.android,
                 child: const Row(children: [GlassBackButton(), Spacer()]),
               ),
@@ -830,7 +840,7 @@ class _DetailPageState extends State<DetailPage>
 bool _fitsGlassActionRow(BuildContext context, double width, String label) {
   final theme = Theme.of(context);
   final scaler = MediaQuery.textScalerOf(context);
-  if (TvMode.isTelevision(context) ||
+  if (TvMode.usesLightweightRendering(context) ||
       theme.platform != TargetPlatform.android ||
       Glass.navigationQuality != liquid.GlassQuality.premium ||
       MediaQuery.highContrastOf(context) ||

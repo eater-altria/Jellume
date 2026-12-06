@@ -144,31 +144,67 @@ void main() {
     expect(calls, 1);
   });
 
-  testWidgets(
-    'Play on Android TV keeps device type without the Direct layout',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final app = AppState(await SharedPreferences.getInstance());
-      addTearDown(app.dispose);
-      await tester.pumpWidget(
-        JellumeApp(
-          app: app,
-          television: true,
-          distribution: DistributionPolicy.resolve(
-            platform: TargetPlatform.android,
-            flavor: 'play',
-            release: true,
-          ),
+  testWidgets('Play on Android TV enables the remote layout', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState(await SharedPreferences.getInstance());
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      JellumeApp(
+        app: app,
+        television: true,
+        distribution: DistributionPolicy.resolve(
+          platform: TargetPlatform.android,
+          flavor: 'play',
+          release: true,
         ),
-      );
-      await tester.pumpAndSettle();
-      final shell = tester.element(find.byType(MobileShell));
-      expect(TvMode.of(shell), isFalse);
-      expect(TvMode.isTelevision(shell), isTrue);
-      expect(MediaQuery.disableAnimationsOf(shell), isTrue);
-      expect(find.byType(BackdropFilter), findsNothing);
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    final shell = tester.element(find.byType(MobileShell));
+    expect(TvMode.of(shell), isTrue);
+    expect(TvMode.isTelevision(shell), isTrue);
+    expect(MediaQuery.disableAnimationsOf(shell), isTrue);
+    expect(find.byType(BackdropFilter), findsNothing);
+  });
+
+  testWidgets('Apple TV uses remote focus with full motion in release', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 540);
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState(await SharedPreferences.getInstance())
+      ..settings = {...AppState.defaults, 'language': 'zh-Hans'};
+    addTearDown(app.dispose);
+    await tester.pumpWidget(
+      JellumeApp(
+        app: app,
+        appleTv: true,
+        distribution: DistributionPolicy.resolve(
+          platform: TargetPlatform.iOS,
+          flavor: null,
+          release: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final shell = tester.element(find.byType(MobileShell));
+    expect(TvMode.of(shell), isTrue);
+    expect(TvMode.isTelevision(shell), isTrue);
+    expect(TvMode.usesLightweightRendering(shell), isFalse);
+    expect(TvMode.animationStyleOf(shell), isNull);
+    expect(MediaQuery.disableAnimationsOf(shell), isFalse);
+    expect(MediaQuery.textScalerOf(shell).scale(20), closeTo(28.4, .01));
+    expect(MediaGridDelegate(shell).columnsFor(1600), 5);
+    expect(find.byType(BackdropFilter), findsWidgets);
+
+    final servers = find.widgetWithText(TextButton, '服务器');
+    expect(_hasFocus(servers), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_hasFocus(find.widgetWithText(TextButton, '搜索')), isTrue);
+  });
 
   testWidgets('Only the TV shell adds space beside the sidebar', (
     tester,

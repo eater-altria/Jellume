@@ -14,6 +14,7 @@ import 'package:jellume/sync/cloud_backup.dart';
 import 'package:jellume/sync/server_sync.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/sync_page.dart';
+import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -99,6 +100,28 @@ void main() {
       await expectLater(store.read(), throwsA(isA<Cancelled>()));
     },
   );
+
+  test('iCloud distinguishes access denied from a missing container', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(ICloudBackup.channel, (call) async {
+      expect(call.method, 'read');
+      throw PlatformException(code: 'permission');
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ICloudBackup.channel, null),
+    );
+    await expectLater(
+      ICloudBackup().read(),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          'iCloud 拒绝访问备份，请检查应用的 iCloud 授权',
+        ),
+      ),
+    );
+  });
 
   test(
     'Drive keeps simultaneous backups and can restore an older snapshot',
@@ -384,6 +407,73 @@ void main() {
       );
     },
   );
+
+  testWidgets('Apple TV previews iCloud and can cancel without writing', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(960, 540);
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState(await SharedPreferences.getInstance());
+    addTearDown(app.dispose);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(ICloudBackup.channel, (call) async {
+      calls.add(call.method);
+      if (call.method != 'read') fail('Unexpected call: ${call.method}');
+      return {'account': 'synthetic-icloud-account'};
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(ICloudBackup.channel, null),
+    );
+
+    await tester.pumpWidget(
+      AppScope(
+        state: app,
+        child: const TvMode(
+          enabled: true,
+          appleTv: true,
+          lightweightRendering: false,
+          child: MaterialApp(home: SyncPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'iCloud'))
+          .selected,
+      isTrue,
+    );
+    expect(find.widgetWithText(ChoiceChip, 'WebDAV'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Google Drive'), findsNothing);
+    expect(calls, isEmpty);
+
+    await tester.tap(find.byType(TvKeyboardTarget));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    await tester.enterText(
+      find.descendant(of: dialog, matching: find.byType(TextField)),
+      'synthetic-passphrase',
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    final preview = find.text('预览并上传');
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.text('确认上传？'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(GlassConfirmation),
+        matching: find.text('取消'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls, ['read']);
+  });
 
   testWidgets(
     'SyncPage shows WebDAV with upload and syncs all settings round-trip',

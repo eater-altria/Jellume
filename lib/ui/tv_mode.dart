@@ -9,12 +9,16 @@ class TvMode extends InheritedWidget {
     super.key,
     required this.enabled,
     bool? televisionDevice,
+    bool? lightweightRendering,
+    this.appleTv = false,
     required super.child,
-  }) : televisionDevice = televisionDevice ?? enabled;
+  }) : televisionDevice = televisionDevice ?? enabled,
+       lightweightRendering =
+           lightweightRendering ?? televisionDevice ?? enabled;
 
   static const _device = MethodChannel('app.altriayu.jellume/device');
   final bool enabled;
-  final bool televisionDevice;
+  final bool televisionDevice, lightweightRendering, appleTv;
 
   static Future<bool> detectAndroidTv() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -37,13 +41,21 @@ class TvMode extends InheritedWidget {
   static bool isTelevision(BuildContext context) =>
       _scope(context)?.televisionDevice ?? false;
 
+  static bool usesLightweightRendering(BuildContext context) =>
+      _scope(context)?.lightweightRendering ?? false;
+
+  static bool isAppleTv(BuildContext context) =>
+      _scope(context)?.appleTv ?? false;
+
   static AnimationStyle? animationStyleOf(BuildContext context) =>
-      isTelevision(context) ? AnimationStyle.noAnimation : null;
+      usesLightweightRendering(context) ? AnimationStyle.noAnimation : null;
 
   @override
   bool updateShouldNotify(TvMode oldWidget) =>
       enabled != oldWidget.enabled ||
-      televisionDevice != oldWidget.televisionDevice;
+      televisionDevice != oldWidget.televisionDevice ||
+      lightweightRendering != oldWidget.lightweightRendering ||
+      appleTv != oldWidget.appleTv;
 }
 
 /// Keep left and right for slider adjustment and let up and down move focus.
@@ -268,7 +280,14 @@ class _TvScrollNavigationState extends State<TvScrollNavigation> {
 final _tvThemes = Expando<ThemeData>();
 final _tvMotionThemes = Expando<ThemeData>();
 
-ThemeData tvTheme(ThemeData theme, {bool focus = true}) {
+ThemeData tvTheme(
+  ThemeData theme, {
+  bool focus = true,
+  bool lightweightRendering = true,
+}) {
+  if (!lightweightRendering) {
+    return focus ? _tvThemes[theme] ??= _buildTvTheme(theme) : theme;
+  }
   final reducedMotion = _tvMotionThemes[theme] ??= theme.copyWith(
     pageTransitionsTheme: PageTransitionsTheme(
       builders: {
@@ -278,7 +297,7 @@ ThemeData tvTheme(ThemeData theme, {bool focus = true}) {
     ),
   );
   return focus
-      ? _tvThemes[theme] ??= _buildTvTheme(reducedMotion)
+      ? _tvThemes[reducedMotion] ??= _buildTvTheme(reducedMotion, instant: true)
       : reducedMotion;
 }
 
@@ -301,12 +320,14 @@ class _TvPageTransitionsBuilder extends PageTransitionsBuilder {
   ) => child;
 }
 
-ThemeData _buildTvTheme(ThemeData theme) {
+ThemeData _buildTvTheme(ThemeData theme, {bool instant = false}) {
   final focus = tvFocusColor(theme);
 
   ButtonStyle focusStyle(ButtonStyle? original, {bool filled = false}) =>
       (original ?? const ButtonStyle()).copyWith(
-        animationDuration: Duration.zero,
+        animationDuration: instant
+            ? Duration.zero
+            : original?.animationDuration,
         side: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.focused)) {
             return BorderSide(

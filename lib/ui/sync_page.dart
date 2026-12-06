@@ -25,7 +25,7 @@ class _SyncPageState extends State<SyncPage> {
       password = TextEditingController(),
       passphrase = TextEditingController();
   BackupStore? client;
-  late final providers = backupProviders(defaultTargetPlatform, web: kIsWeb);
+  late final List<BackupProvider> providers;
   late BackupProvider provider;
   bool? iosDriveAvailable;
 
@@ -47,6 +47,11 @@ class _SyncPageState extends State<SyncPage> {
     super.didChangeDependencies();
     if (!initialized) {
       initialized = true;
+      providers = backupProviders(
+        defaultTargetPlatform,
+        web: kIsWeb,
+        appleTv: TvMode.isAppleTv(context),
+      );
       final prefs = AppScope.of(context).preferences;
       final saved = prefs.getString('cloudBackup/provider');
       provider =
@@ -54,7 +59,10 @@ class _SyncPageState extends State<SyncPage> {
           providers.first;
       directory.text = prefs.getString('webdav/directory') ?? '';
       user.text = prefs.getString('webdav/user') ?? '';
-      if (providers.contains(BackupProvider.iCloud)) checkDriveConfiguration();
+      if (providers.contains(BackupProvider.iCloud) &&
+          providers.contains(BackupProvider.googleDrive)) {
+        checkDriveConfiguration();
+      }
     }
   }
 

@@ -8,6 +8,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../core/pagination.dart';
 import '../core/home_controller.dart';
+import '../core/top_shelf.dart';
 import 'page_visibility.dart';
 import 'library_cover_collage.dart';
 import 'media_artwork_frame.dart';
@@ -23,12 +24,14 @@ class HomePage extends StatefulWidget {
   final bool active;
   final VoidCallback search;
   final double bottomInset;
+  final TopShelfPublisher? topShelf;
   const HomePage({
     super.key,
     this.bottomInset = 0,
     this.server,
     required this.search,
     this.active = true,
+    this.topShelf,
   });
   @override
   State<HomePage> createState() => _HomePageState();
@@ -46,13 +49,16 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (controller != null || widget.server == null) return;
-    controller =
-        HomeController(
-            AppScope.select(context, (s) => s.active)!.api(widget.server!),
-            active: isPageActive,
-          )
-          ..addListener(update)
-          ..refresh();
+    final preload = widget.topShelf != null && !isPageActive;
+    final home = controller = HomeController(
+      AppScope.select(context, (s) => s.active)!.api(widget.server!),
+      active: isPageActive || preload,
+    )..addListener(update);
+    unawaited(
+      home.refresh().whenComplete(() {
+        if (preload && mounted) home.setActive(isPageActive);
+      }),
+    );
   }
 
   @override
@@ -85,6 +91,10 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     final api = app.api(server);
     final heroes = controller?.heroes ?? <MediaItem>[];
     final hero = controller?.hero;
+    if (controller != null && !loading && error == null) {
+      widget.topShelf?.publish(api, heroes, context.strings);
+    }
+    final appleTv = TvMode.isAppleTv(context);
     final tv = TvMode.of(context);
     final sections =
         controller?.sections.where((entry) => entry.key != 'resume').toList() ??
@@ -195,7 +205,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                       ),
                     ),
                     SizedBox(
-                      height: 116,
+                      height: appleTv ? 150 : 116,
                       child: ListView.separated(
                         scrollCacheExtent: tv
                             ? const ScrollCacheExtent.viewport(.5)
@@ -314,7 +324,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
       if (mounted &&
           widget.active &&
           widget.items.length > 1 &&
-          !TvMode.isTelevision(context) &&
+          !TvMode.usesLightweightRendering(context) &&
           !MediaQuery.disableAnimationsOf(context) &&
           (ModalRoute.of(context)?.isCurrent ?? true)) {
         pages.animateToPage(
@@ -343,7 +353,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
   void move(int direction) {
     if (!pages.hasClients || widget.items.length < 2) return;
     final target = (index + direction) % widget.items.length;
-    if (TvMode.isTelevision(context) ||
+    if (TvMode.usesLightweightRendering(context) ||
         MediaQuery.disableAnimationsOf(context)) {
       pages.jumpToPage(target);
     } else {
@@ -366,6 +376,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final size = MediaQuery.sizeOf(context);
+    final appleTv = TvMode.isAppleTv(context);
     final compact = size.width > size.height && size.height < 600;
     final item = widget.items[index];
     final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
@@ -394,8 +405,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
                       mediaActions(context, widget.server, movie),
                   child: Artwork(
                     url: app.flag('showPreviewImage')
-                        ? api.artwork(movie, 'Backdrop', 1920) ??
-                              api.artwork(movie)
+                        ? homeHeroArtwork(api, movie)
                         : null,
                   ),
                 );
@@ -423,8 +433,11 @@ class _HeroCarouselState extends State<HeroCarousel> {
           ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: compact
-                  ? 170
-                  : (size.height * .36).clamp(210.0, 420.0),
+                  ? (appleTv ? 200 : 170)
+                  : (size.height * (appleTv ? .43 : .36)).clamp(
+                      210.0,
+                      appleTv ? 500.0 : 420.0,
+                    ),
             ),
             child: Padding(
               padding: EdgeInsets.symmetric(
@@ -623,9 +636,10 @@ class _MediaSectionState extends State<MediaSection> {
   Widget _section(BuildContext context) {
     final pager = widget.pager;
     final tv = TvMode.of(context);
+    final appleTv = TvMode.isAppleTv(context);
     final cardWidth = widget.landscape
-        ? (tv ? 252.0 : 235.0)
-        : (tv ? 160.0 : 130.0);
+        ? (appleTv ? 312.0 : (tv ? 252.0 : 235.0))
+        : (appleTv ? 205.0 : (tv ? 160.0 : 130.0));
     if (!pager.loading && pager.error == null && pager.items.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -797,7 +811,7 @@ class LibraryTile extends StatelessWidget {
       child: PressableCard(
         onTap: onTap,
         child: SizedBox(
-          width: 188,
+          width: TvMode.isAppleTv(context) ? 240 : 188,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(22),
             child: Stack(
