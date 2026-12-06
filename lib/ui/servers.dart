@@ -18,17 +18,16 @@ class ServersPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => (s.active, s.revision))!;
-    void addServer() => ServerForm.show(context);
     if (app.servers.isEmpty) {
       return DisconnectedPage(
         tab: DisconnectedTab.servers,
         bottomInset: bottomInset,
-        onAdd: addServer,
+        onAdd: ServerForm.show,
       );
     }
     return Column(
       children: [
-        serverPageTitle(context, app.servers.length, addServer),
+        serverPageTitle(context, app.servers.length, ServerForm.show),
         Expanded(
           child: ReorderableListView.builder(
             padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 12),
@@ -72,10 +71,13 @@ class ServersPage extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    trailing: IconButton(
-                      tooltip: context.tr('服务器操作'),
-                      icon: const Icon(CupertinoIcons.ellipsis),
-                      onPressed: () => serverMenu(context, app, server),
+                    trailing: Builder(
+                      builder: (trigger) => IconButton(
+                        tooltip: context.tr('服务器操作'),
+                        icon: const Icon(CupertinoIcons.ellipsis),
+                        onPressed: () =>
+                            serverMenu(context, app, server, trigger),
+                      ),
                     ),
                     onTap: () {
                       app.select(server);
@@ -115,68 +117,72 @@ class ServerIcon extends StatelessWidget {
   );
 }
 
-Future<void> serverMenu(BuildContext context, AppState app, Server server) =>
-    sheet(
-      context,
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SheetHeader(server.name),
-          ListTile(
-            leading: const Icon(CupertinoIcons.pencil),
-            title: Text(context.tr('编辑服务器')),
-            onTap: () {
-              Navigator.pop(context);
-              ServerForm.show(context, existing: server);
-            },
-          ),
-          ListTile(
-            leading: const Icon(CupertinoIcons.trash, color: Colors.red),
-            title: Text(
-              context.tr('删除连接'),
-              style: TextStyle(color: Colors.red),
-            ),
-            onTap: () async {
-              Navigator.pop(context);
-              final confirmed = await showDialog<bool>(
-                context: context,
-                animationStyle: TvMode.animationStyleOf(context),
-                barrierDismissible: false,
-                builder: (context) => GlassConfirmation(
-                  title: Text(context.tr('删除服务器连接？')),
-                  content: Text(
-                    context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: Text(context.tr('取消')),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(
-                        context.tr('删除'),
-                        style: TextStyle(color: Colors.red),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed == true) {
-                try {
-                  await app.saveServers(
-                    app.servers.where((s) => s.id != server.id).toList(),
-                  );
-                } catch (_) {
-                  if (context.mounted) toast(context, context.tr('删除失败，请重试'));
-                }
-              }
-            },
-          ),
-          const SizedBox(height: 18),
-        ],
+Future<void> serverMenu(
+  BuildContext context,
+  AppState app,
+  Server server,
+  BuildContext trigger,
+) => sheet(
+  context,
+  Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SheetHeader(server.name),
+      Builder(
+        builder: (editTrigger) => ListTile(
+          leading: const Icon(CupertinoIcons.pencil),
+          title: Text(context.tr('编辑服务器')),
+          onTap: () {
+            Navigator.pop(editTrigger);
+            ServerForm.show(context, existing: server, trigger: editTrigger);
+          },
+        ),
       ),
-    );
+      ListTile(
+        leading: const Icon(CupertinoIcons.trash, color: Colors.red),
+        title: Text(context.tr('删除连接'), style: TextStyle(color: Colors.red)),
+        onTap: () async {
+          Navigator.pop(context);
+          final confirmed = await showDialog<bool>(
+            context: context,
+            animationStyle: TvMode.animationStyleOf(context),
+            barrierDismissible: false,
+            builder: (context) => GlassConfirmation(
+              title: Text(context.tr('删除服务器连接？')),
+              content: Text(
+                context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: Text(context.tr('取消')),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(
+                    context.tr('删除'),
+                    style: TextStyle(color: Colors.red),
+                  ),
+                ),
+              ],
+            ),
+          );
+          if (confirmed == true) {
+            try {
+              await app.saveServers(
+                app.servers.where((s) => s.id != server.id).toList(),
+              );
+            } catch (_) {
+              if (context.mounted) toast(context, context.tr('删除失败，请重试'));
+            }
+          }
+        },
+      ),
+      const SizedBox(height: 18),
+    ],
+  ),
+  trigger: trigger,
+);
 
 class ServerForm extends StatefulWidget {
   final Server? existing;
@@ -185,9 +191,11 @@ class ServerForm extends StatefulWidget {
     BuildContext context, {
     Server? existing,
     bool loginAsNewDevice = false,
+    BuildContext? trigger,
   }) => sheet(
     context,
     ServerForm(existing: existing, loginAsNewDevice: loginAsNewDevice),
+    trigger: trigger,
     effect: GlassEffect.panel,
   );
 

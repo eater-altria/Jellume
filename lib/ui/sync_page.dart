@@ -392,13 +392,16 @@ class _SyncPageState extends State<SyncPage> {
                   ]),
           ),
           if (expired)
-            TextButton(
-              onPressed: () => ServerForm.show(
-                context,
-                existing: server,
-                loginAsNewDevice: true,
+            Builder(
+              builder: (trigger) => TextButton(
+                onPressed: () => ServerForm.show(
+                  context,
+                  existing: server,
+                  loginAsNewDevice: true,
+                  trigger: trigger,
+                ),
+                child: Text(context.tr('登录为本机设备')),
               ),
-              child: Text(context.tr('登录为本机设备')),
             ),
         ],
       ),

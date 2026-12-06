@@ -81,7 +81,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
       return DisconnectedPage(
         tab: DisconnectedTab.home,
         bottomInset: widget.bottomInset,
-        onAdd: () => ServerForm.show(context),
+        onAdd: ServerForm.show,
       );
     }
     final app = AppScope.select(
@@ -113,35 +113,37 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                 context.tr('现在，开始放映'),
                 subtitle: server.name,
                 actions: [
-                  IconButton(
-                    tooltip: context.tr('选择服务器'),
-                    onPressed: () => sheet(
-                      context,
-                      SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SheetHeader(context.tr('切换服务器')),
-                            ...app.servers.map(
-                              (s) => ListTile(
-                                leading: ServerIcon(s.protocol),
-                                title: Text(s.name),
-                                subtitle: Text(s.userName),
-                                trailing: s.id == server.id
-                                    ? const Icon(CupertinoIcons.checkmark)
-                                    : null,
-                                onTap: () {
-                                  app.select(s);
-                                  Navigator.pop(context);
-                                },
+                  Builder(
+                    builder: (trigger) => IconButton(
+                      tooltip: context.tr('选择服务器'),
+                      onPressed: () => sheet(
+                        trigger,
+                        SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SheetHeader(context.tr('切换服务器')),
+                              ...app.servers.map(
+                                (s) => ListTile(
+                                  leading: ServerIcon(s.protocol),
+                                  title: Text(s.name),
+                                  subtitle: Text(s.userName),
+                                  trailing: s.id == server.id
+                                      ? const Icon(CupertinoIcons.checkmark)
+                                      : null,
+                                  onTap: () {
+                                    app.select(s);
+                                    Navigator.pop(context);
+                                  },
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 18),
-                          ],
+                              const SizedBox(height: 18),
+                            ],
+                          ),
                         ),
                       ),
+                      icon: const Icon(CupertinoIcons.square_stack_3d_up),
                     ),
-                    icon: const Icon(CupertinoIcons.square_stack_3d_up),
                   ),
                   IconButton(
                     tooltip: context.tr('搜索'),

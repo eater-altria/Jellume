@@ -313,7 +313,7 @@ class _BrowsePageState extends State<BrowsePage>
     }
   }
 
-  Future<void> selectSort() async {
+  Future<void> selectSort(BuildContext trigger) async {
     var selectedSort = sort, selectedOrder = order;
     const orders = {'Ascending': '升序', 'Descending': '降序'};
     final tv = TvMode.of(context);
@@ -385,6 +385,7 @@ class _BrowsePageState extends State<BrowsePage>
           ),
         ),
       ),
+      trigger: trigger,
     );
     if (applied != true || !mounted) return;
     await AppScope.read(context).saveLibraryPreference(
@@ -401,7 +402,7 @@ class _BrowsePageState extends State<BrowsePage>
     }
   }
 
-  Future<void> selectFilters() async {
+  Future<void> selectFilters(BuildContext trigger) async {
     if (widget.container == null) return;
     final result = await sheet<Json>(
       context,
@@ -410,6 +411,7 @@ class _BrowsePageState extends State<BrowsePage>
         container: widget.container!,
         initial: {...filters, if (favorites) 'Filters': 'IsFavorite'},
       ),
+      trigger: trigger,
     );
     if (result != null && mounted) {
       setState(() {
@@ -588,30 +590,35 @@ class _BrowsePageState extends State<BrowsePage>
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (widget.container != null)
-                      ActionChip(
-                        label: Text(context.tr('筛选')),
-                        avatar: summary.isEmpty
-                            ? null
-                            : FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text('${summary.length}'),
-                              ),
-                        onPressed: selectFilters,
-                      ),
-                    if (compactTools)
-                      IconButton(
-                        tooltip: context.tr('排序方式'),
-                        icon: const Icon(CupertinoIcons.arrow_up_arrow_down),
-                        onPressed: selectSort,
-                      )
-                    else
-                      ActionChip(
-                        tooltip: context.tr('排序方式'),
-                        label: Text(
-                          "${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}",
+                      Builder(
+                        builder: (trigger) => ActionChip(
+                          label: Text(context.tr('筛选')),
+                          avatar: summary.isEmpty
+                              ? null
+                              : FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text('${summary.length}'),
+                                ),
+                          onPressed: () => selectFilters(trigger),
                         ),
-                        onPressed: selectSort,
                       ),
+                    Builder(
+                      builder: (trigger) => compactTools
+                          ? IconButton(
+                              tooltip: context.tr('排序方式'),
+                              icon: const Icon(
+                                CupertinoIcons.arrow_up_arrow_down,
+                              ),
+                              onPressed: () => selectSort(trigger),
+                            )
+                          : ActionChip(
+                              tooltip: context.tr('排序方式'),
+                              label: Text(
+                                "${order == 'Ascending' ? '↑' : '↓'} ${context.tr(librarySorts[sort]!)}",
+                              ),
+                              onPressed: () => selectSort(trigger),
+                            ),
+                    ),
                     PopupMenuButton<String>(
                       popUpAnimationStyle: TvMode.animationStyleOf(context),
                       tooltip: context.tr('视图'),
@@ -765,23 +772,26 @@ class _BrowsePageState extends State<BrowsePage>
                               ),
                               const SizedBox(width: 8),
                               Expanded(
-                                child: TextButton(
-                                  style: TextButton.styleFrom(
-                                    alignment: AlignmentDirectional.centerStart,
-                                  ),
-                                  onPressed: widget.container == null
-                                      ? null
-                                      : selectFilters,
-                                  child: Text(
-                                    summary.join(' · '),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: secondaryText(context),
-                                        ),
+                                child: Builder(
+                                  builder: (trigger) => TextButton(
+                                    style: TextButton.styleFrom(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                    ),
+                                    onPressed: widget.container == null
+                                        ? null
+                                        : () => selectFilters(trigger),
+                                    child: Text(
+                                      summary.join(' · '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: secondaryText(context),
+                                          ),
+                                    ),
                                   ),
                                 ),
                               ),
