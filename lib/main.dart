@@ -1,9 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
+// The package publishes resolved strip geometry, but its native edge signal
+// distinguishes UIKit's strip from ordinary asymmetric screen insets.
+// ignore: implementation_imports
+import 'package:liquid_glass_widgets/src/widgets/surfaces/vertical_bar_regions.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -332,15 +338,19 @@ class _MobileShellState extends State<MobileShell> {
     super.dispose();
   }
 
-  Widget _bottomBar(BuildContext context, {required bool liveLens}) {
+  Widget _tabBar(
+    BuildContext context, {
+    required bool liveLens,
+    bool vertical = false,
+  }) {
     final dark = isDark(context);
     final scheme = Theme.of(context).colorScheme;
     final primary = glassControlForeground(scheme);
     final lensTint = Color.lerp(Colors.white, scheme.surfaceTint, .45)!;
     final secondary = dark ? const Color(0xffdedede) : const Color(0xff505050);
     final textScaler = MediaQuery.textScalerOf(context);
-    if (liveLens) {
-      return liquid.GlassTabBar.bottom(
+    if (liveLens || vertical) {
+      final bar = liquid.GlassTabBar.bottom(
         tabs: List.generate(
           labels.length,
           (i) => liquid.GlassTab(
@@ -382,8 +392,11 @@ class _MobileShellState extends State<MobileShell> {
           glassColor: lensTint.withValues(alpha: dark ? .10 : .20),
           saturation: 1,
         ),
-        quality: Glass.navigationQuality,
+        quality: liveLens
+            ? Glass.navigationQuality
+            : liquid.GlassQuality.minimal,
       );
+      return vertical ? bar : liquid.GlassVerticalBar.disabled(child: bar);
     }
 
     return SizedBox(
@@ -444,21 +457,124 @@ class _MobileShellState extends State<MobileShell> {
     );
   }
 
+  Widget _duoTabBar(
+    BuildContext context,
+    liquid.GlassVerticalBarData bar, {
+    required bool liveLens,
+  }) {
+    const extent = liquid.GlassVerticalBarMetrics.controlExtent;
+    final trailing = bar.edge == liquid.GlassVerticalBarEdge.trailing;
+    final edgeInset = bar.width - liquid.GlassVerticalBarMetrics.inset - extent;
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableHeight = constraints.maxHeight - bar.bottom;
+        final capsuleHeight =
+            labels.length * liquid.GlassVerticalBarMetrics.itemExtent +
+            liquid.GlassVerticalBarMetrics.spacing;
+        if (availableHeight >= capsuleHeight) {
+          return _tabBar(context, liveLens: liveLens, vertical: true);
+        }
+
+        // A camera cutout behind the keyboard no longer shortens the strip.
+        return Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: trailing ? 0 : edgeInset,
+            end: trailing ? edgeInset : 0,
+            bottom: math.max(
+              liquid.GlassVerticalBarMetrics.edgeMargin,
+              bar.bottom - keyboardInset,
+            ),
+          ),
+          child: Align(
+            alignment: trailing
+                ? AlignmentDirectional.bottomEnd
+                : AlignmentDirectional.bottomStart,
+            child: SizedBox(
+              width: extent,
+              child: Glass(
+                effect: GlassEffect.scrollOverlay,
+                prominent: true,
+                radius: extent / 2,
+                padding: EdgeInsets.zero,
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < labels.length; i++)
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(
+                            width: extent,
+                            height: extent,
+                          ),
+                          isSelected: tab == i,
+                          selectedIcon: Icon(
+                            icons[i],
+                            color: glassControlForeground(
+                              Theme.of(context).colorScheme,
+                            ),
+                          ),
+                          icon: Icon(icons[i]),
+                          tooltip: context.tr(labels[i]),
+                          onPressed: () => select(i),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.iOS ||
+        TvMode.isTelevision(context)) {
+      return _buildShell(context);
+    }
+    return ValueListenableBuilder(
+      valueListenable: VerticalBarRegions.instance.edge,
+      builder: (context, nativeEdge, _) {
+        final bar = nativeEdge == null
+            ? null
+            : liquid.GlassVerticalBar.maybeOf(context);
+        final matchesNativeStrip =
+            bar != null &&
+            bar.edge == nativeEdge &&
+            bar.width >=
+                liquid.GlassVerticalBarMetrics.controlExtent +
+                    liquid.GlassVerticalBarMetrics.inset;
+        return _buildShell(
+          context,
+          verticalBar: matchesNativeStrip ? bar : null,
+        );
+      },
+    );
+  }
+
+  Widget _buildShell(
+    BuildContext context, {
+    liquid.GlassVerticalBarData? verticalBar,
+  }) {
     final app = AppScope.select(context, (s) => s.active)!;
     final server = app.active;
     final tv = TvMode.of(context);
     final lightweight = TvMode.usesLightweightRendering(context);
     final width = MediaQuery.sizeOf(context).width;
     final wide = tv || width >= 700;
+    final showBottomBar = !wide && verticalBar == null;
     final tabBarBottom =
         MediaQuery.paddingOf(context).bottom + TabBarGlass.bottomGap;
-    final bottomInset = wide
-        ? MediaQuery.paddingOf(context).bottom
-        : tabBarBottom +
+    final bottomInset = showBottomBar
+        ? tabBarBottom +
               TabBarGlass.height(MediaQuery.textScalerOf(context)) +
-              2;
+              2
+        : MediaQuery.paddingOf(context).bottom;
     final pages = [
       HomePage(
         bottomInset: bottomInset,
@@ -489,80 +605,94 @@ class _MobileShellState extends State<MobileShell> {
         Glass.shadersReady &&
         !MediaQuery.highContrastOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
+    final content = SafeArea(
+      bottom: false,
+      minimum: tv ? const EdgeInsets.fromLTRB(22, 10, 22, 10) : EdgeInsets.zero,
+      child: Row(
+        children: [
+          if (tv) ...[
+            _tvNavigation(context),
+            SizedBox(width: (width * .035).clamp(24.0, 48.0)),
+          ] else if (wide && verticalBar == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
+              child: Glass(
+                effect: GlassEffect.scrollOverlay,
+                prominent: true,
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: NavigationRail(
+                  scrollable: true,
+                  backgroundColor: Colors.transparent,
+                  selectedIndex: tab,
+                  labelType: NavigationRailLabelType.all,
+                  onDestinationSelected: select,
+                  destinations: List.generate(
+                    5,
+                    (i) => NavigationRailDestination(
+                      icon: Icon(icons[i]),
+                      label: Text(context.tr(labels[i])),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            key: const ValueKey('tab-content'),
+            child: Stack(
+              children: [
+                IndexedStack(
+                  index: tab,
+                  children: List.generate(
+                    5,
+                    (i) => loaded.contains(i)
+                        ? TickerMode(
+                            enabled: tab == i,
+                            child: tv
+                                ? ExcludeFocus(
+                                    excluding: tab != i,
+                                    child: pages[i],
+                                  )
+                                : pages[i],
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+                if (showBottomBar)
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: tabBarBottom,
+                    child: TabBarGlass(
+                      index: tab,
+                      count: labels.length,
+                      liveLens: liveLens,
+                      child: _tabBar(context, liveLens: liveLens),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
     final scaffold = Scaffold(
       body: Ambient(
         contentBackground: tab == 0 && server != null,
         settingsBackground: tab == 4,
-        child: SafeArea(
-          bottom: false,
-          minimum: tv
-              ? const EdgeInsets.fromLTRB(22, 10, 22, 10)
-              : EdgeInsets.zero,
-          child: Row(
-            children: [
-              if (tv) ...[
-                _tvNavigation(context),
-                SizedBox(width: (width * .035).clamp(24.0, 48.0)),
-              ] else if (wide)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
-                  child: Glass(
-                    effect: GlassEffect.scrollOverlay,
-                    prominent: true,
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                    child: NavigationRail(
-                      scrollable: true,
-                      backgroundColor: Colors.transparent,
-                      selectedIndex: tab,
-                      labelType: NavigationRailLabelType.all,
-                      onDestinationSelected: select,
-                      destinations: List.generate(
-                        5,
-                        (i) => NavigationRailDestination(
-                          icon: Icon(icons[i]),
-                          label: Text(context.tr(labels[i])),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: Stack(
-                  children: [
-                    IndexedStack(
-                      index: tab,
-                      children: List.generate(
-                        5,
-                        (i) => loaded.contains(i)
-                            ? TickerMode(
-                                enabled: tab == i,
-                                child: tv
-                                    ? ExcludeFocus(
-                                        excluding: tab != i,
-                                        child: pages[i],
-                                      )
-                                    : pages[i],
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ),
-                    if (!wide)
-                      Positioned(
-                        left: 14,
-                        right: 14,
-                        bottom: tabBarBottom,
-                        child: TabBarGlass(
-                          index: tab,
-                          count: labels.length,
-                          liveLens: liveLens,
-                          child: _bottomBar(context, liveLens: liveLens),
-                        ),
-                      ),
-                  ],
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            content,
+            if (verticalBar != null)
+              // The content's SafeArea leaves this strip free. Anchor the bar
+              // in the window so the package can follow either native edge.
+              Positioned.fill(
+                top: verticalBar.top,
+                child: ClipRect(
+                  child: _duoTabBar(context, verticalBar, liveLens: liveLens),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );
