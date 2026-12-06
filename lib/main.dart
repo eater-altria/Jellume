@@ -16,6 +16,7 @@ import 'l10n/strings.dart';
 import 'player/player_cache.dart';
 import 'ui/components.dart';
 import 'ui/distribution_gate.dart';
+import 'ui/duo_route_geometry.dart';
 import 'ui/detail.dart';
 import 'core/models.dart';
 import 'ui/home.dart';
@@ -163,7 +164,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
                       minScaleFactor: widget.appleTv ? 1.42 : 1.12,
                       child: child!,
                     )
-                  : child!,
+                  : DuoRouteGeometry(child: child!),
             ),
           ),
         ),

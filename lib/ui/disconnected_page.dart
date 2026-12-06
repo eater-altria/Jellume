@@ -9,18 +9,23 @@ import 'tv_mode.dart';
 
 enum DisconnectedTab { home, servers, search }
 
-Widget serverPageTitle(BuildContext context, int count, VoidCallback onAdd) =>
-    PageTitle(
-      context.tr('服务器'),
-      subtitle: context.tr('{0} 个连接 · 你的私人媒体世界', [count]),
-      actions: [
-        IconButton(
-          tooltip: context.tr('添加服务器'),
-          onPressed: onAdd,
-          icon: const Icon(CupertinoIcons.plus_circle),
-        ),
-      ],
-    );
+Widget serverPageTitle(
+  BuildContext context,
+  int count,
+  ValueChanged<BuildContext> onAdd,
+) => PageTitle(
+  context.tr('服务器'),
+  subtitle: context.tr('{0} 个连接 · 你的私人媒体世界', [count]),
+  actions: [
+    Builder(
+      builder: (trigger) => IconButton(
+        tooltip: context.tr('添加服务器'),
+        onPressed: () => onAdd(trigger),
+        icon: const Icon(CupertinoIcons.plus_circle),
+      ),
+    ),
+  ],
+);
 
 class MediaSearchField extends StatelessWidget {
   final TextEditingController? controller;
@@ -98,7 +103,7 @@ class MediaSearchField extends StatelessWidget {
 class DisconnectedPage extends StatelessWidget {
   final DisconnectedTab tab;
   final double bottomInset;
-  final VoidCallback onAdd;
+  final ValueChanged<BuildContext> onAdd;
   final Widget? searchField;
   const DisconnectedPage({
     super.key,

@@ -13,6 +13,7 @@ import '../core/models.dart';
 import '../core/state.dart';
 import '../core/presentation.dart';
 import 'artwork_image.dart';
+import 'duo_route_geometry.dart';
 import 'media_artwork_frame.dart';
 import 'theme.dart';
 import 'tv_mode.dart';
@@ -956,7 +957,8 @@ class FeedbackPane extends StatelessWidget {
   final String? message, footnote;
   final double bottomInset;
   final IconData icon;
-  final VoidCallback? retry, onAction;
+  final VoidCallback? retry;
+  final ValueChanged<BuildContext>? onAction;
   final String? actionLabel;
   const FeedbackPane({
     super.key,
@@ -985,7 +987,7 @@ class FeedbackPane extends StatelessWidget {
               title: Text(title),
               message: message == null ? null : Text(message!),
               footnote: footnote == null ? null : Text(footnote!),
-              onAction: onAction ?? retry,
+              onAction: onAction ?? (retry == null ? null : (_) => retry!()),
               actionLabel: actionLabel,
               effect: effect,
             ),
@@ -1001,7 +1003,7 @@ class FeedbackCardContent extends StatelessWidget {
   final Widget? message, footnote;
   final IconData icon;
   final GlassEffect effect;
-  final VoidCallback? onAction;
+  final ValueChanged<BuildContext>? onAction;
   final String? actionLabel;
 
   const FeedbackCardContent({
@@ -1043,9 +1045,11 @@ class FeedbackCardContent extends StatelessWidget {
       ],
       if (onAction != null) ...[
         const SizedBox(height: 20),
-        FilledButton(
-          onPressed: onAction,
-          child: Text(actionLabel ?? context.tr('重试')),
+        Builder(
+          builder: (trigger) => FilledButton(
+            onPressed: () => onAction!(trigger),
+            child: Text(actionLabel ?? context.tr('重试')),
+          ),
         ),
       ],
       if (footnote != null) ...[
@@ -1068,10 +1072,13 @@ void toast(BuildContext context, String message) =>
 Future<T?> sheet<T>(
   BuildContext context,
   Widget child, {
+  // Use the control's context when the route context has a larger render box.
+  BuildContext? trigger,
   bool dark = false,
   GlassEffect effect = GlassEffect.full,
 }) => showModalBottomSheet<T>(
   context: context,
+  anchorPoint: DuoRouteGeometry.sheetAnchor(context, trigger ?? context),
   isScrollControlled: true,
   enableDrag: !TvMode.of(context),
   sheetAnimationStyle: TvMode.animationStyleOf(context),

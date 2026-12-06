@@ -229,7 +229,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
         tab: DisconnectedTab.search,
         bottomInset: widget.bottomInset,
         searchField: _searchField(),
-        onAdd: () => ServerForm.show(context),
+        onAdd: ServerForm.show,
       );
     }
     return Column(
@@ -244,7 +244,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                   title: context.tr('还没有连接服务器'),
                   message: context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
                   actionLabel: context.tr('添加服务器'),
-                  onAction: () => ServerForm.show(context),
+                  onAction: ServerForm.show,
                 )
               : pager == null
               ? FeedbackPane(

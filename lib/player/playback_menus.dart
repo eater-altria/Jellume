@@ -12,11 +12,11 @@ import 'session.dart';
 class PlaybackMenus {
   final BuildContext context;
   final PlaybackSession session;
-  final Future<void> Function(String, List<Widget>) menu;
+  final Future<void> Function(String, List<Widget>, [BuildContext?]) menu;
   final bool Function() isCurrent;
   MediaItem get item => session.item;
   PlaybackMenus(this.context, this.session, this.menu, this.isCurrent);
-  void speeds() => menu(context.tr('播放速度'), [
+  void speeds([BuildContext? trigger]) => menu(context.tr('播放速度'), [
     for (final rate in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
       ListTile(
         title: Text('$rate×'),
@@ -28,8 +28,8 @@ class PlaybackMenus {
           Navigator.pop(context);
         },
       ),
-  ]);
-  void audio() => menu(
+  ], trigger);
+  void audio([BuildContext? trigger]) => menu(
     context.tr('音轨'),
     session.player.state.tracks.audio
         .map(
@@ -60,8 +60,9 @@ class PlaybackMenus {
           ),
         )
         .toList(),
+    trigger,
   );
-  void subtitles() {
+  void subtitles([BuildContext? trigger]) {
     final s = session;
     subtitleError = null;
     menu(context.tr('字幕'), [
@@ -181,7 +182,7 @@ class PlaybackMenus {
           ),
         ),
       ),
-    ]);
+    ], trigger);
   }
 
   bool subtitleLoading = false;
@@ -223,7 +224,7 @@ class PlaybackMenus {
     }
   }
 
-  void chapters() => menu(context.tr('章节'), [
+  void chapters([BuildContext? trigger]) => menu(context.tr('章节'), [
     for (final chapter in item.chapters)
       ListTile(
         leading: SizedBox(
@@ -270,8 +271,8 @@ class PlaybackMenus {
           Navigator.pop(context);
         },
       ),
-  ]);
-  void versions() => menu(context.tr('媒体版本与码率'), [
+  ], trigger);
+  void versions([BuildContext? trigger]) => menu(context.tr('媒体版本与码率'), [
     for (final source in item.sources)
       ListTile(
         title: Text(string(source['Name'], context.tr('原始版本'))),
@@ -312,5 +313,5 @@ class PlaybackMenus {
           Navigator.pop(context);
         },
       ),
-  ]);
+  ], trigger);
 }

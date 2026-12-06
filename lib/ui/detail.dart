@@ -451,15 +451,17 @@ class _DetailPageState extends State<DetailPage>
                             ),
                           ),
                           GlassNavigationButton(
-                            child: IconButton(
-                              tooltip: context.tr('更多操作'),
-                              onPressed: () => mediaActions(
-                                context,
-                                widget.server,
-                                item,
-                                onRestart: () => play(restart: true),
+                            child: Builder(
+                              builder: (trigger) => IconButton(
+                                tooltip: context.tr('更多操作'),
+                                onPressed: () => mediaActions(
+                                  trigger,
+                                  widget.server,
+                                  item,
+                                  onRestart: () => play(restart: true),
+                                ),
+                                icon: const Icon(CupertinoIcons.ellipsis),
                               ),
-                              icon: const Icon(CupertinoIcons.ellipsis),
                             ),
                           ),
                         ],
@@ -689,7 +691,8 @@ class _DetailPageState extends State<DetailPage>
             sliver: SliverToBoxAdapter(
               child: _DetailSection(
                 title: context.tr('演职人员'),
-                onAll: () => showPeople(context, item.people, widget.server),
+                onAll: (trigger) =>
+                    showPeople(trigger, item.people, widget.server),
                 child: SizedBox(
                   height: PersonCard.extent(context),
                   child: ListView.separated(
@@ -714,7 +717,7 @@ class _DetailPageState extends State<DetailPage>
             sliver: SliverToBoxAdapter(
               child: _DetailSection(
                 title: context.tr('类似作品'),
-                onAll: () => Navigator.push(
+                onAll: (_) => Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => BrowsePage(
@@ -957,7 +960,7 @@ class _DetailAmbient extends StatelessWidget {
 class _DetailSection extends StatelessWidget {
   final String title;
   final Widget child;
-  final VoidCallback onAll;
+  final ValueChanged<BuildContext> onAll;
   const _DetailSection({
     required this.title,
     required this.child,
@@ -981,7 +984,12 @@ class _DetailSection extends StatelessWidget {
                   ),
                 ),
               ),
-              TextButton(onPressed: onAll, child: Text(context.tr('查看全部'))),
+              Builder(
+                builder: (trigger) => TextButton(
+                  onPressed: () => onAll(trigger),
+                  child: Text(context.tr('查看全部')),
+                ),
+              ),
             ],
           ),
         ),

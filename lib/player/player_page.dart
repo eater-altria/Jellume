@@ -190,7 +190,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> cast() async {
+  Future<void> cast([BuildContext? trigger]) async {
     final current = session;
     if (!_dlnaCastingEnabled ||
         current == null ||
@@ -207,6 +207,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final tv = await sheet<DlnaRenderer>(
         context,
         DlnaPicker(discovery: widget.discoverRenderers),
+        trigger: trigger,
         dark: true,
         effect: GlassEffect.playback,
       );
@@ -381,7 +382,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> menu(String title, List<Widget> children) async {
+  Future<void> menu(
+    String title,
+    List<Widget> children, [
+    BuildContext? trigger,
+  ]) async {
     setState(() {
       openMenus++;
       menuOpen = true;
@@ -402,6 +407,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           const SizedBox(height: 16),
         ],
       ),
+      trigger: trigger,
       dark: true,
       effect: GlassEffect.playback,
     );
@@ -425,7 +431,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return _menus!;
   }
 
-  void subtitles() => menus.subtitles();
+  void subtitles([BuildContext? trigger]) => menus.subtitles(trigger);
   bool get subtitleLoading => _menus?.subtitleLoading ?? false;
 
   Future<void> screenshot() async {
@@ -513,7 +519,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> danmakuMenu() async {
+  Future<void> danmakuMenu([BuildContext? trigger]) async {
     setState(() {
       openMenus++;
       menuOpen = true;
@@ -624,6 +630,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ],
         ),
       ),
+      trigger: trigger,
       dark: true,
       effect: GlassEffect.playback,
     );
@@ -735,34 +742,40 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     ]);
   }
 
-  void more() => menu(context.tr('播放设置'), [
-    ListTile(
-      leading: const Icon(CupertinoIcons.speedometer),
-      title: Text(context.tr('播放速度 · {0}×', [session!.player.state.rate])),
+  Widget playbackSubmenu(
+    IconData icon,
+    String title,
+    void Function(BuildContext) open,
+  ) => Builder(
+    builder: (trigger) => ListTile(
+      leading: Icon(icon),
+      title: Text(title),
       onTap: () {
-        Navigator.pop(context);
-        menus.speeds();
+        Navigator.pop(trigger);
+        open(trigger);
       },
+    ),
+  );
+
+  void more([BuildContext? trigger]) => menu(context.tr('播放设置'), [
+    playbackSubmenu(
+      CupertinoIcons.speedometer,
+      context.tr('播放速度 · {0}×', [session!.player.state.rate]),
+      (trigger) => menus.speeds(trigger),
     ),
     if (!_appleTv ||
         session!.player.state.tracks.audio.any(
           (track) => track.id.startsWith('av:'),
         ))
-      ListTile(
-        leading: const Icon(CupertinoIcons.speaker_2),
-        title: Text(context.tr('音轨')),
-        onTap: () {
-          Navigator.pop(context);
-          menus.audio();
-        },
+      playbackSubmenu(
+        CupertinoIcons.speaker_2,
+        context.tr('音轨'),
+        (trigger) => menus.audio(trigger),
       ),
-    ListTile(
-      leading: const Icon(CupertinoIcons.captions_bubble),
-      title: Text(context.tr('字幕')),
-      onTap: () {
-        Navigator.pop(context);
-        subtitles();
-      },
+    playbackSubmenu(
+      CupertinoIcons.captions_bubble,
+      context.tr('字幕'),
+      subtitles,
     ),
     if (_tv && (queue?.items.length ?? 0) > 1)
       ListTile(
@@ -773,30 +786,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           _tvEpisodes();
         },
       ),
-    ListTile(
-      leading: const Icon(CupertinoIcons.rectangle_stack),
-      title: Text(context.tr('媒体版本与码率')),
-      onTap: () {
-        Navigator.pop(context);
-        menus.versions();
-      },
+    playbackSubmenu(
+      CupertinoIcons.rectangle_stack,
+      context.tr('媒体版本与码率'),
+      (trigger) => menus.versions(trigger),
     ),
     if (item.chapters.isNotEmpty)
-      ListTile(
-        leading: const Icon(CupertinoIcons.list_bullet),
-        title: Text(context.tr('章节')),
-        onTap: () {
-          Navigator.pop(context);
-          menus.chapters();
-        },
+      playbackSubmenu(
+        CupertinoIcons.list_bullet,
+        context.tr('章节'),
+        (trigger) => menus.chapters(trigger),
       ),
-    ListTile(
-      leading: const Icon(CupertinoIcons.text_bubble),
-      title: Text(context.tr('弹幕来源 / 导入')),
-      onTap: () {
-        Navigator.pop(context);
-        danmakuMenu();
-      },
+    playbackSubmenu(
+      CupertinoIcons.text_bubble,
+      context.tr('弹幕来源 / 导入'),
+      danmakuMenu,
     ),
     ListTile(
       leading: const Icon(CupertinoIcons.arrow_up_left_arrow_down_right),
@@ -815,18 +819,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           screenshot();
         },
       ),
-    ListTile(
-      leading: const Icon(CupertinoIcons.info_circle),
-      title: Text(context.tr('媒体信息')),
-      onTap: () {
-        Navigator.pop(context);
-        menu(context.tr('媒体信息'), [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: SourceInformation(source: session!.source ?? {}),
-          ),
-        ]);
-      },
+    playbackSubmenu(
+      CupertinoIcons.info_circle,
+      context.tr('媒体信息'),
+      (trigger) => menu(context.tr('媒体信息'), [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: SourceInformation(source: session!.source ?? {}),
+        ),
+      ], trigger),
     ),
     if (session!.app.flag('showSwitchMediaButton') &&
         queue?.hasContext == true) ...[
@@ -888,7 +889,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ],
         ),
       ),
-  ]);
+  ], trigger);
   @override
   void dispose() {
     hide?.cancel();
@@ -1319,30 +1320,37 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                           ),
                                         ),
                                         if (_tv || c.maxWidth > 500)
-                                          IconButton(
-                                            tooltip: context.tr('字幕'),
-                                            onPressed: subtitles,
-                                            icon: const Icon(
-                                              CupertinoIcons.captions_bubble,
+                                          Builder(
+                                            builder: (trigger) => IconButton(
+                                              tooltip: context.tr('字幕'),
+                                              onPressed: () =>
+                                                  subtitles(trigger),
+                                              icon: const Icon(
+                                                CupertinoIcons.captions_bubble,
+                                              ),
                                             ),
                                           ),
-                                        IconButton(
-                                          tooltip: context.tr('更多播放设置'),
-                                          onPressed: more,
-                                          icon: const Icon(
-                                            CupertinoIcons.ellipsis,
+                                        Builder(
+                                          builder: (trigger) => IconButton(
+                                            tooltip: context.tr('更多播放设置'),
+                                            onPressed: () => more(trigger),
+                                            icon: const Icon(
+                                              CupertinoIcons.ellipsis,
+                                            ),
                                           ),
                                         ),
                                         if (_dlnaCastingEnabled &&
                                             MediaQuery.orientationOf(context) ==
                                                 Orientation.landscape)
-                                          IconButton(
-                                            tooltip: context.tr('DLNA 投屏'),
-                                            onPressed:
-                                                s.ready && s.error == null
-                                                ? cast
-                                                : null,
-                                            icon: const Icon(Icons.cast),
+                                          Builder(
+                                            builder: (trigger) => IconButton(
+                                              tooltip: context.tr('DLNA 投屏'),
+                                              onPressed:
+                                                  s.ready && s.error == null
+                                                  ? () => cast(trigger)
+                                                  : null,
+                                              icon: const Icon(Icons.cast),
+                                            ),
                                           ),
                                         if (!_tv)
                                           IconButton(
