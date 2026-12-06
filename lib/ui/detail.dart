@@ -1011,7 +1011,10 @@ class PersonCard extends StatelessWidget {
             server: server,
             title: string(person['Name']),
             backdrop: context.findAncestorWidgetOfExactType<Ambient>()?.image,
-            params: {'PersonIds': person['Id']},
+            params: {
+              'PersonIds': person['Id'],
+              'IncludeItemTypes': 'Movie,Series,BoxSet,MusicAlbum',
+            },
           ),
         ),
       ),

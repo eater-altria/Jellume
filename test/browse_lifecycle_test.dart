@@ -9,6 +9,7 @@ import 'package:jellume/core/pagination.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/page_visibility.dart';
 import 'support/fixture_api.dart';
 
@@ -507,6 +508,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Alpha'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'selecting a person queries top-level media without individual TV episodes',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = FixtureApi();
+      final seriesItem = MediaItem({
+        'Id': 'series-1',
+        'Name': '群星之间',
+        'Type': 'Series',
+      });
+      final episodeItem = MediaItem({
+        'Id': 'episode-1',
+        'Name': '第 1 次启航',
+        'Type': 'Episode',
+        'SeriesName': '群星之间',
+        'IndexNumber': 1,
+      });
+      api.onQuery = (params, _) async {
+        final types = string(params['IncludeItemTypes']).split(',');
+        final items = [
+          seriesItem,
+          episodeItem,
+        ].where((item) => types.contains(item.type)).toList();
+        return MediaPage(items, items.length);
+      };
+      final app = FixtureApp(await SharedPreferences.getInstance(), api);
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: Scaffold(
+              body: PersonCard(
+                person: const {
+                  'Id': 'person-1',
+                  'Name': '测试演员',
+                  'Type': 'Actor',
+                },
+                server: fixtureServer,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(PersonCard));
+      await tester.pumpAndSettle();
+      final query = api.calls.where((c) => c.kind == 'query').single.params;
+      expect(query['PersonIds'], 'person-1');
+      final types = string(query['IncludeItemTypes']).split(',');
+      expect(types, containsAll(['Movie', 'Series']));
+      expect(types, isNot(contains('Episode')));
+      expect(find.text('群星之间'), findsOneWidget);
+      expect(find.text('第 1 次启航'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

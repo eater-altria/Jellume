@@ -188,7 +188,7 @@ class _BrowsePageState extends State<BrowsePage>
     final query = <String, dynamic>{
       'ParentId': widget.container?.id,
       'IncludeItemTypes': widget.container == null
-          ? 'Movie,Series,Episode,BoxSet,MusicAlbum'
+          ? 'Movie,Series,BoxSet,MusicAlbum'
           : libraryTypes(widget.container!),
       'GroupItemsIntoCollections': false,
       'Limit': widget.pageSize,
