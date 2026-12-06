@@ -600,6 +600,7 @@ const messageCatalog = <String, List<String>>{
   '播放控件': ['Playback controls', '播放控制項', '再生コントロール'],
   '自动隐藏控件': ['Auto-hide controls', '自動隱藏控制項', 'コントロールを自動で隠す'],
   '开始播放时横屏': ['Start playback in landscape', '開始播放時橫向顯示', '再生開始時に横向きにする'],
+  '开始播放时全屏': ['Start playback in full screen', '開始播放時全螢幕', '再生開始時に全画面表示'],
   '显示快进快退按钮': ['Show rewind and forward buttons', '顯示快進快退按鈕', '早送り・巻き戻しボタンを表示'],
   '显示上一个 / 下一个视频按钮': [
     'Show previous / next video buttons',
@@ -899,6 +900,8 @@ const messageCatalog = <String, List<String>>{
   '小窗播放': ['Picture in picture', '小視窗播放', 'ピクチャーインピクチャー'],
   '更多播放设置': ['More playback settings', '更多播放設定', 'その他の再生設定'],
   '横竖屏切换': ['Rotate screen', '切換螢幕方向', '画面の向きを切り替え'],
+  '全屏': ['Full screen', '全螢幕', '全画面表示'],
+  '退出全屏': ['Exit full screen', '退出全螢幕', '全画面表示を終了'],
   '快退 {0} 秒': ['Rewind {0} seconds', '倒轉 {0} 秒', '{0}秒戻る'],
   '暂停': ['Pause', '暫停', '一時停止'],
   '快进 {0} 秒': ['Skip forward {0} seconds', '快轉 {0} 秒', '{0}秒進む'],
