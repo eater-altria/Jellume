@@ -10,6 +10,82 @@ typedef PageFetcher = Future<MediaPage> Function(
   RequestScope scope,
 );
 
+typedef BoundedPageFetcher = Future<MediaPage> Function(
+  int offset,
+  int limit,
+  RequestScope scope,
+);
+
+/// Runs multiple server-paginated queries sequentially inside one [MediaPager]
+/// stream, exhausting each phase before advancing to the next.
+PageFetcher chainedPages(
+  List<BoundedPageFetcher> phases, {
+  int batchSize = 36,
+}) {
+  assert(phases.isNotEmpty);
+  assert(batchSize > 0);
+  var committedEnds = <int>[];
+  return (offset, scope) async {
+    scope.check();
+    final ends = offset == 0 ? <int>[] : List<int>.of(committedEnds);
+    var phaseIndex = 0;
+    var localOffset = offset;
+    while (phaseIndex < ends.length && localOffset >= ends[phaseIndex]) {
+      localOffset -= ends[phaseIndex];
+      phaseIndex++;
+    }
+    if (phaseIndex < ends.length) {
+      ends.removeRange(phaseIndex, ends.length);
+    }
+
+    final items = <MediaItem>[];
+    var rawCount = 0;
+    var remaining = batchSize;
+    int? total;
+    var hasMore = false;
+
+    while (phaseIndex < phases.length && remaining > 0) {
+      final page = await phases[phaseIndex](localOffset, remaining, scope);
+      scope.check();
+      items.addAll(page.items);
+      final consumed = page.rawCount;
+      rawCount += consumed;
+      final nextLocalOffset = localOffset + consumed;
+      final exhausted =
+          consumed == 0 ||
+          (page.total != null
+              ? nextLocalOffset >= page.total!
+              : consumed < remaining);
+      if (exhausted) {
+        if (phaseIndex < phases.length - 1) {
+          ends.add(nextLocalOffset);
+          phaseIndex++;
+          localOffset = 0;
+          remaining -= consumed;
+          if (remaining <= 0) {
+            hasMore = true;
+          }
+        } else {
+          final prefixTotal = ends.fold<int>(0, (sum, n) => sum + n);
+          total = prefixTotal + nextLocalOffset;
+          hasMore = false;
+          break;
+        }
+      } else {
+        if (phaseIndex == phases.length - 1 && page.total != null) {
+          final prefixTotal = ends.fold<int>(0, (sum, n) => sum + n);
+          total = prefixTotal + page.total!;
+        }
+        hasMore = true;
+        break;
+      }
+    }
+
+    committedEnds = ends;
+    return MediaPage(items, total, rawCount: rawCount, hasMore: hasMore);
+  };
+}
+
 /// Similar/season endpoints support fetching the entire collection. Keep that
 /// full result separate from its bounded grid presentation, and refetch on a
 /// refresh instead of reusing the twelve preview cards from the detail page.
@@ -94,7 +170,11 @@ class MediaPager extends ChangeNotifier {
         complete =
             page.rawCount == 0 ||
             incoming.isEmpty ||
-            (total != null ? offset >= total! : page.rawCount < batchSize);
+            (page.hasMore != null
+                ? !page.hasMore!
+                : total != null
+                ? offset >= total!
+                : page.rawCount < batchSize);
       } catch (e) {
         if (!disposed && generation == _generation && !scope.cancelled) {
           error = e;

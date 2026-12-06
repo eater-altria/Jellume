@@ -90,25 +90,30 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     }
     final api = AppScope.select(context, (s) => s.active)!.api(server);
     final term = query.text.trim();
-    pager =
-        MediaPager(
-          (offset, scope) => api.query({
+    const batchSize = 36;
+    const searchPhases = ['Movie,Series,BoxSet', 'Episode,MusicAlbum'];
+    final fetch = widget.history
+        ? (int offset, RequestScope scope) => api.query({
             'StartIndex': offset,
-            'Limit': 36,
-            'IncludeItemTypes': widget.history
-                ? 'Movie,Episode'
-                : 'Movie,Series,Episode,BoxSet,MusicAlbum',
-            if (widget.history) ...{
-              'Filters': 'IsPlayed',
-              'SortBy': 'DatePlayed',
-              'SortOrder': 'Descending',
-            } else
-              'SearchTerm': term,
-          }, scope),
-          batchSize: 36,
-        )..addListener(() {
-          if (mounted) setState(() {});
-        });
+            'Limit': batchSize,
+            'IncludeItemTypes': 'Movie,Episode',
+            'Filters': 'IsPlayed',
+            'SortBy': 'DatePlayed',
+            'SortOrder': 'Descending',
+          }, scope)
+        : chainedPages([
+            for (final types in searchPhases)
+              (offset, limit, scope) => api.query({
+                'StartIndex': offset,
+                'Limit': limit,
+                'IncludeItemTypes': types,
+                'SearchTerm': term,
+              }, scope),
+          ], batchSize: batchSize);
+    pager = MediaPager(fetch, batchSize: batchSize)
+      ..addListener(() {
+        if (mounted) setState(() {});
+      });
     if (!isPageActive) pager!.pause();
     pager!.load();
     setState(() {});

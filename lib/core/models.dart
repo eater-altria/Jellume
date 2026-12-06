@@ -228,7 +228,8 @@ class MediaPage {
   final List<MediaItem> items;
   final int? total;
   final int rawCount;
-  MediaPage(this.items, this.total, {int? rawCount})
+  final bool? hasMore;
+  MediaPage(this.items, this.total, {int? rawCount, this.hasMore})
     : rawCount = rawCount ?? items.length;
   factory MediaPage.parse(Object? value) {
     final json = object(value);

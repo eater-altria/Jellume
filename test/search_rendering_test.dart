@@ -122,7 +122,7 @@ void main() {
   );
 
   testWidgets(
-    'mixed search results preserve order and artwork proportions at 320px',
+    'search fetches portrait titles before episodes and albums and preserves proportions at 320px',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 800);
@@ -134,34 +134,143 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 1.6;
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final items = [
-        for (final type in ['Movie', 'Series', 'Episode', 'MusicAlbum'])
-          MediaItem({'Id': type, 'Name': type, 'Type': type}),
+      // Server catalog intentionally mixes an Episode between portrait titles.
+      final catalog = [
+        MediaItem({'Id': 'Movie', 'Name': 'Movie', 'Type': 'Movie'}),
+        MediaItem({'Id': 'Episode', 'Name': 'Episode', 'Type': 'Episode'}),
+        MediaItem({'Id': 'Series', 'Name': 'Series', 'Type': 'Series'}),
+        MediaItem({
+          'Id': 'MusicAlbum',
+          'Name': 'MusicAlbum',
+          'Type': 'MusicAlbum',
+        }),
       ];
-      final api = FixtureApi()..onQuery = (_, _) async => MediaPage(items, 4);
+      final api = FixtureApi()
+        ..onQuery = (params, _) async {
+          final allowed = '${params['IncludeItemTypes']}'.split(',').toSet();
+          final offset = params['StartIndex'] as int? ?? 0;
+          final limit = params['Limit'] as int? ?? 36;
+          final matched = catalog
+              .where((item) => allowed.contains(item.type))
+              .toList();
+          return MediaPage(
+            matched.skip(offset).take(limit).toList(),
+            matched.length,
+          );
+        };
       final app = await pumpSearch(tester, api);
       addTearDown(app.dispose);
       await tester.enterText(find.byType(TextField), 'all');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       tester.view.viewInsets = const FakeViewPadding();
       await tester.pumpAndSettle();
-      Rect art(MediaItem item) => tester.getRect(
+      expect(
+        api.calls.map((c) => c.params['IncludeItemTypes']).toList(),
+        ['Movie,Series,BoxSet', 'Episode,MusicAlbum'],
+      );
+      expect(api.calls[0].params['Limit'], 36);
+      expect(api.calls[1].params['Limit'], 34);
+      Rect art(String id) => tester.getRect(
         find
             .descendant(
               of: find.byWidgetPredicate(
-                (w) => w is MediaCard && w.item.id == item.id,
+                (w) => w is MediaCard && w.item.id == id,
               ),
               matching: find.byType(AspectRatio),
             )
             .first,
       );
-      final frames = items.map(art).toList();
+      final ordered = ['Movie', 'Series', 'Episode', 'MusicAlbum'];
+      final frames = ordered.map(art).toList();
       expect(frames[0].top, frames[1].top);
       expect(frames[2].top, greaterThan(frames[1].bottom));
       expect(frames[3].top, greaterThan(frames[2].bottom));
       for (final (i, ratio) in [2 / 3, 2 / 3, 16 / 9, 1.0].indexed) {
         expect(frames[i].width / frames[i].height, closeTo(ratio, .01));
       }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'paginated search exhausts portrait phase before querying episodes on later pages',
+    (tester) async {
+      final portrait = List.generate(
+        40,
+        (i) => MediaItem({
+          'Id': 'series-$i',
+          'Name': 'Series $i',
+          'Type': i.isEven ? 'Series' : 'Movie',
+        }),
+      );
+      final episodes = List.generate(
+        4,
+        (i) => MediaItem({
+          'Id': 'ep-$i',
+          'Name': 'Episode $i',
+          'Type': 'Episode',
+        }),
+      );
+      final api = FixtureApi()
+        ..onQuery = (params, _) async {
+          final types = '${params['IncludeItemTypes']}';
+          final offset = params['StartIndex'] as int? ?? 0;
+          final limit = params['Limit'] as int? ?? 36;
+          final source = types.contains('Episode') ? episodes : portrait;
+          return MediaPage(
+            source.skip(offset).take(limit).toList(),
+            source.length,
+          );
+        };
+      final app = await pumpSearch(tester, api);
+      addTearDown(app.dispose);
+      await tester.enterText(find.byType(TextField), 'three');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+
+      // Page 1 only requests portrait types because 36 results fill the page.
+      expect(api.calls, hasLength(1));
+      expect(api.calls.single.params['IncludeItemTypes'], 'Movie,Series,BoxSet');
+      expect(api.calls.single.params['StartIndex'], 0);
+      expect(api.calls.single.params['Limit'], 36);
+      expect(find.text('Episode 0'), findsNothing);
+
+      // Scroll to the bottom to trigger page 2: remaining 4 portrait items + 4 episodes.
+      final position = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      expect(api.calls, hasLength(3));
+      expect(api.calls[1].params['IncludeItemTypes'], 'Movie,Series,BoxSet');
+      expect(api.calls[1].params['StartIndex'], 36);
+      expect(api.calls[1].params['Limit'], 36);
+      expect(api.calls[2].params['IncludeItemTypes'], 'Episode,MusicAlbum');
+      expect(api.calls[2].params['StartIndex'], 0);
+      expect(api.calls[2].params['Limit'], 32);
+
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final lastPortrait = find.byWidgetPredicate(
+        (w) => w is MediaCard && w.item.id == 'series-39',
+      );
+      final firstEpisode = find.byWidgetPredicate(
+        (w) => w is MediaCard && w.item.id == 'ep-0',
+      );
+      expect(lastPortrait, findsOneWidget);
+      expect(firstEpisode, findsOneWidget);
+      expect(
+        tester.getTopLeft(firstEpisode).dy,
+        greaterThan(tester.getBottomLeft(lastPortrait).dy),
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -225,11 +334,11 @@ void main() {
         );
       }
       await tester.pump(const Duration(milliseconds: 449));
-      expect(api.calls, hasLength(1));
+      expect(api.calls, hasLength(2));
       expect(find.text('seed result'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 1));
       await tester.pump();
-      expect(api.calls, hasLength(2));
+      expect(api.calls, hasLength(4));
       expect(api.calls.last.params['SearchTerm'], 'new');
       expect(find.text('new result'), findsOneWidget);
       expect(find.text('seed result'), findsNothing);
@@ -244,7 +353,7 @@ void main() {
       expect(find.text('找一部想看的'), findsOneWidget);
       final clearedTitle = tester.widget<PageTitle>(find.byType(PageTitle));
       await tester.pump(const Duration(milliseconds: 500));
-      expect(api.calls, hasLength(2));
+      expect(api.calls, hasLength(4));
       expect(
         tester.widget<PageTitle>(find.byType(PageTitle)),
         same(clearedTitle),
@@ -280,7 +389,7 @@ void main() {
     expect(api.calls, hasLength(1));
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
-    expect(api.calls, hasLength(2));
+    expect(api.calls, hasLength(3));
     expect(find.text('current result'), findsOneWidget);
 
     oldResponse.complete(MediaPage([media('stale result')], 1));

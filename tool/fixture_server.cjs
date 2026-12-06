@@ -69,7 +69,7 @@ const server = http.createServer(async(req,res)=>{
   if(route==='/Users/fixture-user/Items') {
     const parent=url.searchParams.get('ParentId'),types=url.searchParams.get('IncludeItemTypes');
     let items=parent==='lib-series'?[series]:parent==='lib-boxes'||types==='BoxSet'?boxes:movies();
-    if (url.searchParams.has('SearchTerm')) items=allItems().filter(i=>i.Name.includes(url.searchParams.get('SearchTerm')));
+    if (url.searchParams.has('SearchTerm')) {const allowed=types?new Set(types.split(',')):null;items=allItems().filter(i=>i.Name.includes(url.searchParams.get('SearchTerm'))&&(!allowed||allowed.has(i.Type)));}
     if(url.searchParams.get('Filters')==='IsFavorite')items=items.filter(i=>i.UserData?.IsFavorite);
     if(url.searchParams.get('Filters')==='IsPlayed')items=[{...movie(1),UserData:{Played:true}}];
     if(url.searchParams.has('Genres'))items=items.filter(i=>i.Genres?.includes(url.searchParams.get('Genres').split('|')[0]));

@@ -472,7 +472,14 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('搜索').last);
       await tester.pumpAndSettle();
-      expect(searches, 2);
+      expect(searches, 3);
+      expect(
+        api.calls
+            .where((c) => c.kind == 'query')
+            .map((c) => c.params['IncludeItemTypes'])
+            .toList(),
+        ['Movie,Series,BoxSet', 'Movie,Series,BoxSet', 'Episode,MusicAlbum'],
+      );
       expect(find.text('found'), findsOneWidget);
       expect(find.text('stale'), findsNothing);
       expect(tester.takeException(), isNull);

@@ -403,4 +403,146 @@ const c=require('node:crypto');const salt=Buffer.from(Array.from({length:16},(_,
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+
+  test(
+    'chainedPages paginates phases in order across boundaries, retries and refreshes',
+    () async {
+      final phase0 = List.generate(
+        5,
+        (i) => MediaItem({'Id': 'm-$i', 'Type': 'Movie'}),
+      );
+      final phase1 = List.generate(
+        6,
+        (i) => MediaItem({'Id': 'e-$i', 'Type': 'Episode'}),
+      );
+      final requests = <(int phase, int offset, int limit)>[];
+      var failFirstPhase1 = true;
+
+      final pager = MediaPager(
+        chainedPages([
+          (offset, limit, scope) async {
+            requests.add((0, offset, limit));
+            return MediaPage(
+              phase0.skip(offset).take(limit).toList(),
+              phase0.length,
+            );
+          },
+          (offset, limit, scope) async {
+            requests.add((1, offset, limit));
+            if (failFirstPhase1) {
+              failFirstPhase1 = false;
+              throw StateError('transient');
+            }
+            return MediaPage(
+              phase1.skip(offset).take(limit).toList(),
+              phase1.length,
+            );
+          },
+        ], batchSize: 4),
+        batchSize: 4,
+      );
+      addTearDown(pager.dispose);
+
+      await pager.load();
+      expect(pager.items.map((i) => i.id).toList(), [
+        'm-0',
+        'm-1',
+        'm-2',
+        'm-3',
+      ]);
+      expect(pager.complete, isFalse);
+      expect(requests, [(0, 0, 4)]);
+
+      // Boundary page fails during phase 1; phase state must stay rolled back so
+      // retrying starts from the same phase-0 offset without losing items.
+      await pager.load();
+      expect(pager.error, isA<StateError>());
+      expect(pager.items, hasLength(4));
+      expect(requests, [(0, 0, 4), (0, 4, 4), (1, 0, 3)]);
+
+      await pager.load();
+      expect(pager.error, isNull);
+      expect(pager.items.map((i) => i.id).toList(), [
+        'm-0',
+        'm-1',
+        'm-2',
+        'm-3',
+        'm-4',
+        'e-0',
+        'e-1',
+        'e-2',
+      ]);
+      expect(pager.total, 11);
+      expect(pager.complete, isFalse);
+
+      await pager.load();
+      expect(pager.items.map((i) => i.id).toList(), [
+        'm-0',
+        'm-1',
+        'm-2',
+        'm-3',
+        'm-4',
+        'e-0',
+        'e-1',
+        'e-2',
+        'e-3',
+        'e-4',
+        'e-5',
+      ]);
+      expect(pager.total, 11);
+      expect(pager.complete, isTrue);
+      expect(requests.last, (1, 3, 4));
+
+      // Refresh resets phase boundaries cleanly.
+      await pager.load(refresh: true);
+      expect(pager.items.map((i) => i.id).toList(), [
+        'm-0',
+        'm-1',
+        'm-2',
+        'm-3',
+      ]);
+      expect(pager.complete, isFalse);
+      expect(requests.last, (0, 0, 4));
+    },
+  );
+
+  test(
+    'chainedPages handles exact batch boundary on phase 0 and empty phases',
+    () async {
+      final phase0 = List.generate(
+        4,
+        (i) => MediaItem({'Id': 'm-$i', 'Type': 'Movie'}),
+      );
+      final requests = <(int phase, int offset, int limit)>[];
+      final pager = MediaPager(
+        chainedPages([
+          (offset, limit, scope) async {
+            requests.add((0, offset, limit));
+            return MediaPage(
+              phase0.skip(offset).take(limit).toList(),
+              phase0.length,
+            );
+          },
+          (offset, limit, scope) async {
+            requests.add((1, offset, limit));
+            return MediaPage([], 0);
+          },
+        ], batchSize: 4),
+        batchSize: 4,
+      );
+      addTearDown(pager.dispose);
+
+      // Phase 0 fills the exact batch size; phase 1 is deferred until next page.
+      await pager.load();
+      expect(pager.items, hasLength(4));
+      expect(pager.complete, isFalse);
+      expect(requests, [(0, 0, 4)]);
+
+      await pager.load();
+      expect(pager.items, hasLength(4));
+      expect(pager.total, 4);
+      expect(pager.complete, isTrue);
+      expect(requests, [(0, 0, 4), (1, 0, 4)]);
+    },
+  );
 }
