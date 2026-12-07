@@ -345,13 +345,18 @@ class _SettingsDetailState extends State<SettingsDetail> {
         title: label,
         subtitle: description,
         onTap: () => change(!value),
-        trailing: liquid.GlassSwitch(
-          value: value,
-          onChanged: change,
-          activeColor: Theme.of(context).colorScheme.primary,
-          quality: Glass.shadersReady
-              ? liquid.GlassQuality.standard
-              : liquid.GlassQuality.minimal,
+        // On TV the row handles Select. A focus stop on its trailing switch
+        // would consume an extra directional step on the way back.
+        trailing: ExcludeFocus(
+          excluding: TvMode.isTelevision(context),
+          child: liquid.GlassSwitch(
+            value: value,
+            onChanged: change,
+            activeColor: Theme.of(context).colorScheme.primary,
+            quality: Glass.shadersReady
+                ? liquid.GlassQuality.standard
+                : liquid.GlassQuality.minimal,
+          ),
         ),
       ),
     );

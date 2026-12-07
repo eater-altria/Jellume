@@ -109,6 +109,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(hasFocus(picker), isTrue);
         await press(tester, LogicalKeyboardKey.arrowUp);
+        expect(hasFocus(toggle), isTrue);
         await press(tester, LogicalKeyboardKey.arrowLeft);
         expect(hasFocus(find.byType(GlassBackButton)), isTrue);
         await press(tester, LogicalKeyboardKey.arrowRight);
