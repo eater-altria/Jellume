@@ -25,72 +25,139 @@ class ServersPage extends StatelessWidget {
         onAdd: ServerForm.show,
       );
     }
-    return Column(
-      children: [
-        serverPageTitle(context, app.servers.length, ServerForm.show),
-        Expanded(
-          child: ReorderableListView.builder(
-            padding: EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 12),
-            itemCount: app.servers.length,
-            onReorderItem: (oldIndex, newIndex) async {
-              final next = [...app.servers];
-              final server = next.removeAt(oldIndex);
-              next.insert(newIndex, server);
-              try {
-                await app.saveServers(next);
-              } catch (_) {
-                if (context.mounted) {
-                  toast(context, context.tr('保存排序失败，请重试'));
-                }
-              }
-            },
-            itemBuilder: (context, index) {
-              final server = app.servers[index];
-              return Padding(
-                key: ValueKey(server.id),
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Glass(
-                  effect: GlassEffect.scrolling,
-                  accentSurface: true,
-                  padding: EdgeInsets.zero,
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                    leading: ServerIcon(server.protocol),
-                    title: Text(
-                      server.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        '${server.label} · ${server.userName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    trailing: Builder(
-                      builder: (trigger) => IconButton(
-                        tooltip: context.tr('服务器操作'),
-                        icon: const Icon(CupertinoIcons.ellipsis),
-                        onPressed: () =>
-                            serverMenu(context, app, server, trigger),
-                      ),
-                    ),
-                    onTap: () {
-                      app.select(server);
-                      open(server);
-                    },
-                  ),
+    final tv = TvMode.of(context);
+    final list = ReorderableListView.builder(
+      buildDefaultDragHandles: !tv,
+      padding: tv
+          ? EdgeInsets.only(bottom: bottomInset + 16)
+          : EdgeInsets.fromLTRB(20, 4, 20, bottomInset + 12),
+      itemCount: app.servers.length,
+      onReorderItem: (from, to) => _reorderServer(context, app, from, to),
+      footer: tv
+          ? Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Builder(
+                builder: (trigger) => OutlinedButton.icon(
+                  onPressed: () => ServerForm.show(context, trigger: trigger),
+                  icon: const Icon(CupertinoIcons.plus),
+                  label: Text(context.tr('添加服务器')),
                 ),
-              );
-            },
+              ),
+            )
+          : null,
+      itemBuilder: (context, index) {
+        final server = app.servers[index];
+        final menu = Builder(
+          builder: (trigger) => IconButton(
+            tooltip: context.tr('服务器操作'),
+            icon: const Icon(CupertinoIcons.ellipsis),
+            onPressed: () => serverMenu(context, app, server, trigger),
           ),
-        ),
-      ],
+        );
+        final tile = ListTile(
+          autofocus: tv && index == 0,
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: tv ? 4 : 12,
+          ),
+          leading: tv ? null : ServerIcon(server.protocol),
+          title: Text(
+            server.name,
+            maxLines: tv ? 2 : null,
+            overflow: tv ? TextOverflow.ellipsis : null,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Padding(
+            padding: EdgeInsets.only(top: tv ? 0 : 6),
+            child: Text(
+              tv ? server.userName : '${server.label} · ${server.userName}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          trailing: tv ? Text(server.label) : menu,
+          onTap: () {
+            app.select(server);
+            open(server);
+          },
+        );
+        return Padding(
+          key: ValueKey(server.id),
+          padding: EdgeInsets.only(bottom: tv ? 12 : 16),
+          child: Glass(
+            effect: GlassEffect.scrolling,
+            accentSurface: true,
+            radius: tv ? 16 : null,
+            padding: EdgeInsets.zero,
+            child: tv
+                ? Row(
+                    children: [
+                      Expanded(child: tile),
+                      menu,
+                      const SizedBox(width: 8),
+                    ],
+                  )
+                : tile,
+          ),
+        );
+      },
     );
+    if (!tv) {
+      return Column(
+        children: [
+          serverPageTitle(context, app.servers.length, ServerForm.show),
+          Expanded(child: list),
+        ],
+      );
+    }
+
+    final title = PageTitle(
+      context.tr('服务器'),
+      subtitle: context.tr('{0} 项', [app.servers.length]),
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final largeText = MediaQuery.textScalerOf(context).scale(16) / 16;
+        if (bounds.maxWidth < 540 * largeText) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              title,
+              Expanded(child: list),
+            ],
+          );
+        }
+        return Padding(
+          padding: EdgeInsets.only(
+            top: (bounds.maxHeight * .07).clamp(12.0, 52.0),
+            right: (bounds.maxWidth * .04).clamp(16.0, 48.0),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: title),
+              Expanded(flex: 2, child: list),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+Future<void> _reorderServer(
+  BuildContext context,
+  AppState app,
+  int from,
+  int to,
+) async {
+  final next = [...app.servers];
+  final server = next.removeAt(from);
+  next.insert(to, server);
+  try {
+    await app.saveServers(next);
+  } catch (_) {
+    if (context.mounted) toast(context, context.tr('保存排序失败，请重试'));
   }
 }
 
@@ -122,67 +189,108 @@ Future<void> serverMenu(
   AppState app,
   Server server,
   BuildContext trigger,
-) => sheet(
-  context,
-  Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      SheetHeader(server.name),
-      Builder(
-        builder: (editTrigger) => ListTile(
-          leading: const Icon(CupertinoIcons.pencil),
-          title: Text(context.tr('编辑服务器')),
-          onTap: () {
-            Navigator.pop(editTrigger);
-            ServerForm.show(context, existing: server, trigger: editTrigger);
-          },
-        ),
-      ),
-      ListTile(
-        leading: const Icon(CupertinoIcons.trash, color: Colors.red),
-        title: Text(context.tr('删除连接'), style: TextStyle(color: Colors.red)),
-        onTap: () async {
-          Navigator.pop(context);
-          final confirmed = await showDialog<bool>(
-            context: context,
-            animationStyle: TvMode.animationStyleOf(context),
-            barrierDismissible: false,
-            builder: (context) => GlassConfirmation(
-              title: Text(context.tr('删除服务器连接？')),
-              content: Text(
-                context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(context.tr('取消')),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(
-                    context.tr('删除'),
-                    style: TextStyle(color: Colors.red),
-                  ),
-                ),
-              ],
+) {
+  final tv = TvMode.of(context);
+  final index = app.servers.indexWhere((entry) => entry.id == server.id);
+  final origin = FocusManager.instance.primaryFocus;
+  Future<void> move(int offset) async {
+    Navigator.pop(context);
+    final from = app.servers.indexWhere((entry) => entry.id == server.id);
+    final to = from + offset;
+    if (from >= 0 && to >= 0 && to < app.servers.length) {
+      await _reorderServer(context, app, from, to);
+    }
+  }
+
+  return sheet(
+    context,
+    SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetHeader(server.name),
+          Builder(
+            builder: (editTrigger) => ListTile(
+              autofocus: tv,
+              leading: const Icon(CupertinoIcons.pencil),
+              title: Text(context.tr('编辑服务器')),
+              onTap: () {
+                Navigator.pop(editTrigger);
+                ServerForm.show(
+                  context,
+                  existing: server,
+                  trigger: editTrigger,
+                );
+              },
             ),
-          );
-          if (confirmed == true) {
-            try {
-              await app.saveServers(
-                app.servers.where((s) => s.id != server.id).toList(),
+          ),
+          ListTile(
+            leading: const Icon(CupertinoIcons.trash, color: Colors.red),
+            title: Text(
+              context.tr('删除连接'),
+              style: TextStyle(color: Colors.red),
+            ),
+            onTap: () async {
+              Navigator.pop(context);
+              final confirmed = await showDialog<bool>(
+                context: context,
+                animationStyle: TvMode.animationStyleOf(context),
+                barrierDismissible: false,
+                builder: (context) => GlassConfirmation(
+                  title: Text(context.tr('删除服务器连接？')),
+                  content: Text(
+                    context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(context.tr('取消')),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(
+                        context.tr('删除'),
+                        style: TextStyle(color: Colors.red),
+                      ),
+                    ),
+                  ],
+                ),
               );
-            } catch (_) {
-              if (context.mounted) toast(context, context.tr('删除失败，请重试'));
-            }
-          }
-        },
+              if (confirmed == true) {
+                try {
+                  await app.saveServers(
+                    app.servers.where((s) => s.id != server.id).toList(),
+                  );
+                  if (tv &&
+                      app.servers.isNotEmpty &&
+                      origin?.hasFocus == true) {
+                    origin!.focusInDirection(TraversalDirection.down);
+                  }
+                } catch (_) {
+                  if (context.mounted) toast(context, context.tr('删除失败，请重试'));
+                }
+              }
+            },
+          ),
+          if (tv && index > 0)
+            ListTile(
+              leading: const Icon(CupertinoIcons.arrow_up),
+              title: Text(WidgetsLocalizations.of(context).reorderItemUp),
+              onTap: () => move(-1),
+            ),
+          if (tv && index >= 0 && index < app.servers.length - 1)
+            ListTile(
+              leading: const Icon(CupertinoIcons.arrow_down),
+              title: Text(WidgetsLocalizations.of(context).reorderItemDown),
+              onTap: () => move(1),
+            ),
+          const SizedBox(height: 18),
+        ],
       ),
-      const SizedBox(height: 18),
-    ],
-  ),
-  trigger: trigger,
-);
+    ),
+    trigger: trigger,
+  );
+}
 
 class ServerForm extends StatefulWidget {
   final Server? existing;
