@@ -35,7 +35,7 @@ class _HomeApi extends FixtureApi {
 
 void main() {
   testWidgets(
-    'TV carousel keeps full item art clear of captions and progress',
+    'TV carousel fills the frame with landscape art and overlays bottom captions',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -50,7 +50,9 @@ void main() {
         Json art, {
         required Size screen,
         double scale = 1,
+        bool previews = true,
       }) async {
+        await app.setSetting('showPreviewImage', previews);
         tester.view.physicalSize = screen;
         final item = MediaItem({
           ...media('feature').data,
@@ -73,7 +75,10 @@ void main() {
                     children: [
                       HeroCarousel(
                         server: fixtureServer,
-                        items: [item],
+                        items: [
+                          item,
+                          for (var i = 1; i < 10; i++) media('Other $i'),
+                        ],
                         active: false,
                         onChanged: (_) {},
                       ),
@@ -88,14 +93,25 @@ void main() {
         final imageArea = tester.getRect(find.byType(PageView));
         final panel = tester.getRect(find.byType(HeroCarousel));
         expect(panel.height, greaterThanOrEqualTo(screen.height * .58));
-        expect(panel.contains(imageArea.bottomRight), isTrue);
-        expect(imageArea.left, greaterThanOrEqualTo(panel.center.dx));
-        for (final caption in [
-          find.text(title),
-          find.textContaining('2026'),
-          find.bySemanticsLabel('Tab 1 of 1'),
-        ]) {
-          expect(tester.getRect(caption).right, lessThan(imageArea.left));
+        expect(imageArea, panel);
+        final heading = find.text(title);
+        final metadata = find.textContaining('2026');
+        final dots = tester.getRect(find.bySemanticsLabel('Tab 1 of 10'));
+        final caption = tester.getRect(heading);
+        final info = tester.getRect(metadata);
+        expect(tester.widget<Text>(heading).textAlign, TextAlign.right);
+        expect(tester.widget<Text>(metadata).textAlign, TextAlign.right);
+        expect(caption.right, closeTo(info.right, .1));
+        expect(caption.bottom, lessThan(info.top));
+        expect(info.right, greaterThan(panel.right - panel.width * .1));
+        expect(info.bottom, greaterThan(panel.bottom - panel.height * .15));
+        expect(dots.left, lessThan(panel.left + panel.width * .1));
+        expect(dots.bottom, closeTo(info.bottom, .1));
+        expect(dots.right, lessThan(caption.left));
+        expect(dots.right, lessThan(info.left));
+        for (final rect in [caption, info, dots]) {
+          expect(panel.contains(rect.topLeft), isTrue);
+          expect(panel.contains(rect.bottomRight), isTrue);
         }
         expect(tester.takeException(), isNull);
       }
@@ -114,39 +130,53 @@ void main() {
         );
         expect(rendered, findsWidgets);
         for (final image in tester.widgetList<Image>(rendered)) {
-          expect(image.fit, BoxFit.contain);
+          expect(image.fit, BoxFit.cover);
+          expect(
+            tester.getRect(find.byWidget(image)),
+            tester.getRect(find.byType(HeroCarousel)),
+          );
         }
       }
 
       const full = Size(1920, 1080);
       const small = Size(640, 360);
       await show({
-        'ImageTags': {'Primary': 'p'},
+        'ImageTags': {'Primary': 'p', 'Thumb': 't'},
         'BackdropImageTags': ['b'],
       }, screen: full);
-      expectImage('/feature/Images/Primary');
-      final fallback = tester.widget<Artwork>(art.first).fallback as Artwork;
-      expect(
-        Uri.parse(fallback.url!).path,
-        endsWith('/feature/Images/Backdrop/0'),
-      );
-      expect(fallback.fit, BoxFit.contain);
+      expectImage('/feature/Images/Backdrop/0');
+      final thumb = tester.widget<Artwork>(art.first).fallback as Artwork;
+      final primary = thumb.fallback as Artwork;
+      expect(Uri.parse(thumb.url!).path, endsWith('/feature/Images/Thumb'));
+      expect(Uri.parse(primary.url!).path, endsWith('/feature/Images/Primary'));
+      expect(primary.fallback, isNull);
       await show(
         {
-          'BackdropImageTags': ['b'],
-          'SeriesId': 'series',
-          'SeriesPrimaryImageTag': 'series-p',
+          'ImageTags': {'Primary': 'p', 'Thumb': 't'},
         },
         screen: small,
         scale: 2,
       );
-      expectImage('/feature/Images/Backdrop/0');
-      await show({
-        'ImageTags': {'Thumb': 't'},
-        'ParentBackdropItemId': 'series',
-      }, screen: small);
       expectImage('/feature/Images/Thumb');
+      await show({
+        'ImageTags': {'Primary': 'p'},
+      }, screen: small);
+      expectImage('/feature/Images/Primary');
+      await show({
+        'ParentBackdropItemId': 'series',
+        'SeriesPrimaryImageTag': 'series-p',
+        'SeriesId': 'series',
+      }, screen: small);
+      expectImage('/series/Images/Backdrop/0');
       await show({}, screen: small, scale: 2);
+      expect(tester.widget<Artwork>(art).url, isNull);
+      await show(
+        {
+          'BackdropImageTags': ['b'],
+        },
+        screen: small,
+        previews: false,
+      );
       expect(tester.widget<Artwork>(art).url, isNull);
       expect(
         find.descendant(of: art, matching: find.byType(Image)),
