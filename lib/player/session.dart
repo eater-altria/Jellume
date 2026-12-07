@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../core/models.dart';
 import '../core/state.dart';
 import '../core/subtitles.dart';
+import '../core/tvos_playback.dart';
 import 'apple_tv_player.dart';
 import 'cache_speed.dart';
 import 'hardware_decoding.dart';
@@ -44,6 +45,16 @@ class PlaybackSession extends ChangeNotifier {
   String? playSessionId;
   int? bitrate;
   int _generation = 0;
+  TvPlaybackPlan? _tvPlan;
+  RequestScope? _tvScope;
+  Future<Json?>? _tvCapabilities;
+  int? _tvAudioIndex;
+  bool _tvReported = false;
+  Duration _lastDuration = Duration.zero;
+  SubtitleTrack? _tvSubtitle;
+  ServerSubtitle? _tvPendingSubtitle;
+  String? _tvRequestedSource;
+  int? _tvRequestedBitrate;
   Duration lastPosition = Duration.zero;
   bool hasValidPosition = false;
   bool? _remotePaused;
@@ -68,6 +79,7 @@ class PlaybackSession extends ChangeNotifier {
     this.strings = AppStrings.source,
     PlayerCacheStorage? cacheStorage,
     bool appleTv = false,
+    AppleTvPlayer Function(PlayerConfiguration)? appleTvPlayerFactory,
   }) : _cacheStorage = cacheStorage ?? PlayerCacheStorage.instance {
     _requestedCacheMB = PlayerCachePolicy.clampMB(
       app.value('playerCacheSizeMB').round(),
@@ -77,7 +89,8 @@ class PlaybackSession extends ChangeNotifier {
       bufferSize: PlayerCachePolicy.initialBufferBytes(_requestedCacheMB),
     );
     appleTvPlayer = appleTv
-        ? AppleTvPlayer(configuration: configuration)
+        ? (appleTvPlayerFactory?.call(configuration) ??
+              AppleTvPlayer(configuration: configuration))
         : null;
     player = Player(
       configuration: configuration,
@@ -99,6 +112,7 @@ class PlaybackSession extends ChangeNotifier {
             position > Duration.zero) {
           lastPosition = position;
           hasValidPosition = true;
+          _lastDuration = player.state.duration;
           if (error is _DecoderFailure) {
             error = null;
             notifyListeners();
@@ -149,12 +163,6 @@ class PlaybackSession extends ChangeNotifier {
               ),
         );
         if (diagnostics.length > 20) diagnostics.removeAt(0);
-        if (appleTvPlayer != null) {
-          error = const _DecoderFailure();
-          loading = false;
-          notifyListeners();
-          return;
-        }
         final position = player.state.position;
         _errorTimer?.cancel();
         _errorTimer = Timer(const Duration(seconds: 2), () {
@@ -171,6 +179,13 @@ class PlaybackSession extends ChangeNotifier {
     );
   }
   Future<void> open({int? maxBitrate, String? sourceId, Duration? position}) {
+    if (appleTvPlayer != null) {
+      return _scheduleTvOpen(
+        maxBitrate: maxBitrate,
+        sourceId: sourceId,
+        position: position,
+      );
+    }
     final generation = ++_generation;
     return _opening = _opening.then((_) async {
       if (closed || generation != _generation) return;
@@ -203,14 +218,13 @@ class PlaybackSession extends ChangeNotifier {
     final selectedId = candidate == null || candidate.isEmpty
         ? null
         : candidate;
-    final appleTv = appleTvPlayer != null;
     final max = maxBitrate ?? 1000000000;
     final options = <String, dynamic>{
       'UserId': server.userId,
       'MaxStreamingBitrate': max,
       'IsPlayback': true,
       'EnableDirectPlay': maxBitrate == null,
-      'EnableDirectStream': maxBitrate == null && !appleTv,
+      'EnableDirectStream': maxBitrate == null,
       'EnableTranscoding': true,
       'MediaSourceId': ?selectedId,
       if (maxBitrate != null) ...{
@@ -234,28 +248,16 @@ class PlaybackSession extends ChangeNotifier {
           body: {
             ...options,
             'DeviceProfile': {
-              'Name': appleTv ? 'Jellume Apple TV' : 'SenPlayer mpv Mobile',
+              'Name': 'SenPlayer mpv Mobile',
               'MaxStreamingBitrate': max,
               'MaxStaticBitrate': max,
-              'DirectPlayProfiles': appleTv
-                  ? [
-                      {
-                        'Container': 'mp4,m4v,mov',
-                        'Type': 'Video',
-                        'VideoCodec': 'h264,hevc',
-                        'AudioCodec': 'aac,ac3,eac3,alac,mp3',
-                      },
-                    ]
-                  : [
-                      {
-                        'Container': 'mp4,m4v,mkv,avi,mov,wmv,ts,m2ts,webm',
-                        'Type': 'Video',
-                      },
-                      {
-                        'Container': 'mp3,aac,flac,wav,ogg,m4a',
-                        'Type': 'Audio',
-                      },
-                    ],
+              'DirectPlayProfiles': [
+                {
+                  'Container': 'mp4,m4v,mkv,avi,mov,wmv,ts,m2ts,webm',
+                  'Type': 'Video',
+                },
+                {'Container': 'mp3,aac,flac,wav,ogg,m4a', 'Type': 'Audio'},
+              ],
               'TranscodingProfiles': [
                 {
                   'Container': 'ts',
@@ -268,8 +270,7 @@ class PlaybackSession extends ChangeNotifier {
                 },
               ],
               'SubtitleProfiles': [
-                for (final format
-                    in appleTv ? ['srt', 'vtt'] : ['srt', 'ass', 'ssa', 'vtt'])
+                for (final format in ['srt', 'ass', 'ssa', 'vtt'])
                   {'Format': format, 'Method': 'External'},
               ],
             },
@@ -298,18 +299,8 @@ class PlaybackSession extends ChangeNotifier {
         for (final entry in object(selected['RequiredHttpHeaders']).entries)
           if (entry.value is String) entry.key: entry.value,
       };
-      // AVPlayer may reuse HTTP headers for redirects and HLS segments.
-      // Use the server's transcode URL when direct play requires custom headers.
-      final needsAppleTvTranscode =
-          appleTv &&
-          (selected['SupportsDirectPlay'] == false ||
-              requiredHeaders.isNotEmpty);
-      if (needsAppleTvTranscode && transcoding.isEmpty) {
-        throw const FormatException('服务器无法提供所选码率，请检查转码权限');
-      }
       transcode =
           maxBitrate != null ||
-          needsAppleTvTranscode ||
           (selected['SupportsDirectPlay'] == false &&
               selected['SupportsDirectStream'] == false &&
               transcoding.isNotEmpty);
@@ -336,14 +327,10 @@ class PlaybackSession extends ChangeNotifier {
               : Duration.zero);
       await player.setVolume(100);
       if (closed || generation != _generation) return;
-      if (!appleTv && !await _configureCache(generation)) return;
+      if (!await _configureCache(generation)) return;
       _cacheSpeedMonitor.start();
       await player.open(
-        Media(
-          mediaUri.toString(),
-          httpHeaders: appleTv ? null : requiredHeaders,
-          start: resume,
-        ),
+        Media(mediaUri.toString(), httpHeaders: requiredHeaders, start: resume),
         play: true,
       );
       lastPosition = resume;
@@ -355,12 +342,7 @@ class PlaybackSession extends ChangeNotifier {
       _audioPending = _subtitlePending = true;
       await applyTrackPreferences();
       if (closed || generation != _generation) return;
-      queueReport('/Sessions/Playing');
-      reportTimer?.cancel();
-      reportTimer = Timer.periodic(
-        const Duration(seconds: 10),
-        (_) => queueReport('/Sessions/Playing/Progress'),
-      );
+      _reportStarted();
       notifyListeners();
     } catch (e) {
       if (!closed && !scope.cancelled && generation == _generation) {
@@ -369,6 +351,329 @@ class PlaybackSession extends ChangeNotifier {
         loading = false;
         notifyListeners();
       }
+    }
+  }
+
+  void _reportStarted() {
+    queueReport('/Sessions/Playing');
+    reportTimer?.cancel();
+    reportTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => queueReport('/Sessions/Playing/Progress'),
+    );
+  }
+
+  void _tvDiagnostic(String message) {
+    if (closed) return;
+    diagnostics.add(message);
+    if (diagnostics.length > 20) diagnostics.removeAt(0);
+    debugPrint('Jellume tvOS: $message');
+  }
+
+  Future<void> _scheduleTvOpen({
+    int? maxBitrate,
+    String? sourceId,
+    Duration? position,
+    TvPlaybackStage? minimumStage = TvPlaybackStage.direct,
+    int? audioIndex,
+    Object? terminalCause,
+  }) {
+    if (closed) return Future.value();
+    final generation = ++_generation;
+    appleTvPlayer?.cancelOpening();
+    _tvScope?.cancel();
+    final work = _tvScope = RequestScope();
+    final target = sourceId ?? (source?['Id'] as String?) ?? requestedSource;
+    _tvRequestedSource = target;
+    _tvRequestedBitrate = maxBitrate;
+    final sameSource = source != null && target == source?['Id'];
+    final known = sameSource
+        ? source
+        : item.sources
+              .where((s) => target == null || s['Id'] == target)
+              .firstOrNull;
+    final resume =
+        position ??
+        (sameSource
+            ? lastPosition
+            : (!restart && app.flag('resumeFromLastPosition')
+                  ? Duration(
+                      microseconds:
+                          app.current(server, item).positionTicks ~/ 10,
+                    )
+                  : Duration.zero));
+    final remembered = app.flag('rememberAudioTrack')
+        ? app.preferences.getString('audio/${server.id}/${known?['Id']}')
+        : null;
+    final selectedAudio =
+        audioIndex ??
+        (sameSource ? _tvAudioIndex : null) ??
+        (remembered?.startsWith('server:') == true
+            ? int.tryParse(remembered!.substring(7))
+            : null);
+    final subtitle = sameSource ? _tvSubtitle : null;
+    final subIndex = sameSource ? selectedServerSubtitle : null;
+    final pendingSub = sameSource ? _tvPendingSubtitle : null;
+    final shouldPlay = source == null || appleTvPlayer!.playbackRequested;
+    bool current() => !closed && _generation == generation;
+    ready = false;
+    loading = true;
+    error = null;
+    reportTimer?.cancel();
+    _subtitleScope?.cancel();
+    _subtitleGeneration++;
+    notifyListeners();
+    return _opening = _opening.then((_) async {
+      if (!current()) return;
+      try {
+        await _retireTvRoute();
+        if (!current()) return;
+        final capabilities = await (_tvCapabilities ??= appleTvPlayer!
+            .capabilities());
+        var stage = minimumStage;
+        var metadata = known;
+        var preferredAudio = selectedAudio;
+        var pinned = target;
+        while (stage != null && current()) {
+          final plan = await negotiateTvPlayback(
+            api: app.api(server),
+            itemId: item.id,
+            scope: work,
+            sourceId: pinned,
+            knownSource: metadata,
+            capabilities: capabilities,
+            maxBitrate: maxBitrate,
+            preferredAudioIndex: preferredAudio,
+            preferredAudioLanguage: app.text('preferredAudioLanguage'),
+            minimumStage: stage,
+            onDiagnostic: (message) {
+              if (current()) _tvDiagnostic(message);
+            },
+          );
+          if (!current()) {
+            // A manifest validation request can already have started FFmpeg.
+            await _finishReport(
+              {'PlaySessionId': plan.playSessionId},
+              false,
+              plan.requiresEncodingCleanup,
+            );
+            return;
+          }
+          _tvPlan = plan;
+          source = metadata = plan.source;
+          pinned = plan.source['Id'] as String?;
+          playSessionId = plan.playSessionId;
+          transcode = plan.playMethod == 'Transcode';
+          bitrate = maxBitrate;
+          _tvAudioIndex = preferredAudio = plan.audioIndex;
+          _tvSubtitle = subtitle;
+          selectedServerSubtitle = subIndex;
+          serverSubtitleIndices.clear();
+          lastPosition = resume;
+          final tv = appleTvPlayer!;
+          tv.onDiagnostic = (message) {
+            if (current()) _tvDiagnostic('${plan.stage.name} $message');
+          };
+          tv.onTerminalError = (cause) {
+            if (!current() || !identical(_tvPlan, plan)) return;
+            unawaited(
+              _scheduleTvOpen(
+                sourceId: pinned,
+                maxBitrate: maxBitrate,
+                position: lastPosition,
+                minimumStage: cause == null ? plan.nextStage : null,
+                terminalCause: cause,
+                audioIndex: _tvAudioIndex,
+              ),
+            );
+          };
+          _tvDiagnostic(plan.diagnostic);
+          try {
+            await _openTvPlayer(plan, resume, shouldPlay, current);
+          } catch (failure) {
+            await _retireTvRoute();
+            if (failure is Cancelled ||
+                failure is ApiException ||
+                failure is SocketException ||
+                failure is TimeoutException) {
+              rethrow;
+            }
+            stage = plan.nextStage;
+            continue;
+          }
+          if (!current()) return;
+          ready = true;
+          _lastDuration = player.state.duration;
+          loading = false;
+          _tvReported = true;
+          _reportStarted();
+          _audioPending = false;
+          await _restoreTvSubtitle(subtitle, subIndex, pendingSub, current);
+          if (current()) notifyListeners();
+          return;
+        }
+        if (current()) throw terminalCause ?? const _DecoderFailure();
+      } catch (e) {
+        if (current()) {
+          error = e;
+          loading = false;
+          notifyListeners();
+        }
+      }
+    });
+  }
+
+  Future<void> _openTvPlayer(
+    TvPlaybackPlan plan,
+    Duration resume,
+    bool shouldPlay,
+    bool Function() current,
+  ) async {
+    final streams = objects(plan.source['MediaStreams'])
+        .where((s) => s['Type'] == 'Audio');
+    final directAudio =
+        plan.stage == TvPlaybackStage.direct && streams.length > 1
+        ? plan.audioIndex
+        : null;
+    await player.open(
+      Media(plan.uri.toString(), start: resume),
+      play: shouldPlay && directAudio == null,
+    );
+    if (directAudio == null || !current()) return;
+    var selected = directAudio;
+    final key = 'audio/${server.id}/${plan.source['Id']}';
+    final saved = app.flag('rememberAudioTrack')
+        ? app.preferences.getString(key)
+        : null;
+    if (saved?.startsWith('av:') == true) {
+      // Older releases persisted AV selection ordinals. Only migrate a legacy
+      // choice when this direct asset independently identifies its source stream.
+      for (final stream in streams.where(tvSupportsNativeAudio)) {
+        final index = stream['Index'];
+        if (index is int &&
+            _directAudioTrack(plan.source, index)?.id == saved) {
+          selected = index;
+          break;
+        }
+      }
+    }
+    final track = _directAudioTrack(plan.source, selected);
+    if (track == null) {
+      _tvDiagnostic(
+        'direct audio selection ambiguous; requesting indexed HLS audio',
+      );
+      throw const _DecoderFailure();
+    }
+    await player.setAudioTrack(track);
+    if (!current()) return;
+    _tvAudioIndex = selected;
+    if (saved == track.id) {
+      await app.preferences.setString(key, 'server:$selected');
+    }
+    if (shouldPlay && current()) await player.play();
+  }
+
+  Future<void> _restoreTvSubtitle(
+    SubtitleTrack? cached,
+    int? index,
+    ServerSubtitle? pending,
+    bool Function() current,
+  ) async {
+    _subtitlePending = cached == null && pending == null;
+    if (_subtitlePending) {
+      await applyTrackPreferences();
+      return;
+    }
+    if (pending == null && cached != null) {
+      try {
+        await player.setSubtitleTrack(cached);
+        if (current() && index != null) {
+          serverSubtitleIndices[cached.id] = index;
+        }
+        return;
+      } catch (_) {
+        if (!current()) return;
+      }
+    }
+    // Rebind by source index if the temporary file was evicted or the first
+    // download was still in flight at the time of the decoder failure.
+    final replacement = serverSubtitles
+        .where(
+          (s) => s.index != null
+              ? s.index == (pending?.index ?? index)
+              : s.uri == pending?.uri,
+        )
+        .firstOrNull;
+    if (replacement != null) {
+      try {
+        await selectServerSubtitle(replacement);
+        return;
+      } catch (_) {
+        if (!current()) return;
+      }
+    }
+    _tvSubtitle = null;
+    _tvPendingSubtitle = null;
+    selectedServerSubtitle = null;
+    _tvDiagnostic('subtitle restore failed');
+  }
+
+  AudioTrack? _directAudioTrack(Json source, int index) {
+    final streams = objects(source['MediaStreams'])
+        .where((s) => s['Type'] == 'Audio' && s['IsExternal'] != true)
+        .toList();
+    final sourceStream = streams.where((s) => s['Index'] == index).firstOrNull;
+    if (sourceStream == null) return null;
+    final native = player.state.tracks.audio.where(
+      (t) => t.id.startsWith('av:'),
+    );
+    final title = string(sourceStream['Title']).trim().toLowerCase();
+    if (title.isNotEmpty) {
+      final candidates = native.where(
+        (t) => t.title?.trim().toLowerCase() == title,
+      );
+      if (candidates.length == 1 &&
+          streams
+                  .where(
+                    (s) => string(s['Title']).trim().toLowerCase() == title,
+                  )
+                  .length ==
+              1) {
+        return candidates.single;
+      }
+    }
+    final language = tvAudioLanguage(sourceStream['Language'] as String?);
+    if (language.isEmpty ||
+        streams
+                .where(
+                  (s) => tvAudioLanguage(s['Language'] as String?) == language,
+                )
+                .length !=
+            1) {
+      return null;
+    }
+    final candidates = native.where(
+      (t) => tvAudioLanguage(t.language) == language,
+    );
+    return candidates.length == 1 ? candidates.single : null;
+  }
+
+  Future<void> retry() => appleTvPlayer == null
+      ? open()
+      : open(sourceId: _tvRequestedSource, maxBitrate: _tvRequestedBitrate);
+
+  Future<void> _retireTvRoute() async {
+    final plan = _tvPlan;
+    if (plan == null) return;
+    final body = reportBody();
+    final started = _tvReported;
+    _tvPlan = null;
+    _tvReported = false;
+    appleTvPlayer!.onTerminalError = null;
+    try {
+      await player.stop();
+    } finally {
+      await _finishReport(body, started, plan.requiresEncodingCleanup);
     }
   }
 
@@ -551,6 +856,68 @@ class PlaybackSession extends ChangeNotifier {
         supportedFormats: appleTvPlayer != null ? const {'srt', 'vtt'} : null,
       );
 
+  // HLS commonly contains only the chosen rendition. A Jellyfin stream index
+  // identifies the same audio even when AVFoundation renumbers its options.
+  List<AudioTrack> get audioTracks {
+    if (appleTvPlayer == null) return player.state.tracks.audio;
+    final streams = objects(source?['MediaStreams'])
+        .where((s) => s['Type'] == 'Audio' && s['Index'] is int);
+    if (streams.isEmpty) return player.state.tracks.audio;
+    return [
+      for (final stream in streams)
+        AudioTrack(
+          'server:${stream['Index']}',
+          stream['DisplayTitle'] as String? ?? stream['Title'] as String?,
+          stream['Language'] as String?,
+        ),
+    ];
+  }
+
+  String get audioTrackId => appleTvPlayer != null && _tvAudioIndex != null
+      ? 'server:$_tvAudioIndex'
+      : player.state.track.audio.id;
+
+  Future<void> selectAudio(AudioTrack track) async {
+    if (!ready || closed) return;
+    final key = 'audio/${server.id}/${source?['Id']}';
+    if (appleTvPlayer != null && track.id.startsWith('server:')) {
+      final index = int.parse(track.id.substring(7));
+      if (_tvAudioIndex != index) {
+        final generation = _generation;
+        final plan = _tvPlan;
+        final stream = objects(source?['MediaStreams'])
+            .where((s) => s['Type'] == 'Audio' && s['Index'] == index)
+            .firstOrNull;
+        final option =
+            plan?.stage == TvPlaybackStage.direct &&
+                stream != null &&
+                tvSupportsNativeAudio(stream)
+            ? _directAudioTrack(plan!.source, index)
+            : null;
+        if (option != null) {
+          try {
+            await player.setAudioTrack(option);
+            if (closed || generation != _generation) return;
+            _tvAudioIndex = index;
+            queueReport('/Sessions/Playing/Progress');
+          } catch (_) {
+            if (closed || generation != _generation) return;
+          }
+        }
+        if (_tvAudioIndex != index) {
+          await _scheduleTvOpen(maxBitrate: bitrate, audioIndex: index);
+        }
+      }
+      if (closed || !ready || _tvAudioIndex != index) return;
+    } else {
+      await player.setAudioTrack(track);
+    }
+    if (app.flag('rememberAudioTrack')) {
+      await app.preferences.setString(key, track.id);
+    }
+    if (!closed) notifyListeners();
+  }
+
   Future<void> selectSubtitle(SubtitleTrack track) async {
     if (closed || !ready) return;
     _subtitlePending = false;
@@ -558,7 +925,9 @@ class PlaybackSession extends ChangeNotifier {
     final generation = ++_subtitleGeneration;
     await player.setSubtitleTrack(track);
     if (closed || generation != _subtitleGeneration) return;
+    _tvPendingSubtitle = null;
     selectedServerSubtitle = serverSubtitleIndices[track.id];
+    if (appleTvPlayer != null) _tvSubtitle = track;
     if (app.flag('rememberSubtitle') && !track.data && !track.uri) {
       await app.preferences.setString(
         'subtitle/${server.id}/${source?['Id']}',
@@ -579,6 +948,7 @@ class PlaybackSession extends ChangeNotifier {
               .where((t) => serverSubtitleIndices[t.id] == subtitle.index)
               .firstOrNull;
     if (cached != null) return selectSubtitle(cached);
+    if (appleTvPlayer != null) _tvPendingSubtitle = subtitle;
     _subtitleScope?.cancel();
     final work = _subtitleScope = RequestScope();
     final generation = ++_subtitleGeneration;
@@ -624,6 +994,7 @@ class PlaybackSession extends ChangeNotifier {
             .firstOrNull;
         if (added != null) {
           selectedServerSubtitle = subtitle.index;
+          if (appleTvPlayer != null) _tvSubtitle = added;
           if (subtitle.index != null) {
             serverSubtitleIndices[added.id] = subtitle.index!;
           }
@@ -642,6 +1013,8 @@ class PlaybackSession extends ChangeNotifier {
     } catch (_) {
       if (!current()) return;
       rethrow;
+    } finally {
+      if (current()) _tvPendingSubtitle = null;
     }
   }
 
@@ -665,11 +1038,16 @@ class PlaybackSession extends ChangeNotifier {
     'PositionTicks': lastPosition.inMicroseconds * 10,
     'IsPaused': _remotePaused ?? !player.state.playing,
     'CanSeek': true,
-    'PlayMethod': transcode ? 'Transcode' : 'DirectPlay',
-    'AudioStreamIndex': _streamIndex('Audio', player.state.track.audio.id),
+    'PlayMethod':
+        _tvPlan?.playMethod ?? (transcode ? 'Transcode' : 'DirectPlay'),
+    'AudioStreamIndex': appleTvPlayer == null
+        ? _streamIndex('Audio', player.state.track.audio.id)
+        : _tvAudioIndex,
     'SubtitleStreamIndex':
         selectedServerSubtitle ??
-        _streamIndex('Subtitle', player.state.track.subtitle.id),
+        (appleTvPlayer == null
+            ? _streamIndex('Subtitle', player.state.track.subtitle.id)
+            : -1),
   };
   void queueReport(String path) {
     if (!ready || closed) return;
@@ -734,10 +1112,14 @@ class PlaybackSession extends ChangeNotifier {
     _subtitleGeneration++;
     _generation++;
     scope.cancel();
+    appleTvPlayer?.cancelOpening();
+    _tvScope?.cancel();
     reportTimer?.cancel();
     _errorTimer?.cancel();
-    if (hasValidPosition && wasReady) {
-      final duration = player.state.duration;
+    if (hasValidPosition && (wasReady || appleTvPlayer != null)) {
+      final duration = player.state.duration > Duration.zero
+          ? player.state.duration
+          : _lastDuration;
       app.updateUserData(server, item, {
         'PlaybackPositionTicks': lastPosition.inMicroseconds * 10,
         if (duration > Duration.zero)
@@ -751,6 +1133,7 @@ class PlaybackSession extends ChangeNotifier {
       }
       await _opening;
       await _cacheSpeedMonitor.stop();
+      if (appleTvPlayer != null) await _retireTvRoute();
       await player.dispose();
     } finally {
       for (final directory in _subtitleDirectories) {
@@ -766,7 +1149,7 @@ class PlaybackSession extends ChangeNotifier {
       if (cacheLease != null) {
         await cacheLease.release();
       }
-      await _finishReport(body, wasReady, transcode);
+      if (appleTvPlayer == null) await _finishReport(body, wasReady, transcode);
     }
   }
 

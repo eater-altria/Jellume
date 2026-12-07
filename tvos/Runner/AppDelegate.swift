@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import video_player_tvos
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -13,6 +14,8 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
+    let videoPlugin = engineBridge.pluginRegistry.valuePublished(byPlugin: "VideoPlayerPlugin") as? VideoPlayerPlugin
+    PlaybackDiagnostics(plugin: videoPlugin).register(with: messenger)
     TopShelfBridge().register(with: messenger)
     let cloud = FlutterMethodChannel(name: "app.altriayu.jellume/cloud", binaryMessenger: messenger)
     cloud.setMethodCallHandler { call, result in

@@ -31,7 +31,7 @@ class PlaybackMenus {
   ], trigger);
   void audio([BuildContext? trigger]) => menu(
     context.tr('音轨'),
-    session.player.state.tracks.audio
+    session.audioTracks
         .map(
           (track) => ListTile(
             title: Text(
@@ -44,17 +44,15 @@ class PlaybackMenus {
                         context.tr('音轨 {0}', [track.id]),
             ),
             subtitle: track.language == null ? null : Text(track.language!),
-            trailing: session.player.state.track.audio.id == track.id
+            trailing: session.audioTrackId == track.id
                 ? const Icon(CupertinoIcons.checkmark)
                 : null,
             onTap: () {
-              session.player.setAudioTrack(track);
-              if (session.app.flag('rememberAudioTrack')) {
-                session.app.preferences.setString(
-                  'audio/${session.server.id}/${session.source?['Id']}',
-                  track.id,
-                );
-              }
+              session.selectAudio(track).catchError((Object error) {
+                if (context.mounted && isCurrent()) {
+                  toast(context, readableError(error, context.strings));
+                }
+              });
               Navigator.pop(context);
             },
           ),

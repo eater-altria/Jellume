@@ -784,8 +784,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         key: const ValueKey('playback-speed'),
       ),
       if (!_appleTv ||
-          session!.player.state.tracks.audio.any(
-            (track) => track.id.startsWith('av:'),
+          s.audioTracks.any(
+            (track) =>
+                track.id.startsWith('av:') || track.id.startsWith('server:'),
           ))
         playbackSubmenu(
           CupertinoIcons.speaker_2,
@@ -1107,7 +1108,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         effect: GlassEffect.playback,
                         title: context.tr('播放失败'),
                         message: readableError(s.error!, context.strings),
-                        retry: () => s.open(),
+                        retry: s.retry,
                       ),
                     ),
                   if (localControls &&

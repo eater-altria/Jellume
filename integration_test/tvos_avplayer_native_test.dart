@@ -1,0 +1,73 @@
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:jellume/player/apple_tv_player.dart';
+import 'package:media_kit/media_kit.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'AVPlayer diagnoses item failures and plays compatible fMP4 HLS',
+    (tester) async {
+      // Serve only tool/generate_tvos_fixture.py output on simulator loopback.
+      const uhd = bool.fromEnvironment('TVOS_UHD_FIXTURE');
+      const folder = uhd ? 'tvos-uhd' : 'tvos';
+      const base = 'http://127.0.0.1:5279/fixture/$folder';
+      final player = AppleTvPlayer(configuration: const PlayerConfiguration());
+      final records = <String>[];
+      player.onDiagnostic = records.add;
+      addTearDown(player.dispose);
+
+      final caps = await player.capabilities();
+      expect(caps?['hevcHardware'], isA<bool>());
+      debugPrint('Synthetic AVPlayer capabilities: $caps');
+      await expectLater(
+        player.open(Media('$base/missing.m3u8?api_key=diagnostic-test')),
+        throwsFormatException,
+      );
+      final failure = records.singleWhere(
+        (line) => line.contains('open-failed'),
+      );
+      expect(failure, isNot(contains('diagnostic-test')));
+      expect(failure, isNot(contains('127.0.0.1')));
+      final snapshot =
+          jsonDecode(failure.substring(failure.indexOf('{'))) as Map;
+      expect(snapshot['available'], true);
+      expect(snapshot['itemError'], isNotEmpty);
+
+      final hdrOutput = caps?['hevcHardware'] == true && caps?['hdr10'] == true;
+      final playlist = hdrOutput ? 'master.m3u8' : 'control.m3u8';
+      await player.open(
+        Media('$base/$playlist', start: const Duration(seconds: 2)),
+      );
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: player.video(BoxFit.contain),
+        ),
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 12));
+      while (player.state.position < const Duration(seconds: 3) &&
+          DateTime.now().isBefore(deadline)) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        player.state.position,
+        greaterThanOrEqualTo(const Duration(seconds: 3)),
+      );
+      expect(player.state.width, hdrOutput && uhd ? 3840 : 640);
+      expect(player.state.height, hdrOutput && uhd ? 2160 : 360);
+      expect(
+        records.any(
+          (line) => line.contains('ready') && line.contains('"available":true'),
+        ),
+        true,
+      );
+      await player.pause();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

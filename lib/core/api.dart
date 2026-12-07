@@ -655,7 +655,9 @@ class MediaApi {
           '',
         );
       }
-      resolved = url(path, parsed.queryParameters);
+      // HLS URLs can contain signed escapes or repeated codec options. Keep
+      // the server's original query when adding our reverse-proxy prefix.
+      resolved = url(path).replace(query: parsed.query);
     }
     if (!['http', 'https'].contains(resolved.scheme)) {
       throw const FormatException('媒体地址协议无效');
@@ -664,10 +666,13 @@ class MediaApi {
         resolved.origin == base.origin &&
         server.token.isNotEmpty &&
         !resolved.queryParameters.keys.any(
-          (k) => ['api_key', 'x-emby-token'].contains(k.toLowerCase()),
+          (k) =>
+              ['api_key', 'apikey', 'x-emby-token'].contains(k.toLowerCase()),
         )) {
+      final token = Uri.encodeQueryComponent(server.token);
       resolved = resolved.replace(
-        queryParameters: {...resolved.queryParameters, 'api_key': server.token},
+        query:
+            '${resolved.query.isEmpty ? '' : '${resolved.query}&'}api_key=$token',
       );
     }
     return resolved;

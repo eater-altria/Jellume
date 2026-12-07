@@ -108,7 +108,46 @@ App Store Connect 目前的供应范围不包含法国。根据苹果针对标�
 
 ### Apple TV 预览
 
-Apple TV 沿用电视端的方向键、确认和返回操作，保留玻璃材质和页面动效，并遵循系统的减少动态效果设置。播放使用 tvOS 的 AVPlayer，会根据 Jellyfin 或 Emby 的播放协商结果直接播放，或请求服务器提供 HLS 转码。字幕支持服务器提供的 SRT 和 WebVTT，备份支持 iCloud 和 WebDAV。手机端的系统音量、截图、海报导出、本地文件导入、Google Drive 备份和 DLNA 发送暂不提供。
+Apple TV 沿用电视端的方向键、确认和返回操作，保留玻璃材质和页面动效，并遵循系统的减少动态效果设置。备份支持 iCloud 和 WebDAV。手机端的系统音量、截图、海报导出、本地文件导入、Google Drive 备份和 DLNA 发送暂不提供。
+
+**播放协商与画质**
+
+Apple TV 使用 AVPlayerLayer 显示视频。每次播放前，客户端会读取 VideoToolbox 的 HEVC 硬解能力，以及 AVPlayer 可用的 HDR10、HLG 和 Dolby Vision 输出模式，再结合 Jellyfin 或 Emby 返回的媒体流与播放地址选择播放路径。可以直接播放的原片只需打开一次。需要更换封装或音频时优先保留原视频，HEVC HLS 请求 fMP4。只有在用户指定码率、设备无法解码或前面的方式失败时，才请求视频转码。最终编码、是否色调映射以及首帧耗时还取决于服务器。
+
+| 输入与条件 | 播放策略 |
+| --- | --- |
+| MP4、M4V 或 MOV，视频和所选音轨兼容 | AVPlayer 直接播放 |
+| MKV 或不兼容封装，HEVC 可硬解 | 请求服务器重新封装，尽量复制原视频 |
+| Dolby Vision Profile 7，带 HDR10 基础层且设备支持 HDR10 | 请求 HDR10 基础层，核对 HLS 主清单的 PQ、HEVC 标记与媒体清单的 fMP4 初始化段引用。这种方式保留基础层画面，但会舍弃 Dolby Vision 动态效果和增强层的画质 |
+| 默认 TrueHD 或 DTS-HD MA | 优先使用同语言的兼容音轨，如 AC-3 或 E-AC-3。如果只有不兼容音轨，或用户明确选中该音轨，就请求服务器只转音频。转换后的 Atmos 或无损音质无法保证 |
+| SRT、WebVTT 与图形字幕 | 直接使用服务器提供的文本字幕。PGS 等图形字幕暂不支持选择，以免自动触发字幕烧录和视频转码 |
+
+回退到其他播放方式时，客户端会固定媒体版本和轨道索引，并恢复播放位置、暂停状态和已载入的字幕。播放报告会使用各次协商返回的 `PlaySessionId`，按顺序结束旧会话并清理 HLS 编码任务。鉴权或连接错误会直接提示。排障时，可以在 Apple「控制台」中按子系统 `app.altriayu.jellume`、类别 `AVPlayer` 过滤，对照 Dart 日志中的 `Jellume tvOS` 协商记录。可用字段包括 NSError 域和错误码链、CoreMedia 错误、实际音视频格式、HLS 变体、分片请求、吞吐、停顿与掉帧。首帧前失败时，轨道和 AccessLog 可能为空。
+
+**播放内核取舍**
+
+原生直接播放的启动和维护成本最低。重新封装需要服务器处理分片，音频转换会额外占用算力；两者都可以保留 HEVC 图像。服务器视频转码对客户端改动小，但会增加首帧等待、服务器负载和画质损失。tvOS 发行包使用系统播放器。第三方 libmpv 内核可以作为未来的备选方案，排在重新封装失败之后、视频转码之前；接入前需要验证 tvOS 二进制、VideoToolbox 硬解、HDR 输出、音轨映射以及与既有会话的交接。mpv 默认采用 GPL，可通过构建配置排除 GPL 专属代码；最终分发义务也取决于所链接的 FFmpeg 组件、源码和重链接安排。[mpv 许可证说明](https://github.com/mpv-player/mpv/blob/master/Copyright) · [FFmpeg 许可证说明](https://ffmpeg.org/legal.html)
+
+Profile 7 的处理依赖服务器识别增强层，并且需要服务器具备移除 Dolby Vision 元数据的位流过滤器。目前采用 HDR10 基础层；如果要生成 Profile 8.1，还必须实际转换 RPU 并移除增强层，只改标签无法完成。[Jellyfin 10.11 编码实现](https://github.com/jellyfin/jellyfin/blob/release-10.11.z/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs) · [Apple HLS 封装与 HDR 规范](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html)
+
+**如何复核 tvOS 播放**
+
+运行 `flutter test test/tvos_playback_test.dart test/tvos_playback_session_test.dart` 可以检查兼容性矩阵、清单核验、音轨选择、字幕恢复、会话上报顺序和中途取消。原生测试需要带 libx264、libx265 的 FFmpeg、ffprobe、Node.js 和专用 tvOS 模拟器。先在一个终端运行以下命令：
+
+```sh
+python3 tool/generate_tvos_fixture.py
+JELLUME_FIXTURE_PORT=5279 node tool/fixture_server.cjs
+```
+
+在另一个终端运行 `flutter-tvos drive --driver=test_driver/integration_test.dart --target=integration_test/tvos_avplayer_native_test.dart -d <模拟器ID>`。这项测试会先触发一次 404 来检查原生错误传递，再打开当前设备支持的 fMP4 HLS，检查视频尺寸和续播后的进度。生成器会用 ffprobe 检查 PQ、BT.2020、Mastering Display 和 Content Light Level。加上 `--uhd` 可以额外生成 3840×2160、23.976 fps 的高码率 HDR10 测试片。真机测试时，使用合成媒体库所在的 Jellyfin 地址。
+
+在独立的 Jellyfin 10.11.10 实例上，用 256×144 的双层 Profile 7 MEL 测试流和合成音轨验证了两种情况。自动选择同语言 AC-3 5.1 时，音频原样保留；指定 TrueHD 时，服务器输出 AAC 5.1。两次输出都是 HEVC Main 10、PQ、BT.2020，并保留了 HDR10 静态元数据。259 帧的基础层图像数据和解码后的画面都逐帧吻合。输出里已经没有 Dolby Vision 配置记录和 RPU，但仍留有一部分增强层封装的 NAL 单元。这个结果不足以证明实际蓝光 FEL 在 Apple TV 上的播放效果。[测试码流来源](https://github.com/quietvoid/dovi_tool/tree/41dae646193c12de152333ff5dbc33579cb9ef4a/assets/hevc_tests)
+
+在同一个实例上，还测试了一个 3840×2160、23.976 fps 的 HDR10 MKV 文件。ffprobe 测得的平均码率是 72.80 Mbps。Jellyfin 返回的 PQ 分片仍然是 3840×2160 HEVC、BT.2020 和 AC-3。这里验证的是服务端输出，Apple TV 的网络吞吐和持续播放性能需要另外测试。
+
+tvOS 27.2 模拟器显示没有 HEVC 硬解，也没有 HDR 输出。目前已经验证了 AVC/AAC fMP4 续播、AVPlayerLayer 和 NSError 采集。在实际播放器页面上，用 XCTest 的系统遥控器按确认、向右、向下和菜单键，验证了进度上报、跳转至少 14 秒，以及返回后停止上报的位置。原始 4K REMUX 的故障环节、HDMI 能否切换到 HDR、实体遥控器的手感，以及持续高码率下的首帧和丢帧情况，仍需用原片和 Apple TV 真机确认。
+
+用户反馈，安装这次改动后，原先无法播放的 4K REMUX 已经能在 Apple TV 4K（第 3 代）上播放。这次播放实际选用的音轨、服务器是否复制了视频，以及 HDMI 输出模式，目前还没有收集到。
 
 构建使用 [flutter-tvos v3.50.1-tvos.1.13.0](https://github.com/fluttertv/flutter-tvos/releases/tag/v3.50.1-tvos.1.13.0)、Xcode 的 tvOS SDK 和 CocoaPods。将 `flutter-tvos` 加入 `PATH` 后，先运行 `flutter-tvos precache`，再从项目根目录运行 `flutter-tvos build tvos --simulator --debug`。Xcode 中的独立工程位于 `tvos/Runner.xcworkspace`，测试包标识为 `app.altriayu.jellume.tvos`。
 

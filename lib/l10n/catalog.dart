@@ -951,6 +951,11 @@ const messageCatalog = <String, List<String>>{
     '伺服器未傳回可用的媒體版本',
     'サーバーから再生可能なメディアバージョンが返されませんでした',
   ],
+  '服务器无法提供兼容的 Apple TV 播放流，请检查播放权限和 HLS 封装': [
+    'The server could not provide a compatible Apple TV stream. Check playback permissions and the HLS format.',
+    '伺服器無法提供相容的 Apple TV 播放串流，請檢查播放權限和 HLS 封裝',
+    'Apple TV 対応のストリームを取得できません。再生権限と HLS 形式を確認してください',
+  ],
   '服务器无法提供所选码率，请检查转码权限': [
     'Server cannot provide this bitrate. Check transcoding permissions',
     '伺服器無法提供所選位元率，請檢查轉碼權限',
