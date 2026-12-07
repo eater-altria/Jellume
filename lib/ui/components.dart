@@ -754,6 +754,54 @@ class GlassNavigationButton extends StatelessWidget {
   );
 }
 
+class GlassActionButton extends StatelessWidget {
+  final Widget label;
+  final Widget? icon;
+  final VoidCallback? onPressed;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  const GlassActionButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.focusNode,
+    this.autofocus = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Glass(
+      radius: GlassNavigationButton.diameter / 2,
+      effect: GlassEffect.navigation,
+      padding: EdgeInsets.zero,
+      child: FilledButton.icon(
+        focusNode: focusNode,
+        autofocus: autofocus,
+        style:
+            FilledButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              foregroundColor: glassControlForeground(theme.colorScheme),
+              minimumSize: const Size(0, GlassNavigationButton.diameter),
+            ).copyWith(
+              side: TvMode.of(context)
+                  ? WidgetStateProperty.resolveWith(
+                      (states) => states.contains(WidgetState.focused)
+                          ? BorderSide(color: tvFocusColor(theme), width: 2)
+                          : null,
+                    )
+                  : null,
+            ),
+        onPressed: onPressed,
+        icon: icon,
+        label: label,
+      ),
+    );
+  }
+}
+
 class GlassBackButton extends StatelessWidget {
   final bool autofocus;
   const GlassBackButton({super.key, this.autofocus = false});

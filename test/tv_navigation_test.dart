@@ -399,6 +399,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final selectedProvider = provider == 'webDav' ? 'WebDAV' : 'Google Drive';
+      expect(
+        _hasFocus(find.widgetWithText(GlassActionButton, selectedProvider)),
+        isTrue,
+      );
       final passphrase = _tvField('加密口令（至少 10 字符）');
       for (var i = 0; i < 8 && !_hasFocus(passphrase); i++) {
         await _key(tester, LogicalKeyboardKey.arrowDown);
@@ -434,8 +439,8 @@ void main() {
         'test',
       );
 
-      final upload = find.widgetWithText(FilledButton, '预览并上传');
-      final restore = find.widgetWithText(OutlinedButton, '预览并恢复');
+      final upload = find.widgetWithText(GlassActionButton, '预览并上传');
+      final restore = find.widgetWithText(GlassActionButton, '预览并恢复');
       await _key(tester, LogicalKeyboardKey.arrowDown);
       expect(_hasFocus(restore), isTrue);
       await _key(tester, LogicalKeyboardKey.arrowLeft);

@@ -76,6 +76,18 @@ void main() {
       );
       Future<void> tapText(String text) async {
         final target = find.text(text);
+        if (target.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            target,
+            120,
+            scrollable: find
+                .descendant(
+                  of: find.byType(SyncPage),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
         await tester.ensureVisible(target);
         await tester.pumpAndSettle();
         await tester.tap(target);
@@ -93,6 +105,7 @@ void main() {
       Future<void> restore() async {
         await tapText('预览并恢复');
         await waitFor(find.text('确认恢复？'));
+        expect(find.widgetWithText(GlassActionButton, '确认'), findsOneWidget);
         await tapText('确认');
         await waitFor(find.text('服务器连接已恢复'));
       }
@@ -102,9 +115,11 @@ void main() {
         expect(await iosDriveConfigured(), isTrue);
         expect(
           tester
-              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'iCloud'))
-              .selected,
-          isTrue,
+              .widget<GlassActionButton>(
+                find.widgetWithText(GlassActionButton, 'iCloud'),
+              )
+              .icon,
+          isNotNull,
         );
         await tapText('Google Drive');
         expect(
@@ -116,7 +131,7 @@ void main() {
       }
       await tapText('WebDAV');
       expect(app.preferences.getString('cloudBackup/provider'), 'webDav');
-      expect(find.text('预览并上传'), findsOneWidget);
+      expect(find.widgetWithText(GlassActionButton, '预览并上传'), findsOneWidget);
       await tester.enterText(find.byType(TextField).at(3), passphrase);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await restore();

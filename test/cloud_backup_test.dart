@@ -441,14 +441,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final iCloud = find.widgetWithText(GlassActionButton, 'iCloud');
     expect(
-      tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'iCloud'))
-          .selected,
-      isTrue,
+      find.ancestor(
+        of: iCloud,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.selected == true,
+        ),
+      ),
+      findsOneWidget,
     );
-    expect(find.widgetWithText(ChoiceChip, 'WebDAV'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'Google Drive'), findsNothing);
+    expect(find.widgetWithText(GlassActionButton, 'WebDAV'), findsOneWidget);
+    expect(
+      find.widgetWithText(GlassActionButton, 'Google Drive'),
+      findsNothing,
+    );
     expect(calls, isEmpty);
 
     await tester.tap(find.byType(TvKeyboardTarget));
@@ -460,18 +467,33 @@ void main() {
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    final preview = find.text('预览并上传');
+    final preview = find.widgetWithText(GlassActionButton, '预览并上传');
     await tester.ensureVisible(preview);
-    await tester.tap(preview);
+    final previewFocus = tester.widget<GlassActionButton>(preview).focusNode!;
+    previewFocus.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.text('确认上传？'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(GlassConfirmation),
-        matching: find.text('取消'),
-      ),
+    final cancel = find.descendant(
+      of: find.byType(GlassConfirmation),
+      matching: find.widgetWithText(GlassActionButton, '取消'),
     );
+    expect(cancel, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.byElementPredicate(
+          (element) =>
+              identical(element, FocusManager.instance.primaryFocus?.context),
+        ),
+        matching: cancel,
+      ),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
+    expect(find.byType(GlassConfirmation), findsNothing);
+    expect(previewFocus.hasPrimaryFocus, isTrue);
     expect(calls, ['read']);
   });
 

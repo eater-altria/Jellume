@@ -24,6 +24,8 @@ class _SyncPageState extends State<SyncPage> {
       user = TextEditingController(),
       password = TextEditingController(),
       passphrase = TextEditingController();
+  final uploadFocus = FocusNode(), restoreFocus = FocusNode();
+  FocusNode? previewFocus;
   BackupStore? client;
   late final List<BackupProvider> providers;
   late BackupProvider provider;
@@ -96,10 +98,15 @@ class _SyncPageState extends State<SyncPage> {
         title: Text(context.tr('选择要恢复的备份')),
         children: [
           for (final version in versions)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, version.id),
-              child: Text(
-                '${material.formatFullDate(version.created.toLocal())} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(version.created.toLocal()))}',
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: GlassActionButton(
+                autofocus: TvMode.of(ctx) && version == versions.first,
+                onPressed: () => Navigator.pop(ctx, version.id),
+                label: Text(
+                  '${material.formatFullDate(version.created.toLocal())} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(version.created.toLocal()))}',
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
         ],
@@ -122,6 +129,7 @@ class _SyncPageState extends State<SyncPage> {
   Future<void> sync(bool upload) async {
     if (busy) return;
     final app = AppScope.of(context);
+    if (TvMode.of(context)) previewFocus = upload ? uploadFocus : restoreFocus;
     BackupStore? operation;
     final revision = app.revision;
     final settingsRevision = app.settingsRevision;
@@ -218,13 +226,14 @@ class _SyncPageState extends State<SyncPage> {
             ],
           ),
           actions: [
-            TextButton(
+            GlassActionButton(
+              autofocus: TvMode.of(context),
               onPressed: () => Navigator.pop(context, false),
-              child: Text(context.tr('取消')),
+              label: Text(context.tr('取消')),
             ),
-            FilledButton(
+            GlassActionButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(context.tr('确认')),
+              label: Text(context.tr('确认')),
             ),
           ],
         ),
@@ -311,14 +320,29 @@ class _SyncPageState extends State<SyncPage> {
           busy = false;
           saving = false;
         });
+        restorePreviewFocus();
       }
     }
+  }
+
+  void restorePreviewFocus() {
+    final focus = previewFocus;
+    previewFocus = null;
+    if (focus == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || busy || ModalRoute.of(context)?.isCurrent != true) return;
+      if (focus.context?.mounted == true && focus.canRequestFocus) {
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(focus);
+      }
+    });
   }
 
   @override
   void dispose() {
     checks?.cancel();
     client?.close();
+    uploadFocus.dispose();
+    restoreFocus.dispose();
     directory.dispose();
     user.dispose();
     password.clear();
@@ -339,10 +363,14 @@ class _SyncPageState extends State<SyncPage> {
     final tv = TvMode.of(context);
     final visibility = toggle == null
         ? null
-        : IconButton(
-            tooltip: hidden ? context.tr('显示密码') : context.tr('隐藏密码'),
-            icon: Icon(hidden ? CupertinoIcons.eye : CupertinoIcons.eye_slash),
-            onPressed: busy ? null : toggle,
+        : GlassNavigationButton(
+            child: IconButton(
+              tooltip: hidden ? context.tr('显示密码') : context.tr('隐藏密码'),
+              icon: Icon(
+                hidden ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
+              ),
+              onPressed: busy ? null : toggle,
+            ),
           );
     final field = TextField(
       controller: controller,
@@ -353,7 +381,12 @@ class _SyncPageState extends State<SyncPage> {
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
-        suffixIcon: tv ? null : visibility,
+        suffixIcon: tv || visibility == null
+            ? null
+            : Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(0, 4, 4, 4),
+                child: visibility,
+              ),
       ),
     );
     if (!tv) return field;
@@ -393,14 +426,14 @@ class _SyncPageState extends State<SyncPage> {
           ),
           if (expired)
             Builder(
-              builder: (trigger) => TextButton(
+              builder: (trigger) => GlassActionButton(
                 onPressed: () => ServerForm.show(
                   context,
                   existing: server,
                   loginAsNewDevice: true,
                   trigger: trigger,
                 ),
-                child: Text(context.tr('登录为本机设备')),
+                label: Text(context.tr('登录为本机设备')),
               ),
             ),
         ],
@@ -425,29 +458,35 @@ class _SyncPageState extends State<SyncPage> {
           runSpacing: 4,
           children: [
             for (final item in providers)
-              ChoiceChip(
-                label: Text(providerName(item)),
+              Semantics(
                 selected: provider == item,
-                onSelected:
-                    busy ||
-                        (item == BackupProvider.googleDrive &&
-                            providers.contains(BackupProvider.iCloud) &&
-                            iosDriveAvailable != true)
-                    ? null
-                    : (_) async {
-                        if (provider == item) return;
-                        setState(() {
-                          if (provider == BackupProvider.webDav) {
-                            password.clear();
-                          }
-                          provider = item;
-                          error = null;
-                          status = null;
-                          failures = {};
-                        });
-                        await AppScope.read(context).preferences
-                            .setString('cloudBackup/provider', item.name);
-                      },
+                child: GlassActionButton(
+                  autofocus: TvMode.of(context) && provider == item,
+                  label: Text(providerName(item)),
+                  icon: provider == item
+                      ? const Icon(CupertinoIcons.checkmark, size: 17)
+                      : null,
+                  onPressed:
+                      busy ||
+                          (item == BackupProvider.googleDrive &&
+                              providers.contains(BackupProvider.iCloud) &&
+                              iosDriveAvailable != true)
+                      ? null
+                      : () async {
+                          if (provider == item) return;
+                          setState(() {
+                            if (provider == BackupProvider.webDav) {
+                              password.clear();
+                            }
+                            provider = item;
+                            error = null;
+                            status = null;
+                            failures = {};
+                          });
+                          await AppScope.read(context).preferences
+                              .setString('cloudBackup/provider', item.name);
+                        },
+                ),
               ),
           ],
         ),
@@ -501,31 +540,37 @@ class _SyncPageState extends State<SyncPage> {
           spacing: 12,
           runSpacing: 10,
           children: [
-            FilledButton(
+            GlassActionButton(
+              focusNode: uploadFocus,
               onPressed: busy ? null : () => sync(true),
-              child: Text(context.tr('预览并上传')),
+              label: Text(context.tr('预览并上传')),
             ),
-            OutlinedButton(
+            GlassActionButton(
+              focusNode: restoreFocus,
               onPressed: busy ? null : () => sync(false),
-              child: Text(context.tr('预览并恢复')),
+              label: Text(context.tr('预览并恢复')),
             ),
           ],
         ),
         if (busy && !saving) ...[
           const SizedBox(height: 16),
-          TextButton(
-            onPressed: () {
-              checks?.cancel();
-              checks = null;
-              client?.close();
-              client = null;
-              setState(() {
-                busy = false;
-                status = (StatusKind.info, '已取消同步');
-                error = null;
-              });
-            },
-            child: Text(context.tr('取消')),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: GlassActionButton(
+              onPressed: () {
+                checks?.cancel();
+                checks = null;
+                client?.close();
+                client = null;
+                setState(() {
+                  busy = false;
+                  status = (StatusKind.info, '已取消同步');
+                  error = null;
+                });
+                restorePreviewFocus();
+              },
+              label: Text(context.tr('取消')),
+            ),
           ),
         ],
         if (status != null || error != null)

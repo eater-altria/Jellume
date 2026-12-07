@@ -122,6 +122,8 @@ void main() {
 
       dynamic page() => tester.state(find.byType(PlayerPage));
       PlaybackSession session() => page().session as PlaybackSession;
+      Orientation playerOrientation() =>
+          MediaQuery.orientationOf(tester.element(find.byType(PlayerPage)));
       Finder button(String title) =>
           find.byWidgetPredicate((w) => w is IconButton && w.tooltip == title);
       void expectBufferedTrack() {
@@ -305,10 +307,11 @@ void main() {
       expect(find.textContaining('音量 '), findsOneWidget);
       await capture('player-gesture-volume');
       await tester.tap(button('横竖屏切换'));
-      await wait(
-        () =>
-            MediaQuery.sizeOf(tester.element(find.byType(PlayerPage))).width >
-            MediaQuery.sizeOf(tester.element(find.byType(PlayerPage))).height,
+      await wait(() => playerOrientation() == Orientation.landscape);
+      final landscapeArea = tester.getRect(find.byType(PlaybackGestureSurface));
+      expect(
+        tester.getCenter(find.byType(PlaybackTransportControls)).dx,
+        closeTo(landscapeArea.center.dx, .1),
       );
       await capture('player-switch-landscape');
       await tester.tap(button('更多播放设置'));
@@ -332,7 +335,6 @@ void main() {
       await wait(
         () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
       );
-      final landscapeArea = tester.getRect(find.byType(PlaybackGestureSurface));
       await tester.tap(button('快退 5 秒'));
       await wait(() => (first.player.state.position.inMilliseconds - 15000).abs() < 600);
       await tester.tap(button('快进 20 秒'));
@@ -368,7 +370,7 @@ void main() {
       if (testSystemVolume) {
         expect(await nativeVolume.read(), closeTo(adjustedVolume, .1));
       }
-      expect(page().landscape, true);
+      expect(playerOrientation(), Orientation.landscape);
       expect(page().brightness, isNotNull);
       expect(tester.widget<IconButton>(button('上一个视频')).onPressed, isNotNull);
       expect(

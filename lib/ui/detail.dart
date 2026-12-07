@@ -411,29 +411,14 @@ class _DetailPageState extends State<DetailPage>
                         runSpacing: 10,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Glass(
-                            radius: GlassNavigationButton.diameter / 2,
-                            effect: GlassEffect.navigation,
-                            padding: EdgeInsets.zero,
-                            child: FilledButton.icon(
-                              autofocus: tv && !loading,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                foregroundColor: glassControlForeground(
-                                  Theme.of(context).colorScheme,
-                                ),
-                                minimumSize: const Size(
-                                  0,
-                                  GlassNavigationButton.diameter,
-                                ),
-                              ),
-                              onPressed: loading ? null : () => play(),
-                              icon: const Icon(
-                                CupertinoIcons.play_fill,
-                                size: 17,
-                              ),
-                              label: Text(playLabel),
+                          GlassActionButton(
+                            autofocus: tv && !loading,
+                            onPressed: loading ? null : () => play(),
+                            icon: const Icon(
+                              CupertinoIcons.play_fill,
+                              size: 17,
                             ),
+                            label: Text(playLabel),
                           ),
                           GlassNavigationButton(
                             child: IconButton(
