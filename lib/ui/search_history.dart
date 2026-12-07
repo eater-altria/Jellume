@@ -15,6 +15,7 @@ import 'disconnected_page.dart';
 import 'tv_mode.dart';
 
 part 'tv_search.dart';
+part 'tv_watch_history.dart';
 
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
@@ -156,21 +157,30 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
               active?.userId == server.userId &&
               active?.token == server.token &&
               active?.address == server.address;
-          return GlassRoutePage.withPinnedBackButton(
-            autofocusBack: TvMode.of(context),
-            child: SearchHistoryPage(
-              key: ValueKey(sameAccount),
-              server: sameAccount ? active : null,
-              history: true,
-              series: item,
-            ),
+          final page = SearchHistoryPage(
+            key: ValueKey(sameAccount),
+            server: sameAccount ? active : null,
+            history: true,
+            series: item,
           );
+          return TvMode.of(context)
+              ? _TvSeriesHistoryRoute(child: page)
+              : GlassRoutePage.withPinnedBackButton(child: page);
         },
       ),
     );
   }
 
   Widget results(BuildContext context, BoxConstraints constraints) {
+    if (widget.history && TvMode.of(context)) {
+      return _TvWatchHistoryResults(
+        server: widget.server!,
+        series: widget.series != null,
+        pager: pager!,
+        scroll: scroll,
+        onOpen: (item) => _openItem(context, item),
+      );
+    }
     final items = pager!.items;
     final tv = TvMode.of(context);
     final tvSearch = tv && !widget.history;
@@ -289,6 +299,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
       children: [
         if (!widget.history && TvMode.of(context))
           _TvSearchHeader(controller: query, onSearch: search)
+        else if (widget.history && TvMode.of(context))
+          _TvHistoryTitle(series: widget.series)
         else ...[
           if (!widget.history || pager?.items.isNotEmpty != true)
             if (widget.series case final series?)
