@@ -25,7 +25,7 @@ class DistributionGate extends StatelessWidget {
         : 1.0;
     final theme = Theme.of(context);
     final alignment = tv ? TextAlign.start : TextAlign.center;
-    return Scaffold(
+    final notice = Scaffold(
       body: Ambient(
         child: SafeArea(
           child: Center(
@@ -81,5 +81,7 @@ class DistributionGate extends StatelessWidget {
         ),
       ),
     );
+    // The closed gate replaces the Navigator and its initial focus scope.
+    return tv ? FocusScope(autofocus: true, child: notice) : notice;
   }
 }

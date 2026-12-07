@@ -39,63 +39,64 @@ Future<void> pumpClosedGate(
 
 void main() {
   for (final appleTv in [false, true]) {
+    final platform = appleTv ? 'Apple TV' : 'Android TV';
+    testWidgets('$platform presents a wide static notice', (tester) async {
+      await pumpClosedGate(tester, appleTv: appleTv, androidTv: !appleTv);
+      final card = tester.getRect(find.byType(Glass));
+      final title = find.text('This build is not available');
+      final body = find.textContaining('Please wait for the official release.');
+      expect(card.center, const Offset(640, 360));
+      expect(card.width, greaterThan(900));
+      expect(tester.getTopLeft(title).dx, tester.getTopLeft(body).dx);
+      expect(tester.widget<Text>(title).textAlign, TextAlign.start);
+      expect(tester.widget<Text>(title).style!.fontSize, greaterThan(40));
+      expect(
+        tester.widget<Text>(body).style!.fontSize,
+        greaterThanOrEqualTo(24),
+      );
+      expect(find.byIcon(CupertinoIcons.info_circle), findsNothing);
+      for (final key in [
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowLeft,
+        LogicalKeyboardKey.select,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+      }
+      await tester.binding.handlePopRoute();
+      expect(title, findsOneWidget);
+      expect(find.byType(MobileShell), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
     testWidgets(
-      '${appleTv ? "Apple TV" : "Android TV"} presents a wide static notice',
+      '$platform remote can scroll the notice when large text overflows',
       (tester) async {
-        await pumpClosedGate(tester, appleTv: appleTv, androidTv: !appleTv);
-        final card = tester.getRect(find.byType(Glass));
-        final title = find.text('This build is not available');
-        final body = find.textContaining(
-          'Please wait for the official release.',
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpClosedGate(
+          tester,
+          appleTv: appleTv,
+          androidTv: !appleTv,
+          size: const Size(640, 360),
         );
-        expect(card.center, const Offset(640, 360));
-        expect(card.width, greaterThan(900));
-        expect(tester.getTopLeft(title).dx, tester.getTopLeft(body).dx);
-        expect(tester.widget<Text>(title).textAlign, TextAlign.start);
-        expect(tester.widget<Text>(title).style!.fontSize, greaterThan(40));
-        expect(
-          tester.widget<Text>(body).style!.fontSize,
-          greaterThanOrEqualTo(24),
-        );
-        expect(find.byIcon(CupertinoIcons.info_circle), findsNothing);
-        for (final key in [
-          LogicalKeyboardKey.arrowDown,
-          LogicalKeyboardKey.arrowRight,
-          LogicalKeyboardKey.arrowUp,
-          LogicalKeyboardKey.arrowLeft,
-          LogicalKeyboardKey.select,
-        ]) {
-          await tester.sendKeyEvent(key);
-          await tester.pump();
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable))
+            .position;
+        expect(position.maxScrollExtent, greaterThan(0));
+        for (var i = 0; i < 8; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
         }
-        await tester.binding.handlePopRoute();
-        expect(title, findsOneWidget);
-        expect(find.byType(MobileShell), findsNothing);
+        expect(position.pixels, position.maxScrollExtent);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(position.pixels, lessThan(position.maxScrollExtent));
         expect(tester.takeException(), isNull);
       },
     );
   }
-
-  testWidgets('TV remote can scroll the notice when large text overflows', (
-    tester,
-  ) async {
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await pumpClosedGate(tester, androidTv: true, size: const Size(640, 360));
-    final position = tester
-        .state<ScrollableState>(find.byType(Scrollable))
-        .position;
-    expect(position.maxScrollExtent, greaterThan(0));
-    for (var i = 0; i < 8; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-    }
-    expect(position.pixels, position.maxScrollExtent);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(position.pixels, lessThan(position.maxScrollExtent));
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets('a landscape tablet keeps the compact centered notice', (
     tester,
