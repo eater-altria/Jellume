@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/foundation.dart';
@@ -12,8 +13,22 @@ class PlaybackControlsArea extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) =>
-      SafeArea(minimum: _foldInsets(context), child: child);
+  Widget build(BuildContext context) {
+    final foldInsets = _foldInsets(context);
+    if (foldInsets != EdgeInsets.zero ||
+        TvMode.isTelevision(context) ||
+        MediaQuery.orientationOf(context) != Orientation.landscape) {
+      return SafeArea(minimum: foldInsets, child: child);
+    }
+
+    final padding = MediaQuery.paddingOf(context);
+    return SafeArea(
+      minimum: EdgeInsets.symmetric(
+        horizontal: math.max(padding.left, padding.right),
+      ),
+      child: child,
+    );
+  }
 
   EdgeInsets _foldInsets(BuildContext context) {
     if (kIsWeb ||

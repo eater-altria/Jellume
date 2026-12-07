@@ -447,21 +447,9 @@ class _DetailPageState extends State<DetailPage>
                             ? CupertinoIcons.star_fill
                             : CupertinoIcons.star,
                       );
-                      final playButton = FilledButton.icon(
+                      final playButton = GlassActionButton(
                         key: tv ? ValueKey(loading) : null,
                         autofocus: tv && !loading,
-                        style: tv
-                            ? null
-                            : FilledButton.styleFrom(
-                                backgroundColor: Colors.transparent,
-                                foregroundColor: glassControlForeground(
-                                  Theme.of(context).colorScheme,
-                                ),
-                                minimumSize: const Size(
-                                  0,
-                                  GlassNavigationButton.diameter,
-                                ),
-                              ),
                         onPressed: loading ? null : () => play(),
                         icon: const Icon(CupertinoIcons.play_fill, size: 17),
                         label: Text(playLabel),
@@ -471,15 +459,7 @@ class _DetailPageState extends State<DetailPage>
                         runSpacing: 10,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (tv)
-                            playButton
-                          else
-                            Glass(
-                              radius: GlassNavigationButton.diameter / 2,
-                              effect: GlassEffect.navigation,
-                              padding: EdgeInsets.zero,
-                              child: playButton,
-                            ),
+                          playButton,
                           if (tv)
                             OutlinedButton.icon(
                               onPressed: () => toggleFavorite(item),

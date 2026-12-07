@@ -202,7 +202,37 @@ void main() {
     );
   });
 
-  testWidgets('a flat Duo fold keeps the full safe width', (tester) async {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('$platform centers landscape controls in both rotations', (
+      tester,
+    ) async {
+      const landscape = Size(890, 400);
+      for (final padding in [
+        const EdgeInsets.only(left: 46, bottom: 12),
+        const EdgeInsets.only(right: 46, bottom: 12),
+      ]) {
+        await _pumpLayout(
+          tester,
+          size: landscape,
+          platform: platform,
+          safePadding: padding,
+        );
+        expect(tester.getRect(find.byKey(_video)), Offset.zero & landscape);
+        expect(
+          tester.getRect(find.byKey(_controlsSlot)),
+          const Rect.fromLTRB(46, 0, 844, 388),
+        );
+        expect(
+          tester.getCenter(find.byType(PlaybackTransportControls)).dx,
+          landscape.width / 2,
+        );
+      }
+    });
+  }
+
+  testWidgets('a flat Duo fold keeps controls centered across the display', (
+    tester,
+  ) async {
     const flatFold = DisplayFeature(
       bounds: _bookBounds,
       type: DisplayFeatureType.fold,
@@ -211,7 +241,7 @@ void main() {
     await _pumpLayout(tester, size: _inner, features: const [flatFold]);
     expect(
       tester.getRect(find.byKey(_controlsSlot)),
-      const Rect.fromLTRB(0, 0, 867, 635),
+      const Rect.fromLTRB(84, 0, 867, 635),
     );
   });
 

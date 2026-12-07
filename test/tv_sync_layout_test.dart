@@ -77,16 +77,22 @@ void main() {
     'Android TV changes backup location and returns to the preview trigger on error',
     (tester) async {
       final app = await openBackup(tester, apple: false);
-      expect(hasFocus(find.widgetWithText(ChoiceChip, 'Google Drive')), isTrue);
+      expect(
+        hasFocus(find.widgetWithText(GlassActionButton, 'Google Drive')),
+        isTrue,
+      );
       expect(find.text('iCloud'), findsNothing);
       await press(tester, LogicalKeyboardKey.arrowRight);
-      expect(hasFocus(find.widgetWithText(ChoiceChip, 'WebDAV')), isTrue);
+      expect(
+        hasFocus(find.widgetWithText(GlassActionButton, 'WebDAV')),
+        isTrue,
+      );
       await press(tester, LogicalKeyboardKey.select);
       expect(app.preferences.getString('cloudBackup/provider'), 'webDav');
       final controls = find.byType(TvKeyboardTarget);
       expect(controls, findsNWidgets(4));
-      final upload = find.widgetWithText(FilledButton, '预览并上传');
-      final restore = find.widgetWithText(OutlinedButton, '预览并恢复');
+      final upload = find.widgetWithText(GlassActionButton, '预览并上传');
+      final restore = find.widgetWithText(GlassActionButton, '预览并恢复');
       expect(
         tester.getTopRight(find.text('备份位置')).dx,
         lessThan(tester.getTopLeft(controls.first).dx),
@@ -116,7 +122,10 @@ void main() {
     (tester) async {
       final app = await openBackup(tester, apple: true);
       expect(find.text('Google Drive'), findsNothing);
-      expect(hasFocus(find.widgetWithText(ChoiceChip, 'iCloud')), isTrue);
+      expect(
+        hasFocus(find.widgetWithText(GlassActionButton, 'iCloud')),
+        isTrue,
+      );
       const secret = 'synthetic-passphrase';
       final encrypted = await tester.runAsync(
         () => encryptSnapshot(
@@ -164,7 +173,7 @@ void main() {
       expect(tester.widget<TvKeyboardTarget>(field).controller.text, secret);
       await press(tester, LogicalKeyboardKey.arrowDown);
       await press(tester, LogicalKeyboardKey.arrowDown);
-      final restore = find.widgetWithText(OutlinedButton, '预览并恢复');
+      final restore = find.widgetWithText(GlassActionButton, '预览并恢复');
       expect(hasFocus(restore), isTrue);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       final preview = find.byType(GlassConfirmation);
@@ -181,13 +190,13 @@ void main() {
         hasFocus(
           find.descendant(
             of: preview,
-            matching: find.widgetWithText(TextButton, '取消'),
+            matching: find.widgetWithText(GlassActionButton, '取消'),
           ),
         ),
         isTrue,
       );
       await press(tester, LogicalKeyboardKey.arrowRight);
-      expect(hasFocus(find.widgetWithText(FilledButton, '确认')), isTrue);
+      expect(hasFocus(find.widgetWithText(GlassActionButton, '确认')), isTrue);
       await press(tester, LogicalKeyboardKey.enter);
       expect(preview, findsNothing);
       expect(find.text('服务器连接和设置已恢复'), findsOneWidget);
