@@ -351,57 +351,48 @@ class _BrowsePageState extends State<BrowsePage>
             return _TvBrowsePanel(
               title: context.tr('排序方式'),
               subtitle: widget.title,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        children: [
-                          for (final entry in librarySorts.entries)
-                            _TvOptionSurface(
-                              child: Builder(
-                                builder: (row) => ListTile(
-                                  autofocus: entry.key == sort,
-                                  onFocusChange: (focused) {
-                                    if (focused && entry.key == sort) {
-                                      Scrollable.ensureVisible(
-                                        row,
-                                        alignment: .5,
-                                      );
-                                    }
-                                  },
-                                  selected: entry.key == selectedSort,
-                                  title: Text(context.tr(entry.value)),
-                                  trailing: entry.key == selectedSort
-                                      ? Icon(
-                                          selectedOrder == 'Ascending'
-                                              ? CupertinoIcons.arrow_up
-                                              : CupertinoIcons.arrow_down,
-                                        )
-                                      : null,
-                                  onTap: () => chooseSort(entry.key),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final entry in orders.entries)
-                        ChoiceChip(
-                          selected: entry.key == selectedOrder,
-                          label: Text(context.tr(entry.value)),
-                          onSelected: (_) => chooseOrder(entry.key),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final entry in librarySorts.entries)
+                      _TvOptionSurface(
+                        child: Builder(
+                          builder: (row) => ListTile(
+                            autofocus: entry.key == sort,
+                            onFocusChange: (focused) {
+                              if (focused && entry.key == sort) {
+                                Scrollable.ensureVisible(row, alignment: .5);
+                              }
+                            },
+                            selected: entry.key == selectedSort,
+                            title: Text(context.tr(entry.value)),
+                            trailing: entry.key == selectedSort
+                                ? Icon(
+                                    selectedOrder == 'Ascending'
+                                        ? CupertinoIcons.arrow_up
+                                        : CupertinoIcons.arrow_down,
+                                  )
+                                : null,
+                            onTap: () => chooseSort(entry.key),
+                          ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  done,
-                ],
+                      ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final entry in orders.entries)
+                          ChoiceChip(
+                            selected: entry.key == selectedOrder,
+                            label: Text(context.tr(entry.value)),
+                            onSelected: (_) => chooseOrder(entry.key),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    done,
+                  ],
+                ),
               ),
             );
           }
