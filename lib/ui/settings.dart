@@ -125,16 +125,94 @@ class _SettingFieldState extends State<_SettingField> {
 class SettingsPage extends StatelessWidget {
   final double bottomInset;
   const SettingsPage({super.key, this.bottomInset = 0});
-  Widget row(
+  bool _available(BuildContext context, String group) =>
+      !TvMode.isAppleTv(context) || (group != 'gesture' && group != 'video');
+
+  void _openGroup(BuildContext context, String group) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => SettingsDetail(group: group)),
+    );
+  }
+
+  Widget _tvGrid(BuildContext context) {
+    final groups = settingGroups.entries
+        .where((entry) => _available(context, entry.key))
+        .toList();
+    final theme = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final inset = (bounds.maxWidth * .035).clamp(12.0, 40.0);
+        final gap = (bounds.maxWidth * .024).clamp(12.0, 26.0);
+        final width = bounds.maxWidth - inset * 2;
+        final minWidth = scaler.scale(22) * 6 + 40;
+        final columns = ((width + gap) / (minWidth + gap)).floor().clamp(1, 3);
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                (bounds.maxHeight * .07).clamp(16.0, 52.0),
+                inset,
+                (bounds.maxHeight * .065).clamp(16.0, 48.0),
+              ),
+              sliver: SliverToBoxAdapter(
+                child: Semantics(
+                  header: true,
+                  child: Text(context.tr('设置'), style: theme.headlineLarge),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(inset, 0, inset, bottomInset + gap),
+              sliver: SliverGrid.builder(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: gap,
+                  mainAxisSpacing: gap,
+                  mainAxisExtent: (bounds.maxHeight * .16).clamp(
+                    scaler.scale(22) * 2.8 + 20,
+                    double.infinity,
+                  ),
+                ),
+                itemCount: groups.length,
+                itemBuilder: (_, index) {
+                  final entry = groups[index];
+                  return TvAction(
+                    key: ValueKey(entry.key),
+                    radius: 14,
+                    onPressed: () => _openGroup(context, entry.key),
+                    child: Glass(
+                      radius: 14,
+                      effect: GlassEffect.surface,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          context.tr(entry.value.$1),
+                          style: theme.titleLarge,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _row(
     BuildContext context,
-    String title,
-    IconData icon,
-    Widget Function() destination,
+    MapEntry<String, (String, IconData)> entry,
   ) => ListTile(
     minTileHeight: 54,
     contentPadding: const EdgeInsets.symmetric(horizontal: 18),
     leading: Icon(
-      icon,
+      entry.value.$2,
       size: 25,
       color: Color.lerp(
         Theme.of(context).colorScheme.primary,
@@ -143,7 +221,7 @@ class SettingsPage extends StatelessWidget {
       ),
     ),
     title: Text(
-      title,
+      context.tr(entry.value.$1),
       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
     ),
     trailing: Icon(
@@ -151,14 +229,14 @@ class SettingsPage extends StatelessWidget {
       size: 15,
       color: secondaryText(context),
     ),
-    onTap: () => Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => destination()),
-    ),
+    onTap: () => _openGroup(context, entry.key),
   );
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) =>
+      TvMode.of(context) ? _tvGrid(context) : _mobileList(context);
+
+  Widget _mobileList(BuildContext context) => Center(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 720),
       child: Padding(
@@ -202,14 +280,8 @@ class SettingsPage extends StatelessWidget {
                       divided: true,
                       children: [
                         for (final entry in section.entries)
-                          if (!TvMode.isAppleTv(context) ||
-                              (entry.key != 'gesture' && entry.key != 'video'))
-                            row(
-                              context,
-                              context.tr(entry.value.$1),
-                              entry.value.$2,
-                              () => SettingsDetail(group: entry.key),
-                            ),
+                          if (_available(context, entry.key))
+                            _row(context, entry),
                       ],
                     ),
                     if (!identical(section, _sections.last))
