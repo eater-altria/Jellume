@@ -95,11 +95,49 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     if (controller != null && !loading && error == null) {
       widget.topShelf?.publish(api, heroes, context.strings);
     }
-    final appleTv = TvMode.isAppleTv(context);
     final tv = TvMode.of(context);
     final sections =
         controller?.sections.where((entry) => entry.key != 'resume').toList() ??
         [];
+    final actions = <Widget>[
+      Builder(
+        builder: (trigger) => IconButton(
+          tooltip: context.tr('选择服务器'),
+          onPressed: () => sheet(
+            trigger,
+            SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SheetHeader(context.tr('切换服务器')),
+                  ...app.servers.map(
+                    (s) => ListTile(
+                      leading: ServerIcon(s.protocol),
+                      title: Text(s.name),
+                      subtitle: Text(s.userName),
+                      trailing: s.id == server.id
+                          ? const Icon(CupertinoIcons.checkmark)
+                          : null,
+                      onTap: () {
+                        app.select(s);
+                        Navigator.pop(context);
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+              ),
+            ),
+          ),
+          icon: const Icon(CupertinoIcons.square_stack_3d_up),
+        ),
+      ),
+      IconButton(
+        tooltip: context.tr('搜索'),
+        onPressed: widget.search,
+        icon: const Icon(CupertinoIcons.search),
+      ),
+    ];
     final home = Ambient(
       contentBackground: true,
       image: hero == null ? null : api.artwork(hero, 'Backdrop', 480),
@@ -110,49 +148,29 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
           scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
           slivers: [
             SliverToBoxAdapter(
-              child: PageTitle(
-                context.tr('现在，开始放映'),
-                subtitle: server.name,
-                actions: [
-                  Builder(
-                    builder: (trigger) => IconButton(
-                      tooltip: context.tr('选择服务器'),
-                      onPressed: () => sheet(
-                        trigger,
-                        SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SheetHeader(context.tr('切换服务器')),
-                              ...app.servers.map(
-                                (s) => ListTile(
-                                  leading: ServerIcon(s.protocol),
-                                  title: Text(s.name),
-                                  subtitle: Text(s.userName),
-                                  trailing: s.id == server.id
-                                      ? const Icon(CupertinoIcons.checkmark)
-                                      : null,
-                                  onTap: () {
-                                    app.select(s);
-                                    Navigator.pop(context);
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 18),
-                            ],
+              child: tv
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              server.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(color: secondaryText(context)),
+                            ),
                           ),
-                        ),
+                          ...actions,
+                        ],
                       ),
-                      icon: const Icon(CupertinoIcons.square_stack_3d_up),
+                    )
+                  : PageTitle(
+                      context.tr('现在，开始放映'),
+                      subtitle: server.name,
+                      actions: actions,
                     ),
-                  ),
-                  IconButton(
-                    tooltip: context.tr('搜索'),
-                    onPressed: widget.search,
-                    icon: const Icon(CupertinoIcons.search),
-                  ),
-                ],
-              ),
             ),
             if (error != null)
               SliverToBoxAdapter(
@@ -172,7 +190,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
             if (heroes.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, tv ? 12 : 24),
                   child: HeroCarousel(
                     server: server,
                     items: heroes,
@@ -201,41 +219,52 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                       padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
                       child: Text(
                         context.tr('我的媒体'),
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: tv
+                            ? Theme.of(context).textTheme.headlineSmall
+                            : const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w600,
+                              ),
                       ),
                     ),
-                    SizedBox(
-                      height: appleTv ? 150 : 116,
-                      child: ListView.separated(
-                        scrollCacheExtent: tv
-                            ? const ScrollCacheExtent.viewport(.5)
-                            : null,
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        scrollDirection: Axis.horizontal,
-                        itemCount: libraries.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (context, i) {
-                          final lib = libraries[i];
-                          final image = app.flag('showPreviewImage')
-                              ? api.artwork(lib)
-                              : null;
-                          return LibraryTile(
-                            server: server,
-                            library: lib,
-                            items: rows[lib.id]?.items ?? const [],
-                            cover: image,
-                            onTap: () => openMedia(
-                              context,
-                              server,
-                              lib,
-                              libraryRoot: true,
-                            ),
-                          );
-                        },
-                      ),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = tv
+                            ? _tvShelfCardWidth(constraints.maxWidth)
+                            : 188.0;
+                        return SizedBox(
+                          height: tv ? width * 9 / 16 : 116,
+                          child: ListView.separated(
+                            scrollCacheExtent: tv
+                                ? const ScrollCacheExtent.viewport(.5)
+                                : null,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            scrollDirection: Axis.horizontal,
+                            itemCount: libraries.length,
+                            separatorBuilder: (_, _) =>
+                                SizedBox(width: tv ? _tvShelfGap : 12),
+                            itemBuilder: (context, i) {
+                              final lib = libraries[i];
+                              final image = app.flag('showPreviewImage')
+                                  ? api.artwork(lib)
+                                  : null;
+                              return LibraryTile(
+                                width: width,
+                                server: server,
+                                library: lib,
+                                items: rows[lib.id]?.items ?? const [],
+                                cover: image,
+                                onTap: () => openMedia(
+                                  context,
+                                  server,
+                                  lib,
+                                  libraryRoot: true,
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 24),
                   ],
@@ -397,7 +426,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final size = MediaQuery.sizeOf(context);
-    final appleTv = TvMode.isAppleTv(context);
+    final tv = TvMode.of(context);
     final compact = size.width > size.height && size.height < 600;
     final item = widget.items[index];
     final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
@@ -406,7 +435,39 @@ class _HeroCarouselState extends State<HeroCarousel> {
       item.localizedSubtitle(context.strings),
       if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
     ].where((s) => s.isNotEmpty).join('  ');
-    const radius = 30.0;
+    final radius = tv ? 18.0 : 30.0;
+    final dotColor = tv
+        ? Colors.white
+        : Theme.of(context).colorScheme.onSurface;
+    final inactiveDotColor = dotColor.withValues(
+      alpha: MediaQuery.highContrastOf(context) ? .65 : .42,
+    );
+    final dots = Semantics(
+      container: true,
+      label: MaterialLocalizations.of(context)
+          .tabLabel(tabIndex: index + 1, tabCount: widget.items.length),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (var i = 0; i < widget.items.length; i++)
+            SizedBox(
+              width: 15,
+              height: 12,
+              child: Center(
+                child: Container(
+                  width: i == index ? 8 : 6,
+                  height: i == index ? 8 : 6,
+                  decoration: BoxDecoration(
+                    color: i == index ? dotColor : inactiveDotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
     final artwork = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Stack(
@@ -426,89 +487,111 @@ class _HeroCarouselState extends State<HeroCarousel> {
               ),
             ),
           ),
-          const Positioned.fill(
+          Positioned.fill(
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [.18, .65, 1],
-                    colors: [
-                      Colors.transparent,
-                      Color(0x5a101a2c),
-                      Color(0xf0122031),
+                  gradient: tv
+                      ? const LinearGradient(
+                          begin: AlignmentDirectional.centerStart,
+                          end: AlignmentDirectional.centerEnd,
+                          colors: [
+                            Color(0xf0122031),
+                            Color(0xb5101a2c),
+                            Color(0x33101a2c),
+                          ],
+                          stops: [0, .53, 1],
+                        )
+                      : const LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [.18, .65, 1],
+                          colors: [
+                            Colors.transparent,
+                            Color(0x5a101a2c),
+                            Color(0xf0122031),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ),
+          if (tv)
+            IgnorePointer(
+              child: _TvHeroCaption(
+                title: item.localizedName(context.strings),
+                metadata: metadata,
+              ),
+            )
+          else
+            IgnorePointer(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: compact
+                      ? 170
+                      : (size.height * .36).clamp(210.0, 420.0),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 16 : 20,
+                    vertical: compact ? 8 : 14,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.tr('为你精选'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.only(top: compact ? 4 : 18),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.localizedName(context.strings),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: compact ? 23 : 29,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                              ),
+                            ),
+                            if (metadata.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  metadata,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
-          ),
-          IgnorePointer(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: compact
-                    ? (appleTv ? 200 : 170)
-                    : (size.height * (appleTv ? .43 : .36)).clamp(
-                        210.0,
-                        appleTv ? 500.0 : 420.0,
-                      ),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: compact ? 16 : 20,
-                  vertical: compact ? 8 : 14,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.tr('为你精选'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.only(top: compact ? 4 : 18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.localizedName(context.strings),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: compact ? 23 : 29,
-                              fontWeight: FontWeight.w600,
-                              height: 1.2,
-                            ),
-                          ),
-                          if (metadata.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                metadata,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          if (tv)
+            PositionedDirectional(
+              end: 18,
+              bottom: 12,
+              child: IgnorePointer(child: dots),
             ),
-          ),
         ],
       ),
     );
@@ -520,15 +603,11 @@ class _HeroCarouselState extends State<HeroCarousel> {
         child: artwork,
       ),
     );
-    final dotColor = Theme.of(context).colorScheme.onSurface;
-    final inactiveDotColor = dotColor.withValues(
-      alpha: MediaQuery.highContrastOf(context) ? .65 : .42,
-    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (TvMode.of(context))
+        if (tv)
           Focus(
             canRequestFocus: false,
             onKeyEvent: handleDirection,
@@ -537,37 +616,76 @@ class _HeroCarouselState extends State<HeroCarousel> {
           )
         else
           card,
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Semantics(
-            container: true,
-            label: MaterialLocalizations.of(context)
-                .tabLabel(tabIndex: index + 1, tabCount: widget.items.length),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < widget.items.length; i++)
-                  SizedBox(
-                    width: 15,
-                    height: 12,
-                    child: Center(
-                      child: Container(
-                        width: i == index ? 8 : 6,
-                        height: i == index ? 8 : 6,
-                        decoration: BoxDecoration(
-                          color: i == index ? dotColor : inactiveDotColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
+        if (!tv) Padding(padding: const EdgeInsets.only(top: 10), child: dots),
       ],
     );
   }
+}
+
+class _TvHeroCaption extends StatelessWidget {
+  const _TvHeroCaption({required this.title, required this.metadata});
+
+  final String title, metadata;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final secondary = text.titleMedium?.copyWith(color: Colors.white70);
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: (MediaQuery.sizeOf(context).height * .39).clamp(
+          180.0,
+          440.0,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(32, 24, 32, 36),
+        child: FractionallySizedBox(
+          widthFactor: .78,
+          alignment: AlignmentDirectional.centerStart,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(context.tr('为你精选'), style: secondary),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.displaySmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (metadata.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  metadata,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: secondary,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _tvShelfGap = 20.0;
+
+// Four landscape cards across a standard TV content pane, after the rail.
+double _tvShelfCardWidth(double viewport, {bool portrait = false}) {
+  final usable = viewport - 40;
+  final columns = (usable / (portrait ? 145 : 190)).floor().clamp(
+    1,
+    portrait ? 6 : 4,
+  );
+  return (usable - (columns - 1) * _tvShelfGap) / columns;
 }
 
 class MediaSection extends StatefulWidget {
@@ -612,16 +730,17 @@ class _MediaSectionState extends State<MediaSection> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.pager,
-    builder: (context, _) => _section(context),
+    builder: (context, _) => LayoutBuilder(builder: _section),
   );
 
-  Widget _section(BuildContext context) {
+  Widget _section(BuildContext context, BoxConstraints constraints) {
     final pager = widget.pager;
     final tv = TvMode.of(context);
-    final appleTv = TvMode.isAppleTv(context);
-    final cardWidth = widget.landscape
-        ? (appleTv ? 312.0 : (tv ? 252.0 : 235.0))
-        : (appleTv ? 205.0 : (tv ? 160.0 : 130.0));
+    final cardWidth = tv
+        ? _tvShelfCardWidth(constraints.maxWidth, portrait: !widget.landscape)
+        : widget.landscape
+        ? 235.0
+        : 130.0;
     if (!pager.loading && pager.error == null && pager.items.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -631,16 +750,18 @@ class _MediaSectionState extends State<MediaSection> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+            padding: EdgeInsets.fromLTRB(20, 0, tv ? 20 : 12, 8),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     widget.title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: tv
+                        ? Theme.of(context).textTheme.headlineSmall
+                        : const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w600,
+                          ),
                   ),
                 ),
                 TextButton(
@@ -658,7 +779,9 @@ class _MediaSectionState extends State<MediaSection> {
                   ),
                   child: Text(
                     context.tr('查看全部'),
-                    style: TextStyle(fontSize: 12),
+                    style: tv
+                        ? Theme.of(context).textTheme.labelLarge
+                        : const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
@@ -694,7 +817,8 @@ class _MediaSectionState extends State<MediaSection> {
                 itemCount:
                     pager.items.length +
                     (pager.complete || pager.refreshing ? 0 : 1),
-                separatorBuilder: (_, _) => const SizedBox(width: 13),
+                separatorBuilder: (_, _) =>
+                    SizedBox(width: tv ? _tvShelfGap : 13),
                 itemBuilder: (context, i) => i == pager.items.length
                     ? SizedBox(width: 130, child: PagerFooter(pager: pager))
                     : SizedBox(
@@ -725,10 +849,12 @@ class LibraryTile extends StatelessWidget {
   final MediaItem library;
   final List<MediaItem> items;
   final String? cover;
+  final double width;
   final VoidCallback onTap;
   const LibraryTile({
     super.key,
     required this.server,
+    this.width = 188,
     required this.library,
     required this.items,
     required this.cover,
@@ -793,7 +919,7 @@ class LibraryTile extends StatelessWidget {
       child: PressableCard(
         onTap: onTap,
         child: SizedBox(
-          width: TvMode.isAppleTv(context) ? 240 : 188,
+          width: width,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(22),
             child: Stack(
