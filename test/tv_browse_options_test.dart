@@ -42,6 +42,13 @@ Future<FixtureApp> _openLibrary(
   return app;
 }
 
+Finder get _filterTrigger => find.ancestor(
+  of: find.text('筛选'),
+  matching: find.byWidgetPredicate(
+    (widget) => widget is ButtonStyleButton || widget is ActionChip,
+  ),
+);
+
 bool _focused(Finder target) {
   final focused = FocusManager.instance.primaryFocus?.context;
   return find
@@ -74,7 +81,7 @@ void main() {
     'TV filter search restores focus and applies only on confirmation',
     (tester) async {
       final app = await _openLibrary(tester);
-      final trigger = find.widgetWithText(ActionChip, '筛选');
+      final trigger = _filterTrigger;
       final search = find.byType(TvKeyboardTarget);
       final year = find.widgetWithText(FilterChip, '2026');
       await _openFrom(tester, trigger);
@@ -137,7 +144,7 @@ void main() {
           'Years': <int>[],
         };
       await _openLibrary(tester, fixture: fixture);
-      await _openFrom(tester, find.widgetWithText(ActionChip, '筛选'));
+      await _openFrom(tester, _filterTrigger);
       await _key(tester, down);
       await _key(tester, down);
       expect(_focused(find.widgetWithText(ListTile, '类型与风格')), isTrue);
@@ -164,6 +171,7 @@ void main() {
       final app = await _openLibrary(tester);
       final trigger = find.byWidgetPredicate(
         (widget) =>
+            widget is Tooltip && widget.message == '排序方式' ||
             widget is ActionChip && widget.tooltip == '排序方式' ||
             widget is IconButton && widget.tooltip == '排序方式',
       );
