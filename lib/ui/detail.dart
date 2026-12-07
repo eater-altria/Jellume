@@ -234,112 +234,124 @@ class _DetailPageState extends State<DetailPage>
     final size = MediaQuery.sizeOf(context);
     final tv = TvMode.of(context);
     final appleTv = TvMode.isAppleTv(context);
-    final episodeWidth = appleTv ? 300.0 : 235.0;
+    final episodeWidth = tv
+        ? (size.width * .18).clamp(164.0, appleTv ? 320.0 : 288.0)
+        : 235.0;
+    final personWidth = tv ? (size.width * .16).clamp(142.0, 260.0) : null;
+    final tvInset = (size.width * .055 - 20).clamp(0.0, double.infinity);
     final similarWidth = appleTv ? 178.0 : 130.0;
     final compact = size.width > size.height && size.height < 600;
     final bodyMargin = EdgeInsets.symmetric(
-      horizontal: ((size.width - (appleTv ? 1080 : 840)) / 2).clamp(
-        0.0,
-        double.infinity,
-      ),
+      horizontal: tv
+          ? tvInset
+          : ((size.width - 840) / 2).clamp(0.0, double.infinity),
     );
     final content = CustomScrollView(
       controller: tv ? _scroll : null,
-      scrollBehavior: _DetailScrollBehavior(ScrollConfiguration.of(context)),
+      scrollBehavior: tv
+          ? null
+          : _DetailScrollBehavior(ScrollConfiguration.of(context)),
       scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
       slivers: [
-        SliverAppBar(
-          pinned: true,
-          forceMaterialTransparency: true,
-          backgroundColor: Colors.transparent,
-          systemOverlayStyle:
-              (isDark(context)
-                      ? SystemUiOverlayStyle.light
-                      : SystemUiOverlayStyle.dark)
-                  .copyWith(statusBarColor: Colors.transparent),
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          toolbarHeight: 60,
-          automaticallyImplyLeading: false,
-          expandedHeight: hasArtwork && compact
-              ? ((size.height - padding.vertical) * .27).clamp(60.0, 130.0)
-              : backdrop != null
-              ? (size.height * .8).clamp(60.0, size.width < 600 ? 340.0 : 440.0)
-              : logo != null
-              ? 178
-              : null,
-          flexibleSpace: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (hasArtwork)
-                FlexibleSpaceBar(
-                  // Keep the feathered bottom edge attached to the body as the header shrinks.
-                  collapseMode: CollapseMode.pin,
-                  background: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (backdrop != null)
-                        ShaderMask(
-                          shaderCallback: (rect) => const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: [.44, .76, 1],
-                            colors: [
-                              Colors.white,
-                              Color(0x99ffffff),
-                              Colors.transparent,
-                            ],
-                          ).createShader(rect),
-                          blendMode: BlendMode.dstIn,
-                          child: Artwork(url: backdrop),
-                        ),
-                      if (logo != null)
-                        Positioned(
-                          left: padding.left + 24,
-                          right: padding.right + 24,
-                          bottom: 24,
-                          height: compact ? 40 : 90,
-                          child: Artwork(
-                            url: logo,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.centerLeft,
-                            fallback: const SizedBox.shrink(),
+        if (!tv)
+          SliverAppBar(
+            pinned: true,
+            forceMaterialTransparency: true,
+            backgroundColor: Colors.transparent,
+            systemOverlayStyle:
+                (isDark(context)
+                        ? SystemUiOverlayStyle.light
+                        : SystemUiOverlayStyle.dark)
+                    .copyWith(statusBarColor: Colors.transparent),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            toolbarHeight: 60,
+            automaticallyImplyLeading: false,
+            expandedHeight: hasArtwork && compact
+                ? ((size.height - padding.vertical) * .27).clamp(60.0, 130.0)
+                : backdrop != null
+                ? (size.height * .8).clamp(
+                    60.0,
+                    size.width < 600 ? 340.0 : 440.0,
+                  )
+                : logo != null
+                ? 178
+                : null,
+            flexibleSpace: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (hasArtwork)
+                  FlexibleSpaceBar(
+                    // Keep the feathered bottom edge attached to the body as the header shrinks.
+                    collapseMode: CollapseMode.pin,
+                    background: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (backdrop != null)
+                          ShaderMask(
+                            shaderCallback: (rect) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: [.44, .76, 1],
+                              colors: [
+                                Colors.white,
+                                Color(0x99ffffff),
+                                Colors.transparent,
+                              ],
+                            ).createShader(rect),
+                            blendMode: BlendMode.dstIn,
+                            child: Artwork(url: backdrop),
                           ),
-                        ),
-                    ],
+                        if (logo != null)
+                          Positioned(
+                            left: padding.left + 24,
+                            right: padding.right + 24,
+                            bottom: 24,
+                            height: compact ? 40 : 90,
+                            child: Artwork(
+                              url: logo,
+                              fit: BoxFit.contain,
+                              alignment: Alignment.centerLeft,
+                              fallback: const SizedBox.shrink(),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: padding.top + 16,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          surface.withValues(alpha: .65),
-                          surface.withValues(alpha: 0),
-                        ],
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: padding.top + 16,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            surface.withValues(alpha: .65),
+                            surface.withValues(alpha: 0),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         SliverSafeArea(
           minimum: bodyMargin,
           top: false,
           bottom: false,
           sliver: SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: _DetailHeaderLayout(
+              artwork: tv && app.flag('showPreviewImage')
+                  ? backdrop ?? api.artwork(item, 'Thumb', 1280)
+                  : null,
+              logo: logo,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -356,15 +368,29 @@ class _DetailPageState extends State<DetailPage>
                       ),
                       child: Text(item.seriesName),
                     ),
-                  SelectableText(
-                    item.localizedName(context.strings),
-                    style: TextStyle(
-                      fontSize: compact ? 23 : 29,
-                      fontWeight: FontWeight.w600,
-                      height: 1.25,
-                      letterSpacing: -.7,
+                  if (tv)
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        item.localizedName(context.strings),
+                        style: Theme.of(context).textTheme.headlineLarge
+                            ?.copyWith(
+                              fontSize: (size.width * .043).clamp(32.0, 64.0),
+                              fontWeight: FontWeight.w600,
+                              height: 1.12,
+                            ),
+                      ),
+                    )
+                  else
+                    SelectableText(
+                      item.localizedName(context.strings),
+                      style: TextStyle(
+                        fontSize: compact ? 23 : 29,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                        letterSpacing: -.7,
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 10,
@@ -380,10 +406,17 @@ class _DetailPageState extends State<DetailPage>
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      Text(
-                        item.localizedSubtitle(context.strings),
-                        style: TextStyle(color: secondaryText(context)),
-                      ),
+                      if (!tv ||
+                          item.localizedSubtitle(context.strings).isNotEmpty)
+                        Text(
+                          item.localizedSubtitle(context.strings),
+                          style: TextStyle(color: secondaryText(context)),
+                        ),
+                      if (tv && item.genres.isNotEmpty)
+                        Text(
+                          item.genres.join(' · '),
+                          style: TextStyle(color: secondaryText(context)),
+                        ),
                       if (string(item.data['OfficialRating']).isNotEmpty)
                         Text(
                           string(item.data['OfficialRating']),
@@ -406,18 +439,20 @@ class _DetailPageState extends State<DetailPage>
                               ),
                             ])
                           : context.tr('播放');
-                      final controls = Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Glass(
-                            radius: GlassNavigationButton.diameter / 2,
-                            effect: GlassEffect.navigation,
-                            padding: EdgeInsets.zero,
-                            child: FilledButton.icon(
-                              autofocus: tv && !loading,
-                              style: FilledButton.styleFrom(
+                      final favoriteLabel = item.favorite
+                          ? context.tr('取消收藏')
+                          : context.tr('收藏');
+                      final favoriteIcon = Icon(
+                        item.favorite
+                            ? CupertinoIcons.star_fill
+                            : CupertinoIcons.star,
+                      );
+                      final playButton = FilledButton.icon(
+                        key: tv ? ValueKey(loading) : null,
+                        autofocus: tv && !loading,
+                        style: tv
+                            ? null
+                            : FilledButton.styleFrom(
                                 backgroundColor: Colors.transparent,
                                 foregroundColor: glassControlForeground(
                                   Theme.of(context).colorScheme,
@@ -427,29 +462,40 @@ class _DetailPageState extends State<DetailPage>
                                   GlassNavigationButton.diameter,
                                 ),
                               ),
-                              onPressed: loading ? null : () => play(),
-                              icon: const Icon(
-                                CupertinoIcons.play_fill,
-                                size: 17,
-                              ),
-                              label: Text(playLabel),
+                        onPressed: loading ? null : () => play(),
+                        icon: const Icon(CupertinoIcons.play_fill, size: 17),
+                        label: Text(playLabel),
+                      );
+                      final controls = Wrap(
+                        spacing: tv ? 12 : 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (tv)
+                            playButton
+                          else
+                            Glass(
+                              radius: GlassNavigationButton.diameter / 2,
+                              effect: GlassEffect.navigation,
+                              padding: EdgeInsets.zero,
+                              child: playButton,
                             ),
-                          ),
-                          GlassNavigationButton(
-                            child: IconButton(
-                              tooltip: item.favorite
-                                  ? context.tr('取消收藏')
-                                  : context.tr('收藏'),
-                              onPressed: favoriteRequest == null
-                                  ? () => toggleFavorite(item)
-                                  : null,
-                              icon: Icon(
-                                item.favorite
-                                    ? CupertinoIcons.star_fill
-                                    : CupertinoIcons.star,
+                          if (tv)
+                            OutlinedButton.icon(
+                              onPressed: () => toggleFavorite(item),
+                              icon: favoriteIcon,
+                              label: Text(favoriteLabel),
+                            )
+                          else
+                            GlassNavigationButton(
+                              child: IconButton(
+                                tooltip: favoriteLabel,
+                                onPressed: favoriteRequest == null
+                                    ? () => toggleFavorite(item)
+                                    : null,
+                                icon: favoriteIcon,
                               ),
                             ),
-                          ),
                           GlassNavigationButton(
                             child: Builder(
                               builder: (trigger) => IconButton(
@@ -508,7 +554,7 @@ class _DetailPageState extends State<DetailPage>
                         onChanged: (v) => setState(() => sourceId = v),
                       ),
                     ),
-                  if (item.genres.isNotEmpty)
+                  if (!tv && item.genres.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 16),
                       child: Text(
@@ -694,13 +740,14 @@ class _DetailPageState extends State<DetailPage>
                 onAll: (trigger) =>
                     showPeople(trigger, item.people, widget.server),
                 child: SizedBox(
-                  height: PersonCard.extent(context),
+                  height: PersonCard.extent(context, shelfWidth: personWidth),
                   child: ListView.separated(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
                     itemCount: item.people.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 14),
                     itemBuilder: (context, i) => PersonCard(
+                      shelfWidth: personWidth,
                       person: item.people[i],
                       server: widget.server,
                     ),
@@ -810,7 +857,37 @@ class _DetailPageState extends State<DetailPage>
         SliverToBoxAdapter(child: SizedBox(height: 32 + padding.bottom)),
       ],
     );
-    final page = Scaffold(
+    if (tv) {
+      return Scaffold(
+        body: Ambient.detail(
+          image: backdrop,
+          child: TvScrollNavigation(
+            controller: _scroll,
+            child: SafeArea(
+              // Each shelf already accounts for the horizontal safe area.
+              left: false,
+              right: false,
+              bottom: false,
+              child: Column(
+                children: [
+                  SafeArea(
+                    top: false,
+                    bottom: false,
+                    minimum: EdgeInsets.symmetric(horizontal: tvInset),
+                    child: const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 6, 20, 4),
+                      child: Row(children: [GlassBackButton()]),
+                    ),
+                  ),
+                  Expanded(child: content),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Scaffold(
       body: _DetailBackdropScope(
         image: backdrop,
         child: Stack(
@@ -834,7 +911,84 @@ class _DetailPageState extends State<DetailPage>
         ),
       ),
     );
-    return tv ? TvScrollNavigation(controller: _scroll, child: page) : page;
+  }
+}
+
+class _DetailHeaderLayout extends StatelessWidget {
+  const _DetailHeaderLayout({
+    required this.artwork,
+    required this.logo,
+    required this.child,
+  });
+
+  final String? artwork, logo;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvMode.of(context) || (artwork == null && logo == null)) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: child,
+      );
+    }
+    final visual = ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: AspectRatio(
+        aspectRatio: 1.6,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (artwork != null) Artwork(url: artwork),
+            if (logo != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Align(
+                  alignment: artwork == null
+                      ? Alignment.center
+                      : Alignment.bottomLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: artwork == null ? .78 : .54,
+                    heightFactor: artwork == null ? .65 : .28,
+                    child: Artwork(
+                      url: logo,
+                      fit: BoxFit.contain,
+                      fallback: const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 560) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [child, const SizedBox(height: 16), visual],
+            );
+          }
+          final imageWidth = constraints.maxWidth * .41;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: imageWidth / 1.6),
+                  child: Align(alignment: Alignment.centerLeft, child: child),
+                ),
+              ),
+              const SizedBox(width: 32),
+              SizedBox(width: imageWidth, child: visual),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -1002,12 +1156,19 @@ class _DetailSection extends StatelessWidget {
 class PersonCard extends StatelessWidget {
   final Json person;
   final Server server;
-  static double extent(BuildContext context) {
+  final double? shelfWidth;
+  static double extent(BuildContext context, {double? shelfWidth}) {
     final scaler = MediaQuery.textScalerOf(context);
-    return 96 + 3 * scaler.scale(12) + 1.5 * scaler.scale(10);
+    final imageHeight = shelfWidth == null ? 78.0 : shelfWidth / 1.65;
+    return imageHeight + 18 + 3 * scaler.scale(12) + 1.5 * scaler.scale(10);
   }
 
-  const PersonCard({super.key, required this.person, required this.server});
+  const PersonCard({
+    super.key,
+    required this.person,
+    required this.server,
+    this.shelfWidth,
+  });
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.flag('showPreviewImage'))!;
@@ -1027,13 +1188,19 @@ class PersonCard extends StatelessWidget {
         ),
       ),
       child: SizedBox(
-        width: 88,
+        width: shelfWidth ?? 88,
         child: Column(
+          crossAxisAlignment: shelfWidth == null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 78,
-              height: 78,
-              child: ClipOval(
+              width: shelfWidth ?? 78,
+              height: shelfWidth == null ? 78 : shelfWidth! / 1.65,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  shelfWidth == null ? 39 : 12,
+                ),
                 child: Artwork(
                   url:
                       app.flag('showPreviewImage') &&
@@ -1044,7 +1211,9 @@ class PersonCard extends StatelessWidget {
                               string(person['Id']),
                               'Primary',
                               tag: person['PrimaryImageTag'],
-                              width: 180,
+                              width: shelfWidth == null
+                                  ? 180
+                                  : (shelfWidth! * 2).ceil(),
                             )
                       : null,
                   fallback: ColoredBox(
@@ -1063,7 +1232,9 @@ class PersonCard extends StatelessWidget {
             Text(
               string(person['Name']),
               maxLines: 2,
-              textAlign: TextAlign.center,
+              textAlign: shelfWidth == null
+                  ? TextAlign.center
+                  : TextAlign.start,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12),
             ),
