@@ -439,7 +439,7 @@ class _BrowsePageState extends State<BrowsePage>
     super.dispose();
   }
 
-  Widget facetBody() {
+  Widget facetBody({required double inset, required bool tv}) {
     if (facetLoading && facets == null) {
       return const SliverFillRemaining(
         hasScrollBody: false,
@@ -469,10 +469,10 @@ class _BrowsePageState extends State<BrowsePage>
             ),
           )
         : SliverPadding(
-            padding: const EdgeInsets.all(18),
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: 18),
             sliver: SliverGrid.builder(
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 200,
+                maxCrossAxisExtent: tv ? 290 : 200,
                 mainAxisExtent:
                     40 + MediaQuery.textScalerOf(context).scale(16) * 3,
                 crossAxisSpacing: 12,
@@ -499,6 +499,9 @@ class _BrowsePageState extends State<BrowsePage>
                       alignment: Alignment.centerLeft,
                       child: Text(
                         values[index],
+                        style: tv
+                            ? Theme.of(context).textTheme.titleMedium
+                            : null,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -556,7 +559,130 @@ class _BrowsePageState extends State<BrowsePage>
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
     final topInset = widget.isLatest ? MediaQuery.paddingOf(context).top : 0.0;
     final surface = Theme.of(context).colorScheme.surface;
-    final header = FadingHeaderSliver(
+    final tv = TvMode.of(context);
+    final inset = tv
+        ? (MediaQuery.sizeOf(context).width * .05).clamp(24.0, 96.0)
+        : _gridPadding;
+    Widget viewMenu(Widget? child, {Widget? icon}) => PopupMenuButton<String>(
+      popUpAnimationStyle: TvMode.animationStyleOf(context),
+      tooltip: context.tr('视图'),
+      initialValue: view,
+      onSelected: selectView,
+      itemBuilder: (_) => [
+        for (final entry in views.entries)
+          CheckedPopupMenuItem(
+            value: entry.key,
+            checked: view == entry.key,
+            child: Text(entry.value),
+          ),
+      ],
+      child: child,
+      icon: icon,
+    );
+    final facetField =
+        facetMode && facetError == null && (!facetLoading || facets != null)
+        ? _filterSearchField(
+            context,
+            key: ValueKey(view),
+            controller: facetSearch,
+            label: context.tr('搜索类型或标签'),
+            onChanged: (_) => setState(() {}),
+          )
+        : null;
+    Widget tvHeader() => SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(inset, 16, inset, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      widget.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.headlineLarge,
+                    ),
+                  ),
+                ),
+                if (!facetMode && page?.total != null) ...[
+                  const SizedBox(width: 20),
+                  Text(
+                    context.tr('{0} 项', [page!.total]),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(color: secondaryText(context)),
+                  ),
+                ],
+              ],
+            ),
+            if (widget.fetch == null) ...[
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Material(
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
+                    child: viewMenu(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              views[view]!,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(width: 8),
+                            const Icon(CupertinoIcons.chevron_down, size: 16),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (widget.container != null)
+                    Builder(
+                      builder: (trigger) => OutlinedButton.icon(
+                        icon: const Icon(CupertinoIcons.slider_horizontal_3),
+                        label: Text(context.tr('筛选')),
+                        onPressed: () => selectFilters(trigger),
+                      ),
+                    ),
+                  Builder(
+                    builder: (trigger) => Tooltip(
+                      message: context.tr('排序方式'),
+                      child: OutlinedButton.icon(
+                        icon: Icon(
+                          order == 'Ascending'
+                              ? CupertinoIcons.arrow_up
+                              : CupertinoIcons.arrow_down,
+                        ),
+                        label: Text(context.tr(librarySorts[sort]!)),
+                        onPressed: () => selectSort(trigger),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (facetField != null) ...[
+              const SizedBox(height: 16),
+              facetField,
+              if (facetLoading) const LinearProgressIndicator(),
+            ],
+          ],
+        ),
+      ),
+    );
+    Widget mobileHeader() => FadingHeaderSliver(
       fadeDistance: topInset + GlassNavigationButton.diameter + 12,
       child: Column(
         children: [
@@ -619,23 +745,8 @@ class _BrowsePageState extends State<BrowsePage>
                               onPressed: () => selectSort(trigger),
                             ),
                     ),
-                    PopupMenuButton<String>(
-                      popUpAnimationStyle: TvMode.animationStyleOf(context),
-                      tooltip: context.tr('视图'),
-                      initialValue: view,
-                      onSelected: selectView,
-                      itemBuilder: (_) => [
-                        for (final entry in views.entries)
-                          CheckedPopupMenuItem(
-                            value: entry.key,
-                            checked: view == entry.key,
-                            child: Text(entry.value),
-                          ),
-                      ],
-                      icon: compactTools
-                          ? const Icon(CupertinoIcons.square_grid_2x2)
-                          : null,
-                      child: compactTools
+                    viewMenu(
+                      compactTools
                           ? null
                           : Chip(
                               label: Text(views[view]!),
@@ -644,6 +755,9 @@ class _BrowsePageState extends State<BrowsePage>
                                 size: 14,
                               ),
                             ),
+                      icon: compactTools
+                          ? const Icon(CupertinoIcons.square_grid_2x2)
+                          : null,
                     ),
                   ],
                 ),
@@ -661,23 +775,34 @@ class _BrowsePageState extends State<BrowsePage>
                 ),
               ),
             ),
-          if (facetMode &&
-              facetError == null &&
-              (!facetLoading || facets != null)) ...[
+          if (facetField != null) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-              child: _filterSearchField(
-                context,
-                key: ValueKey(view),
-                controller: facetSearch,
-                label: context.tr('搜索类型或标签'),
-                onChanged: (_) => setState(() {}),
-              ),
+              child: facetField,
             ),
             if (facetLoading) const LinearProgressIndicator(),
           ],
         ],
       ),
+    );
+    // Season endpoints and homogeneous episode collections share the row view.
+    // Use the opening batch so later pagination cannot move the focused card.
+    final episodeRows =
+        tv &&
+        (widget.container?.type == 'Season' ||
+            (widget.fetch != null &&
+                !widget.isLatest &&
+                items.isNotEmpty &&
+                items.take(widget.pageSize).every((item) => item.isEpisode)));
+    Widget buildCard(BuildContext context, int i) => MediaCard(
+      key: ValueKey('$view/$filters/${items[i].id}'),
+      server: widget.server,
+      item: items[i],
+      horizontal: episodeRows,
+      landscape: episodeRows,
+      showEpisodeSeason: episodeRows,
+      onTap: () => openMedia(context, widget.server, items[i]),
+      onLongPress: () => mediaActions(context, widget.server, items[i]),
     );
     final viewport = CustomScrollView(
       key: PageStorageKey(
@@ -689,9 +814,9 @@ class _BrowsePageState extends State<BrowsePage>
           : null,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        header,
+        tv ? tvHeader() : mobileHeader(),
         if (facetMode)
-          facetBody()
+          facetBody(inset: inset, tv: tv)
         else if (items.isEmpty && page?.loading == true)
           const SliverFillRemaining(
             hasScrollBody: false,
@@ -711,23 +836,98 @@ class _BrowsePageState extends State<BrowsePage>
           )
         else ...[
           SliverPadding(
-            padding: const EdgeInsets.all(_gridPadding),
-            sliver: SliverGrid.builder(
-              itemCount: items.length,
-              gridDelegate: MediaGridDelegate(context, localHinge: localHinge),
-              itemBuilder: (context, i) => MediaCard(
-                key: ValueKey('$view/$filters/${items[i].id}'),
-                server: widget.server,
-                item: items[i],
-                onTap: () => openMedia(context, widget.server, items[i]),
-                onLongPress: () =>
-                    mediaActions(context, widget.server, items[i]),
-              ),
+            padding: EdgeInsets.symmetric(
+              horizontal: inset,
+              vertical: tv ? 24 : _gridPadding,
             ),
+            sliver: episodeRows
+                ? SliverList.separated(
+                    itemCount: items.length,
+                    itemBuilder: buildCard,
+                    separatorBuilder: (_, _) => const SizedBox(height: 18),
+                  )
+                : tv
+                ? SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 24.0;
+                      final width = constraints.crossAxisExtent;
+                      final columns = (width / 200).floor().clamp(1, 5);
+                      final cardWidth = (width - gap * (columns - 1)) / columns;
+                      return SliverGrid.builder(
+                        itemCount: items.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          crossAxisSpacing: gap,
+                          mainAxisSpacing: 20,
+                          mainAxisExtent: mediaCardExtent(context, cardWidth),
+                        ),
+                        itemBuilder: buildCard,
+                      );
+                    },
+                  )
+                : SliverGrid.builder(
+                    itemCount: items.length,
+                    gridDelegate: MediaGridDelegate(
+                      context,
+                      localHinge: localHinge,
+                    ),
+                    itemBuilder: buildCard,
+                  ),
           ),
           SliverToBoxAdapter(child: PagerFooter(pager: page!)),
           const SliverToBoxAdapter(child: SizedBox(height: 30)),
         ],
+      ],
+    );
+    final navigation = Row(
+      children: [
+        if (canPop)
+          if (tv)
+            TextButton.icon(
+              autofocus: true,
+              onPressed: () => Navigator.maybePop(context),
+              icon: const BackButtonIcon(),
+              label: Text(MaterialLocalizations.of(context).backButtonTooltip),
+            )
+          else
+            const GlassBackButton(),
+        const Spacer(),
+        if (canExport) ...[
+          GlassNavigationButton(
+            child: PopupMenuButton<String>(
+              popUpAnimationStyle: TvMode.animationStyleOf(context),
+              iconColor: glassControlForeground(Theme.of(context).colorScheme),
+              tooltip: context.tr('更多操作'),
+              icon: const Icon(CupertinoIcons.ellipsis),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'export',
+                  child: Text(context.tr('导出海报长图')),
+                ),
+              ],
+              onSelected: (_) => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => LibraryPosterExportPage(
+                    server: widget.server,
+                    library: widget.container!,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        GlassNavigationButton(
+          child: IconButton(
+            autofocus: tv && !canPop,
+            tooltip: context.tr('刷新'),
+            onPressed: facetLoading || page?.refreshing == true
+                ? null
+                : refresh,
+            icon: const Icon(CupertinoIcons.arrow_clockwise),
+          ),
+        ),
       ],
     );
     return Scaffold(
@@ -735,7 +935,7 @@ class _BrowsePageState extends State<BrowsePage>
       body: Ambient(
         image: widget.backdrop,
         child: SafeArea(
-          top: !widget.isLatest,
+          top: tv || !widget.isLatest,
           bottom: false,
           child: Stack(
             key: _gridViewport,
@@ -743,8 +943,13 @@ class _BrowsePageState extends State<BrowsePage>
             children: [
               Column(
                 children: [
+                  if (tv)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(inset, 14, inset, 0),
+                      child: navigation,
+                    ),
                   Expanded(
-                    child: !facetMode && items.isNotEmpty
+                    child: !tv && !facetMode && items.isNotEmpty
                         ? RefreshIndicator(
                             onRefresh: () => page!.load(refresh: true),
                             child: viewport,
@@ -811,7 +1016,7 @@ class _BrowsePageState extends State<BrowsePage>
                     ),
                 ],
               ),
-              if (topInset > 0)
+              if (!tv && topInset > 0)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -834,62 +1039,19 @@ class _BrowsePageState extends State<BrowsePage>
                     ),
                   ),
                 ),
-              PositionedDirectional(
-                start: 14,
-                end: 14,
-                top: topInset + 6,
-                child: liquid.GlassBackdropGroup(
-                  enabled:
-                      canPop &&
-                      !TvMode.usesLightweightRendering(context) &&
-                      Theme.of(context).platform == TargetPlatform.android,
-                  child: Row(
-                    children: [
-                      if (canPop) const GlassBackButton(),
-                      const Spacer(),
-                      if (canExport) ...[
-                        GlassNavigationButton(
-                          child: PopupMenuButton<String>(
-                            popUpAnimationStyle: TvMode.animationStyleOf(
-                              context,
-                            ),
-                            iconColor: glassControlForeground(
-                              Theme.of(context).colorScheme,
-                            ),
-                            tooltip: context.tr('更多操作'),
-                            icon: const Icon(CupertinoIcons.ellipsis),
-                            itemBuilder: (_) => [
-                              PopupMenuItem(
-                                value: 'export',
-                                child: Text(context.tr('导出海报长图')),
-                              ),
-                            ],
-                            onSelected: (_) => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => LibraryPosterExportPage(
-                                  server: widget.server,
-                                  library: widget.container!,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      GlassNavigationButton(
-                        child: IconButton(
-                          tooltip: context.tr('刷新'),
-                          onPressed: facetLoading || page?.refreshing == true
-                              ? null
-                              : refresh,
-                          icon: const Icon(CupertinoIcons.arrow_clockwise),
-                        ),
-                      ),
-                    ],
+              if (!tv)
+                PositionedDirectional(
+                  start: 14,
+                  end: 14,
+                  top: topInset + 6,
+                  child: liquid.GlassBackdropGroup(
+                    enabled:
+                        canPop &&
+                        !TvMode.usesLightweightRendering(context) &&
+                        Theme.of(context).platform == TargetPlatform.android,
+                    child: navigation,
                   ),
                 ),
-              ),
             ],
           ),
         ),
