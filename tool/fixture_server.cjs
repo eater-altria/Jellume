@@ -29,10 +29,10 @@ const server = http.createServer(async(req,res)=>{
   const route = url.pathname.replace(/^\/proxy(?:\/emby)?/, '').replace(/^\/emby/, '');
   const json = (value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
   const page = items=>{const offset=Number(url.searchParams.get('StartIndex')||0),limit=Number(url.searchParams.get('Limit')||items.length);return {Items:items.slice(offset,offset+limit),TotalRecordCount:items.length,StartIndex:offset};};
-  const tvosFixture = route.match(/^\/fixture\/(tvos(?:-uhd)?)\/([^/]+)$/);
-  if (tvosFixture) {
-    const [, folder, name] = tvosFixture;
-    if (!/^(master\.m3u8|video\.m3u8|init\.mp4|seg[0-9]+\.m4s|control\.m3u8|avc-init\.mp4|avc[0-9]+\.m4s)$/.test(name)) return json({}, 404);
+  const playbackFixture = route.match(/^\/fixture\/(tvos(?:-uhd)?|truehd)\/([^/]+)$/);
+  if (playbackFixture) {
+    const [, folder, name] = playbackFixture;
+    if (!/^(sample\.mkv|master\.m3u8|video\.m3u8|init\.mp4|seg[0-9]+\.(?:m4s|ts)|control\.m3u8|avc-init\.mp4|avc[0-9]+\.m4s)$/.test(name)) return json({}, 404);
     const file = path.join(root, folder, name);
     if (!fs.existsSync(file)) return json({}, 404);
     const size = fs.statSync(file).size;
@@ -41,7 +41,7 @@ const server = http.createServer(async(req,res)=>{
     const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
     if (start > end) { res.writeHead(416, {'Content-Range': `bytes */${size}`}); return res.end(); }
     res.writeHead(range ? 206 : 200, {
-      'Content-Type': name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp4',
+      'Content-Type': name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : name.endsWith('.mkv') ? 'video/x-matroska' : name.endsWith('.ts') ? 'video/mp2t' : 'video/mp4',
       'Content-Length': end - start + 1,
       'Accept-Ranges': 'bytes',
       ...(range ? {'Content-Range': `bytes ${start}-${end}/${size}`} : {}),

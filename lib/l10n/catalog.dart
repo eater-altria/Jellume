@@ -956,6 +956,11 @@ const messageCatalog = <String, List<String>>{
     '伺服器無法提供相容的 Apple TV 播放串流，請檢查播放權限和 HLS 封裝',
     'Apple TV 対応のストリームを取得できません。再生権限と HLS 形式を確認してください',
   ],
+  '服务器无法仅转换 TrueHD 音轨，请选择其他音轨': [
+    'The server cannot convert just the TrueHD audio. Choose another audio track.',
+    '伺服器無法單獨轉換 TrueHD 音軌，請選擇其他音軌',
+    'サーバーで TrueHD 音声のみを変換できません。別の音声トラックを選択してください',
+  ],
   '服务器无法提供所选码率，请检查转码权限': [
     'Server cannot provide this bitrate. Check transcoding permissions',
     '伺服器無法提供所選位元率，請檢查轉碼權限',

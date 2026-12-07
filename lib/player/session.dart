@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../core/state.dart';
 import '../core/subtitles.dart';
 import '../core/tvos_playback.dart';
+import '../core/truehd_audio.dart';
 import 'apple_tv_player.dart';
 import 'cache_speed.dart';
 import 'hardware_decoding.dart';
@@ -62,6 +63,10 @@ class PlaybackSession extends ChangeNotifier {
   Future<void>? _stopJob;
   RequestScope? _subtitleScope;
   int _subtitleGeneration = 0;
+  StreamSubscription<PlayerLog>? _audioErrors;
+  String? _mobileAudioChoice;
+  int? _convertedAudioIndex;
+  int _audioChoiceRevision = 0;
   bool _audioPending = false, _subtitlePending = false;
   Future<void> _opening = Future.value();
   int? selectedServerSubtitle;
@@ -186,10 +191,29 @@ class PlaybackSession extends ChangeNotifier {
         position: position,
       );
     }
+    return _scheduleMobileOpen(maxBitrate, sourceId, position);
+  }
+
+  Future<void> _scheduleMobileOpen(
+    int? maxBitrate,
+    String? sourceId,
+    Duration? position, {
+    TrueHdRecovery? audioConversion,
+    String? audioChoice,
+    bool play = true,
+  }) {
     final generation = ++_generation;
     return _opening = _opening.then((_) async {
       if (closed || generation != _generation) return;
-      await _open(generation, maxBitrate, sourceId, position);
+      await _open(
+        generation,
+        maxBitrate,
+        sourceId,
+        position,
+        audioConversion,
+        audioChoice,
+        play,
+      );
     });
   }
 
@@ -198,11 +222,19 @@ class PlaybackSession extends ChangeNotifier {
     int? maxBitrate,
     String? sourceId,
     Duration? position,
+    TrueHdRecovery? audioConversion,
+    String? audioChoice,
+    bool play,
   ) async {
+    await _audioErrors?.cancel();
+    _audioErrors = null;
+    _errorTimer?.cancel();
     reportTimer?.cancel();
     _cacheSpeedMonitor.reset();
     final previous = reportBody();
     final started = ready, encoded = transcode;
+    _convertedAudioIndex = null;
+    _mobileAudioChoice = audioChoice;
     transcode = false;
     playSessionId = null;
     _subtitleScope?.cancel();
@@ -223,10 +255,16 @@ class PlaybackSession extends ChangeNotifier {
       'UserId': server.userId,
       'MaxStreamingBitrate': max,
       'IsPlayback': true,
-      'EnableDirectPlay': maxBitrate == null,
+      'EnableDirectPlay': maxBitrate == null && audioConversion == null,
       'EnableDirectStream': maxBitrate == null,
       'EnableTranscoding': true,
       'MediaSourceId': ?selectedId,
+      if (audioConversion != null) ...{
+        'AudioStreamIndex': audioConversion.serverIndex,
+        'SubtitleStreamIndex': -1,
+        'AllowVideoStreamCopy': true,
+        'AllowAudioStreamCopy': false,
+      },
       if (maxBitrate != null) ...{
         'AllowVideoStreamCopy': false,
         'AllowAudioStreamCopy': false,
@@ -251,19 +289,24 @@ class PlaybackSession extends ChangeNotifier {
               'Name': 'SenPlayer mpv Mobile',
               'MaxStreamingBitrate': max,
               'MaxStaticBitrate': max,
-              'DirectPlayProfiles': [
-                {
-                  'Container': 'mp4,m4v,mkv,avi,mov,wmv,ts,m2ts,webm',
-                  'Type': 'Video',
-                },
-                {'Container': 'mp3,aac,flac,wav,ogg,m4a', 'Type': 'Audio'},
-              ],
+              'DirectPlayProfiles': audioConversion != null
+                  ? []
+                  : [
+                      {
+                        'Container': 'mp4,m4v,mkv,avi,mov,wmv,ts,m2ts,webm',
+                        'Type': 'Video',
+                      },
+                      {
+                        'Container': 'mp3,aac,flac,wav,ogg,m4a',
+                        'Type': 'Audio',
+                      },
+                    ],
               'TranscodingProfiles': [
                 {
-                  'Container': 'ts',
+                  'Container': audioConversion?.segmentContainer ?? 'ts',
                   'Type': 'Video',
-                  'VideoCodec': 'h264',
-                  'AudioCodec': 'aac,mp3',
+                  'VideoCodec': audioConversion?.videoCodec ?? 'h264',
+                  'AudioCodec': audioConversion == null ? 'aac,mp3' : 'aac',
                   'Protocol': 'hls',
                   'Context': 'Streaming',
                   'MaxAudioChannels': '6',
@@ -299,7 +342,18 @@ class PlaybackSession extends ChangeNotifier {
         for (final entry in object(selected['RequiredHttpHeaders']).entries)
           if (entry.value is String) entry.key: entry.value,
       };
+      if (audioConversion != null) {
+        if ((selected['SupportsTranscoding'] != true &&
+                selected['SupportsDirectStream'] != true) ||
+            string(result['PlaySessionId']).isEmpty ||
+            transcoding.isEmpty ||
+            !audioConversion.accepts(api.resolveMedia(transcoding))) {
+          throw const FormatException('服务器无法仅转换 TrueHD 音轨，请选择其他音轨');
+        }
+        _convertedAudioIndex = audioConversion.serverIndex;
+      }
       transcode =
+          audioConversion != null ||
           maxBitrate != null ||
           (selected['SupportsDirectPlay'] == false &&
               selected['SupportsDirectStream'] == false &&
@@ -329,9 +383,20 @@ class PlaybackSession extends ChangeNotifier {
       if (closed || generation != _generation) return;
       if (!await _configureCache(generation)) return;
       _cacheSpeedMonitor.start();
+      // Pin the track before loadfile. If mpv already ended the previous
+      // item after the decoder failure, setting aid on that item is too late.
+      if (audioChoice != null || audioConversion != null) {
+        await player.setAudioTrack(
+          AudioTrack(audioChoice ?? 'auto', null, null),
+        );
+        if (closed || generation != _generation) return;
+      }
+      if (_usesSourceTracks) {
+        _listenForTrueHdFailure(generation);
+      }
       await player.open(
         Media(mediaUri.toString(), httpHeaders: requiredHeaders, start: resume),
-        play: true,
+        play: play,
       );
       lastPosition = resume;
       if (closed || generation != _generation) {
@@ -339,7 +404,8 @@ class PlaybackSession extends ChangeNotifier {
       }
       ready = true;
       loading = false;
-      _audioPending = _subtitlePending = true;
+      _audioPending = audioConversion == null;
+      _subtitlePending = true;
       await applyTrackPreferences();
       if (closed || generation != _generation) return;
       _reportStarted();
@@ -349,6 +415,61 @@ class PlaybackSession extends ChangeNotifier {
         _cacheSpeedMonitor.reset();
         error = e;
         loading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void _listenForTrueHdFailure(int generation) {
+    _audioErrors = player.stream.log.listen((event) {
+      // A corrupt individual packet or a transient audio-device error does
+      // not establish that the selected TrueHD decoder failed to initialize.
+      if (event.level != 'error' ||
+          event.prefix != 'ad' ||
+          !event.text.contains(
+            "Failed to initialize a decoder for codec 'truehd'",
+          )) {
+        return;
+      }
+      unawaited(_recoverTrueHd(generation, _audioChoiceRevision));
+    });
+  }
+
+  Future<void> _recoverTrueHd(int generation, int revision) async {
+    bool current() =>
+        !closed &&
+        ready &&
+        generation == _generation &&
+        revision == _audioChoiceRevision;
+    try {
+      await _opening;
+      if (!current()) return;
+      final choice = _mobileAudioChoice ?? player.state.track.audio.id;
+      final recovery = TrueHdRecovery.forTrack(
+        source!,
+        choice,
+        explicit: _mobileAudioChoice != null && _mobileAudioChoice != 'auto',
+      );
+      if (recovery == null) return;
+      final native = player.platform;
+      if (native is NativePlayer &&
+          (await native.getProperty('audio-out-params/samplerate'))
+              .isNotEmpty) {
+        return;
+      }
+      if (!current()) return;
+      _audioChoiceRevision++;
+      await _scheduleMobileOpen(
+        null,
+        string(source!['Id']),
+        lastPosition,
+        audioChoice: recovery.alternateTrack,
+        audioConversion: recovery.alternateTrack == null ? recovery : null,
+        play: player.state.playing,
+      );
+    } catch (failure) {
+      if (!closed && generation == _generation) {
+        error = failure;
         notifyListeners();
       }
     }
@@ -717,9 +838,10 @@ class PlaybackSession extends ChangeNotifier {
         .toList();
     final subs = player.state.tracks.subtitle;
     final preferredAudio = app.text('preferredAudioLanguage');
-    final chosenAudio = app.flag('rememberAudioTrack')
-        ? audio.where((t) => t.id == savedAudio).firstOrNull
-        : null;
+    final pinnedAudio =
+        _mobileAudioChoice ??
+        (app.flag('rememberAudioTrack') ? savedAudio : null);
+    final chosenAudio = audio.where((t) => t.id == pinnedAudio).firstOrNull;
     final languageAudio = audio
         .where(
           (t) => '${t.language} ${t.title}'.toLowerCase().contains(
@@ -731,6 +853,7 @@ class PlaybackSession extends ChangeNotifier {
       _audioPending = false;
       if (chosenAudio != null ||
           (preferredAudio != 'auto' && languageAudio != null)) {
+        if (chosenAudio != null) _mobileAudioChoice = chosenAudio.id;
         await player.setAudioTrack(chosenAudio ?? languageAudio!);
       }
     }
@@ -859,11 +982,18 @@ class PlaybackSession extends ChangeNotifier {
   // HLS commonly contains only the chosen rendition. A Jellyfin stream index
   // identifies the same audio even when AVFoundation renumbers its options.
   List<AudioTrack> get audioTracks {
-    if (appleTvPlayer == null) return player.state.tracks.audio;
-    final streams = objects(source?['MediaStreams'])
-        .where((s) => s['Type'] == 'Audio' && s['Index'] is int);
+    if (appleTvPlayer == null && _convertedAudioIndex == null) {
+      return player.state.tracks.audio;
+    }
+    final streams = objects(source?['MediaStreams']).where(
+      (s) =>
+          s['Type'] == 'Audio' &&
+          s['Index'] is int &&
+          (appleTvPlayer != null || s['IsExternal'] != true),
+    );
     if (streams.isEmpty) return player.state.tracks.audio;
     return [
+      if (_convertedAudioIndex != null) AudioTrack.no(),
       for (final stream in streams)
         AudioTrack(
           'server:${stream['Index']}',
@@ -875,12 +1005,43 @@ class PlaybackSession extends ChangeNotifier {
 
   String get audioTrackId => appleTvPlayer != null && _tvAudioIndex != null
       ? 'server:$_tvAudioIndex'
+      : _convertedAudioIndex != null && player.state.track.audio.id != 'no'
+      ? 'server:$_convertedAudioIndex'
       : player.state.track.audio.id;
 
   Future<void> selectAudio(AudioTrack track) async {
     if (!ready || closed) return;
     final key = 'audio/${server.id}/${source?['Id']}';
-    if (appleTvPlayer != null && track.id.startsWith('server:')) {
+    var savedId = track.id;
+    if (appleTvPlayer == null &&
+        _convertedAudioIndex != null &&
+        track.id.startsWith('server:')) {
+      final index = int.parse(track.id.substring(7));
+      if (index == _convertedAudioIndex) {
+        if (player.state.track.audio.id == 'no') {
+          await player.setAudioTrack(AudioTrack.auto());
+          if (!closed) notifyListeners();
+        }
+        return;
+      }
+      final embedded = objects(source?['MediaStreams'])
+          .where((s) => s['Type'] == 'Audio' && s['IsExternal'] != true)
+          .toList();
+      final ordinal = embedded.indexWhere((s) => s['Index'] == index);
+      if (ordinal < 0) return;
+      savedId = '${ordinal + 1}';
+      final id = string(source?['Id']);
+      final reopening = _scheduleMobileOpen(
+        null,
+        id,
+        lastPosition,
+        audioChoice: savedId,
+        play: player.state.playing,
+      );
+      final generation = _generation;
+      await reopening;
+      if (closed || !ready || generation != _generation) return;
+    } else if (appleTvPlayer != null && track.id.startsWith('server:')) {
       final index = int.parse(track.id.substring(7));
       if (_tvAudioIndex != index) {
         final generation = _generation;
@@ -910,10 +1071,13 @@ class PlaybackSession extends ChangeNotifier {
       }
       if (closed || !ready || _tvAudioIndex != index) return;
     } else {
+      _audioChoiceRevision++;
+      _mobileAudioChoice = track.id;
+      _audioPending = false;
       await player.setAudioTrack(track);
     }
     if (app.flag('rememberAudioTrack')) {
-      await app.preferences.setString(key, track.id);
+      await app.preferences.setString(key, savedId);
     }
     if (!closed) notifyListeners();
   }
@@ -1041,7 +1205,10 @@ class PlaybackSession extends ChangeNotifier {
     'PlayMethod':
         _tvPlan?.playMethod ?? (transcode ? 'Transcode' : 'DirectPlay'),
     'AudioStreamIndex': appleTvPlayer == null
-        ? _streamIndex('Audio', player.state.track.audio.id)
+        ? (player.state.track.audio.id == 'no'
+              ? null
+              : _convertedAudioIndex ??
+                    _streamIndex('Audio', player.state.track.audio.id))
         : _tvAudioIndex,
     'SubtitleStreamIndex':
         selectedServerSubtitle ??
@@ -1128,6 +1295,7 @@ class PlaybackSession extends ChangeNotifier {
       });
     }
     try {
+      await _audioErrors?.cancel();
       for (final subscription in subscriptions) {
         await subscription.cancel();
       }

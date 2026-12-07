@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.8.4+87
+version: 1.8.5+88
 
 environment:
   sdk: ^3.14.0
@@ -60,6 +60,12 @@ dependencies:
   liquid_glass_widgets:
     path: packages/liquid_glass_widgets
   google_sign_in: ^7.2.0
+
+dependency_overrides:
+  media_kit_libs_android_video:
+    path: packages/media_kit_libs_android_video
+  media_kit_libs_ios_video:
+    path: packages/media_kit_libs_ios_video
 
 dev_dependencies:
   integration_test:
