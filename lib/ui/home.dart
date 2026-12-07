@@ -436,7 +436,9 @@ class _HeroCarouselState extends State<HeroCarousel> {
       if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
     ].where((s) => s.isNotEmpty).join('  ');
     final radius = tv ? 18.0 : 30.0;
-    final dotColor = Theme.of(context).colorScheme.onSurface;
+    final dotColor = tv
+        ? Colors.white
+        : Theme.of(context).colorScheme.onSurface;
     final inactiveDotColor = dotColor.withValues(
       alpha: MediaQuery.highContrastOf(context) ? .65 : .42,
     );
@@ -476,11 +478,8 @@ class _HeroCarouselState extends State<HeroCarousel> {
       },
       itemBuilder: (context, i) {
         final media = widget.items[i];
-        if (tv && previews) return _TvHeroPoster(api: api, item: media);
-        return Artwork(
-          url: previews ? homeHeroArtwork(api, media) : null,
-          fit: tv ? BoxFit.contain : BoxFit.cover,
-        );
+        if (tv && previews) return _TvHeroArtwork(api: api, item: media);
+        return Artwork(url: previews ? homeHeroArtwork(api, media) : null);
       },
     );
     final artwork = tv
@@ -624,49 +623,79 @@ class _TvHeroPanel extends StatelessWidget {
     final theme = Theme.of(context);
     final screen = MediaQuery.sizeOf(context);
     final inset = (screen.shortestSide * .035).clamp(12.0, 36.0);
-    final secondary = theme.textTheme.titleMedium?.copyWith(
-      color: secondaryText(context),
-    );
-    return DecoratedBox(
-      decoration: tvSurfaceDecoration(context, radius: radius),
-      child: Padding(
-        padding: EdgeInsets.all(inset),
-        child: Row(
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: screen.height * .60),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Stack(
+          alignment: Alignment.bottomCenter,
           children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(context.tr('为你精选'), style: secondary),
-                  const SizedBox(height: 10),
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.displaySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+            Positioned.fill(child: images),
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0, .3, 1],
+                    colors: [
+                      Colors.transparent,
+                      Color(0xb3101722),
+                      Color(0xeb101722),
+                    ],
                   ),
-                  if (metadata.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      metadata,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: secondary,
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  FittedBox(fit: BoxFit.scaleDown, child: dots),
-                ],
-              ),
-            ),
-            SizedBox(width: inset),
-            Expanded(
-              child: SizedBox(
-                height: screen.height * .60 - 2 * inset,
-                child: images,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(inset, inset * 2, inset, inset),
+                  child: Row(
+                    textDirection: TextDirection.ltr,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: FittedBox(fit: BoxFit.scaleDown, child: dots),
+                        ),
+                      ),
+                      SizedBox(width: inset),
+                      Expanded(
+                        flex: 3,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          textDirection: TextDirection.ltr,
+                          children: [
+                            Text(
+                              title,
+                              textAlign: TextAlign.right,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.displaySmall?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                shadows: const [
+                                  Shadow(blurRadius: 4, color: Colors.black87),
+                                ],
+                              ),
+                            ),
+                            if (metadata.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                metadata,
+                                textAlign: TextAlign.right,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -676,35 +705,30 @@ class _TvHeroPanel extends StatelessWidget {
   }
 }
 
-class _TvHeroPoster extends StatelessWidget {
-  const _TvHeroPoster({required this.api, required this.item});
+class _TvHeroArtwork extends StatelessWidget {
+  const _TvHeroArtwork({required this.api, required this.item});
   final MediaApi api;
   final MediaItem item;
 
   @override
   Widget build(BuildContext context) {
-    final tags = object(item.data['ImageTags']);
-    final primary = api.artwork(item, 'Primary', 1200);
-    final backdrop = api.artwork(item, 'Backdrop', 1920);
-    final thumb = string(tags['Thumb']).isEmpty
-        ? null
-        : api.artwork(item, 'Thumb', 1920);
-    final landscape = switch (item.data['BackdropImageTags']) {
-      [_, ...] => backdrop,
-      _ => thumb ?? backdrop,
-    };
-    // Episodes can inherit a series poster. Prefer the episode's own artwork.
-    final (preferred, fallback) = string(tags['Primary']).isNotEmpty
-        ? (primary, landscape)
-        : (landscape, primary);
-    return Artwork(
-      api: api,
-      url: preferred ?? fallback,
-      fit: BoxFit.contain,
-      fallback: preferred != null && fallback != null
-          ? Artwork(api: api, url: fallback, fit: BoxFit.contain)
-          : null,
-    );
+    final urls = [
+      api.artwork(item, 'Backdrop', 1920),
+      // With no Thumb tag the API aliases this lookup to Backdrop or Primary.
+      if (string(object(item.data['ImageTags'])['Thumb']).isNotEmpty)
+        api.artwork(item, 'Thumb', 1920),
+      api.artwork(item, 'Primary', 1200),
+    ];
+    Widget? fallback;
+    for (final url in urls.reversed.nonNulls) {
+      fallback = Artwork(
+        api: api,
+        url: url,
+        fit: BoxFit.cover,
+        fallback: fallback,
+      );
+    }
+    return fallback ?? const Artwork();
   }
 }
 
