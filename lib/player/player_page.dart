@@ -1021,30 +1021,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _danmakuButton(BuildContext context, PlaybackSession s) => IconButton(
-    tooltip: context.tr('弹幕'),
-    onPressed: () {
-      s.app.setSetting('danmakuEnabled', !s.app.flag('danmakuEnabled'));
-      if (comments.isEmpty && s.app.flag('danmakuEnabled')) {
-        loadDanmaku();
-      }
-      activity();
-    },
-    icon: Icon(
-      s.app.flag('danmakuEnabled')
-          ? CupertinoIcons.text_bubble
-          : CupertinoIcons.bubble_left,
-    ),
-  );
-
-  Widget _subtitleButton(BuildContext context) => Builder(
-    builder: (trigger) => IconButton(
-      tooltip: context.tr('字幕'),
-      onPressed: () => subtitles(trigger),
-      icon: const Icon(CupertinoIcons.captions_bubble),
-    ),
-  );
-
   Widget _buildPlayer(BuildContext context) {
     final s = session;
     final state = s?.player.state;
@@ -1183,7 +1159,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       ),
                     ),
                   if (localControls &&
-                      (!_tv || s.error != null) &&
                       (controls || s.error != null || s.loading))
                     PlaybackTopBar(
                       onClose: exit,
@@ -1192,223 +1167,282 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       battery: battery,
                     ),
                   if (localControls && controls && !switching)
-                    PlaybackControlsPanel(
-                      title: s.item.localizedDisplayTitle(context.strings),
-                      tvAccessories: [
-                        if (_tv) ...[
-                          _danmakuButton(context, s),
-                          _subtitleButton(context),
-                          PlaybackStatusBadge(
-                            cacheSpeed: s.cacheSpeed,
-                            battery: battery,
-                          ),
-                        ],
-                      ],
-                      child: LayoutBuilder(
-                        builder: (context, c) {
-                          final rewindSeconds = s.app
-                              .value('rewindSeconds')
-                              .round();
-                          final forwardSeconds = s.app
-                              .value('forwardSeconds')
-                              .round();
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ListenableBuilder(
-                                listenable: s.progress,
-                                builder: (context, _) {
-                                  final state = s.player.state;
-                                  final accent = glassControlForeground(
-                                    Theme.of(context).colorScheme,
-                                  );
-                                  final duration = state.duration.inMilliseconds
-                                      .toDouble();
-                                  final progress =
-                                      drag ??
-                                      state.position.inMilliseconds.toDouble();
-                                  return Row(
-                                    children: [
-                                      Text(
-                                        clockTime(
-                                          Duration(
-                                            milliseconds: progress.round(),
-                                          ),
-                                        ),
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: _tv ? 16 : 11,
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: SliderTheme(
-                                          data: SliderTheme.of(context).copyWith(
-                                            trackHeight: _tv ? 5 : 3,
-                                            thumbShape:
-                                                const RoundSliderThumbShape(
-                                                  enabledThumbRadius: 5,
+                    PlaybackControlsArea(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: EdgeInsets.all(_tv ? 28 : 12),
+                          child: PlaybackGlass.controls(
+                            radius: 26,
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+                            child: LayoutBuilder(
+                              builder: (context, c) {
+                                final rewindSeconds = s.app
+                                    .value('rewindSeconds')
+                                    .round();
+                                final forwardSeconds = s.app
+                                    .value('forwardSeconds')
+                                    .round();
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ListenableBuilder(
+                                      listenable: s.progress,
+                                      builder: (context, _) {
+                                        final state = s.player.state;
+                                        final accent = glassControlForeground(
+                                          Theme.of(context).colorScheme,
+                                        );
+                                        final duration = state
+                                            .duration
+                                            .inMilliseconds
+                                            .toDouble();
+                                        final progress =
+                                            drag ??
+                                            state.position.inMilliseconds
+                                                .toDouble();
+                                        return Row(
+                                          children: [
+                                            Text(
+                                              clockTime(
+                                                Duration(
+                                                  milliseconds: progress
+                                                      .round(),
                                                 ),
-                                            overlayShape:
-                                                const RoundSliderOverlayShape(
-                                                  overlayRadius: 14,
-                                                ),
-                                          ),
-                                          child: tvSliderNavigation(
-                                            context,
-                                            Slider(
-                                              value: duration <= 0
-                                                  ? 0
-                                                  : progress.clamp(0, duration),
-                                              max: duration <= 0 ? 1 : duration,
-                                              secondaryTrackValue: duration <= 0
-                                                  ? 0
-                                                  : state.buffer.inMilliseconds
-                                                        .toDouble()
-                                                        .clamp(0, duration),
-                                              activeColor: accent,
-                                              secondaryActiveColor: accent
-                                                  .withValues(alpha: .38),
-                                              inactiveColor: accent.withValues(
-                                                alpha: .18,
                                               ),
-                                              onChangeStart: (_) {
-                                                hide?.cancel();
-                                              },
-                                              onChanged: duration <= 0
-                                                  ? null
-                                                  : (value) => setState(
-                                                      () => drag = value,
-                                                    ),
-                                              onChangeEnd: (value) {
-                                                s.seek(
-                                                  Duration(
-                                                    milliseconds: value.round(),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                            Expanded(
+                                              child: SliderTheme(
+                                                data: SliderTheme.of(context).copyWith(
+                                                  trackHeight: 3,
+                                                  thumbShape:
+                                                      const RoundSliderThumbShape(
+                                                        enabledThumbRadius: 5,
+                                                      ),
+                                                  overlayShape:
+                                                      const RoundSliderOverlayShape(
+                                                        overlayRadius: 14,
+                                                      ),
+                                                ),
+                                                child: tvSliderNavigation(
+                                                  context,
+                                                  Slider(
+                                                    value: duration <= 0
+                                                        ? 0
+                                                        : progress.clamp(
+                                                            0,
+                                                            duration,
+                                                          ),
+                                                    max: duration <= 0
+                                                        ? 1
+                                                        : duration,
+                                                    secondaryTrackValue:
+                                                        duration <= 0
+                                                        ? 0
+                                                        : state
+                                                              .buffer
+                                                              .inMilliseconds
+                                                              .toDouble()
+                                                              .clamp(
+                                                                0,
+                                                                duration,
+                                                              ),
+                                                    activeColor: accent,
+                                                    secondaryActiveColor: accent
+                                                        .withValues(alpha: .38),
+                                                    inactiveColor: accent
+                                                        .withValues(alpha: .18),
+                                                    onChangeStart: (_) {
+                                                      hide?.cancel();
+                                                    },
+                                                    onChanged: duration <= 0
+                                                        ? null
+                                                        : (value) => setState(
+                                                            () => drag = value,
+                                                          ),
+                                                    onChangeEnd: (value) {
+                                                      s.seek(
+                                                        Duration(
+                                                          milliseconds: value
+                                                              .round(),
+                                                        ),
+                                                      );
+                                                      setState(
+                                                        () => drag = null,
+                                                      );
+                                                      armHide();
+                                                    },
                                                   ),
-                                                );
-                                                setState(() => drag = null);
-                                                armHide();
-                                              },
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              clockTime(state.duration),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                    PlaybackTransportControls(
+                                      playPauseFocusNode: _tv
+                                          ? _tvTransportFocus
+                                          : null,
+                                      playing: state!.playing,
+                                      rewindSeconds: rewindSeconds,
+                                      forwardSeconds: forwardSeconds,
+                                      showSwitch:
+                                          s.app.flag('showSwitchMediaButton') &&
+                                          queue?.hasContext == true,
+                                      onPrevious:
+                                          !switching &&
+                                              queue?.adjacent(-1) != null
+                                          ? () => adjacent(-1)
+                                          : null,
+                                      onNext:
+                                          !switching &&
+                                              queue?.adjacent(1) != null
+                                          ? () => adjacent(1)
+                                          : null,
+                                      onPlayPause:
+                                          switching ||
+                                              s.loading ||
+                                              s.error != null
+                                          ? null
+                                          : () {
+                                              s.player.playOrPause();
+                                              activity();
+                                            },
+                                      onRewind:
+                                          !switching &&
+                                              (_tv ||
+                                                  s.app.flag(
+                                                    'showSkipButtons',
+                                                  ) ||
+                                                  c.maxWidth > 600)
+                                          ? () {
+                                              s.seek(
+                                                s.player.state.position -
+                                                    Duration(
+                                                      seconds: rewindSeconds,
+                                                    ),
+                                              );
+                                              activity();
+                                            }
+                                          : null,
+                                      onForward:
+                                          !switching &&
+                                              (_tv ||
+                                                  s.app.flag(
+                                                    'showSkipButtons',
+                                                  ) ||
+                                                  c.maxWidth > 600)
+                                          ? () {
+                                              s.seek(
+                                                s.player.state.position +
+                                                    Duration(
+                                                      seconds: forwardSeconds,
+                                                    ),
+                                              );
+                                              activity();
+                                            }
+                                          : null,
+                                      actions: [
+                                        if (!_tv && playbackWindow.supported)
+                                          IconButton(
+                                            tooltip: context.tr('小窗播放'),
+                                            onPressed:
+                                                !s.ready ||
+                                                    s.error != null ||
+                                                    exiting
+                                                ? null
+                                                : enterPictureInPicture,
+                                            icon: const Icon(
+                                              Icons.picture_in_picture_alt,
+                                            ),
+                                          ),
+                                        IconButton(
+                                          tooltip: context.tr('弹幕'),
+                                          onPressed: () {
+                                            s.app.setSetting(
+                                              'danmakuEnabled',
+                                              !s.app.flag('danmakuEnabled'),
+                                            );
+                                            if (comments.isEmpty &&
+                                                s.app.flag('danmakuEnabled')) {
+                                              loadDanmaku();
+                                            }
+                                            activity();
+                                          },
+                                          icon: Icon(
+                                            s.app.flag('danmakuEnabled')
+                                                ? CupertinoIcons.text_bubble
+                                                : CupertinoIcons.bubble_left,
+                                          ),
+                                        ),
+                                        if (_tv || c.maxWidth > 500)
+                                          Builder(
+                                            builder: (trigger) => IconButton(
+                                              tooltip: context.tr('字幕'),
+                                              onPressed: () =>
+                                                  subtitles(trigger),
+                                              icon: const Icon(
+                                                CupertinoIcons.captions_bubble,
+                                              ),
+                                            ),
+                                          ),
+                                        Builder(
+                                          builder: (trigger) => IconButton(
+                                            tooltip: context.tr('更多播放设置'),
+                                            onPressed: () => more(trigger),
+                                            icon: const Icon(
+                                              CupertinoIcons.ellipsis,
                                             ),
                                           ),
                                         ),
-                                      ),
-                                      Text(
-                                        clockTime(state.duration),
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: _tv ? 16 : 11,
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                              if (_tv) const SizedBox(height: 12),
-                              PlaybackTransportControls(
-                                onSettings: _tv ? more : null,
-                                playPauseFocusNode: _tv
-                                    ? _tvTransportFocus
-                                    : null,
-                                playing: state!.playing,
-                                rewindSeconds: rewindSeconds,
-                                forwardSeconds: forwardSeconds,
-                                showSwitch:
-                                    s.app.flag('showSwitchMediaButton') &&
-                                    queue?.hasContext == true,
-                                onPrevious:
-                                    !switching && queue?.adjacent(-1) != null
-                                    ? () => adjacent(-1)
-                                    : null,
-                                onNext: !switching && queue?.adjacent(1) != null
-                                    ? () => adjacent(1)
-                                    : null,
-                                onPlayPause:
-                                    switching || s.loading || s.error != null
-                                    ? null
-                                    : () {
-                                        s.player.playOrPause();
-                                        activity();
-                                      },
-                                onRewind:
-                                    !switching &&
-                                        (_tv ||
-                                            s.app.flag('showSkipButtons') ||
-                                            c.maxWidth > 600)
-                                    ? () {
-                                        s.seek(
-                                          s.player.state.position -
-                                              Duration(seconds: rewindSeconds),
-                                        );
-                                        activity();
-                                      }
-                                    : null,
-                                onForward:
-                                    !switching &&
-                                        (_tv ||
-                                            s.app.flag('showSkipButtons') ||
-                                            c.maxWidth > 600)
-                                    ? () {
-                                        s.seek(
-                                          s.player.state.position +
-                                              Duration(seconds: forwardSeconds),
-                                        );
-                                        activity();
-                                      }
-                                    : null,
-                                actions: [
-                                  if (!_tv && playbackWindow.supported)
-                                    IconButton(
-                                      tooltip: context.tr('小窗播放'),
-                                      onPressed:
-                                          !s.ready || s.error != null || exiting
-                                          ? null
-                                          : enterPictureInPicture,
-                                      icon: const Icon(
-                                        Icons.picture_in_picture_alt,
-                                      ),
+                                        if (_dlnaCastingEnabled &&
+                                            MediaQuery.orientationOf(context) ==
+                                                Orientation.landscape)
+                                          Builder(
+                                            builder: (trigger) => IconButton(
+                                              tooltip: context.tr('DLNA 投屏'),
+                                              onPressed:
+                                                  s.ready && s.error == null
+                                                  ? () => cast(trigger)
+                                                  : null,
+                                              icon: const Icon(Icons.cast),
+                                            ),
+                                          ),
+                                        if (!_tv)
+                                          IconButton(
+                                            tooltip: context.tr(
+                                              _fullscreen.tooltipKey,
+                                            ),
+                                            onPressed: exiting
+                                                ? null
+                                                : fullscreen,
+                                            icon: Icon(
+                                              _fullscreen.showExitIcon
+                                                  ? CupertinoIcons
+                                                        .fullscreen_exit
+                                                  : CupertinoIcons.fullscreen,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                  if (!_tv) _danmakuButton(context, s),
-                                  if (!_tv && c.maxWidth > 500)
-                                    _subtitleButton(context),
-                                  if (!_tv)
-                                    Builder(
-                                      builder: (trigger) => IconButton(
-                                        tooltip: context.tr('更多播放设置'),
-                                        onPressed: () => more(trigger),
-                                        icon: const Icon(
-                                          CupertinoIcons.ellipsis,
-                                        ),
-                                      ),
-                                    ),
-                                  if (_dlnaCastingEnabled &&
-                                      MediaQuery.orientationOf(context) ==
-                                          Orientation.landscape)
-                                    Builder(
-                                      builder: (trigger) => IconButton(
-                                        tooltip: context.tr('DLNA 投屏'),
-                                        onPressed: s.ready && s.error == null
-                                            ? () => cast(trigger)
-                                            : null,
-                                        icon: const Icon(Icons.cast),
-                                      ),
-                                    ),
-                                  if (!_tv)
-                                    IconButton(
-                                      tooltip: context.tr(
-                                        _fullscreen.tooltipKey,
-                                      ),
-                                      onPressed: exiting ? null : fullscreen,
-                                      icon: Icon(
-                                        _fullscreen.showExitIcon
-                                            ? CupertinoIcons.fullscreen_exit
-                                            : CupertinoIcons.fullscreen,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   if (casting case final tv?)
