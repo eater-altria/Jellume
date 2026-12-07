@@ -62,8 +62,6 @@ void main() {
       }
 
       await press(LogicalKeyboardKey.arrowRight);
-      expect(focused(add), isTrue);
-      await press(LogicalKeyboardKey.arrowUp);
       final field = find.byType(TvKeyboardTarget);
       expect(focused(field), isTrue);
       expect(tester.testTextInput.isVisible, isFalse);

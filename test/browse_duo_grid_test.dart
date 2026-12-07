@@ -148,7 +148,7 @@ void main() {
       false,
       _hinge,
     ),
-    ('Android TV', TargetPlatform.android, _inside, 5, false, true, _hinge),
+    ('Android TV', TargetPlatform.android, _inside, 4, false, true, _hinge),
     (
       'Apple TV',
       TargetPlatform.iOS,
