@@ -219,13 +219,36 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(session.ready, isTrue);
-    await tester.sendKeyEvent(
+    final row = find.byType(PlaybackTransportControls);
+    final screenFocus = FocusManager.instance.primaryFocus;
+    expect(screenFocus, isNotNull);
+    expect(row, findsNothing);
+    for (final key in [
       LogicalKeyboardKey.arrowDown,
-      platform: 'android',
-    );
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byType(PlaybackTransportControls), findsOneWidget);
-    expect(find.byTooltip('更多播放设置'), findsOneWidget);
-    expect(find.byTooltip('DLNA 投屏'), findsNothing);
+      LogicalKeyboardKey.arrowUp,
+    ]) {
+      await tester.sendKeyEvent(key, platform: 'android');
+      await tester.pump();
+      await tester.pump();
+      expect(row, findsOneWidget);
+      expect(find.byTooltip('关闭播放'), findsOneWidget);
+      expect(find.byTooltip('更多播放设置'), findsOneWidget);
+      expect(find.byTooltip('DLNA 投屏'), findsNothing);
+      final playFocus = tester
+          .widget<PlaybackTransportControls>(row)
+          .playPauseFocusNode!;
+      expect(playFocus.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.arrowRight,
+        platform: 'android',
+      );
+      await tester.pump();
+      expect(playFocus.hasPrimaryFocus, isFalse);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(row, findsNothing);
+      expect(find.byType(PlayerPage), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(screenFocus));
+    }
   });
 }

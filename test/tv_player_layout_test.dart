@@ -1,19 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellume/player/controls_area.dart';
 import 'package:jellume/player/transport_controls.dart';
-import 'package:jellume/ui/playback_glass.dart';
 import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
   for (final appleTv in [false, true]) {
-    testWidgets('TV player layout and remote navigation (appleTv=$appleTv)', (
+    testWidgets('TV transport uses the shared icon row (appleTv=$appleTv)', (
       tester,
     ) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 720);
-      addTearDown(tester.view.reset);
       final play = FocusNode();
       final timeline = FocusNode();
       addTearDown(play.dispose);
@@ -27,25 +22,16 @@ void main() {
           child: MaterialApp(
             theme: tvTheme(ThemeData.dark(), lightweightRendering: !appleTv),
             home: Scaffold(
-              body: PlaybackControlsPanel(
-                title: '远山来信',
-                tvAccessories: [
-                  IconButton(
-                    icon: const Icon(Icons.subtitles),
-                    onPressed: () {},
-                  ),
-                ],
-                child: Column(
+              body: Builder(
+                builder: (context) => Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Builder(
-                      builder: (context) => tvSliderNavigation(
-                        context,
-                        Slider(
-                          focusNode: timeline,
-                          value: .5,
-                          onChanged: (_) => calls.add('seek'),
-                        ),
+                    tvSliderNavigation(
+                      context,
+                      Slider(
+                        focusNode: timeline,
+                        value: .5,
+                        onChanged: (_) => calls.add('seek'),
                       ),
                     ),
                     PlaybackTransportControls(
@@ -58,10 +44,6 @@ void main() {
                       onPrevious: () => calls.add('previous'),
                       onRewind: () => calls.add('rewind'),
                       onForward: () => calls.add('forward'),
-                      onSettings: (context) => showDialog<void>(
-                        context: context,
-                        builder: (_) => const AlertDialog(title: Text('menu')),
-                      ),
                     ),
                   ],
                 ),
@@ -70,59 +52,49 @@ void main() {
           ),
         ),
       );
-      play.requestFocus();
-      await tester.pumpAndSettle();
-
-      final dock = tester.getRect(find.byType(PlaybackGlass));
-      expect(dock.left, 0);
-      expect(dock.right, 1280);
-      expect(dock.bottom, 720);
-      expect(dock.top, greaterThan(360));
+      final row = find.byType(PlaybackTransportControls);
       expect(
-        tester.getRect(find.text('远山来信')).bottom,
-        lessThan(tester.getRect(find.byType(Slider)).top),
+        find.descendant(of: row, matching: find.byType(IconButton)),
+        findsNWidgets(5),
       );
-      final labels = ['上一个视频', '快退 5 秒', '暂停', '快进 10 秒', '下一个视频', '播放设置'];
+      expect(
+        find.descendant(of: row, matching: find.byType(Text)),
+        findsNothing,
+      );
+      final labels = ['快退 5 秒', '上一个视频', '暂停', '下一个视频', '快进 10 秒'];
       final centers = labels
-          .map((label) => tester.getCenter(find.text(label)))
+          .map((label) => tester.getCenter(find.byTooltip(label)))
           .toList();
       for (var i = 1; i < centers.length; i++) {
         expect(centers[i].dx, greaterThan(centers[i - 1].dx));
         expect(centers[i].dy, centers.first.dy);
       }
+
       Future<void> press(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
       }
 
+      play.requestFocus();
+      await tester.pumpAndSettle();
       await press(LogicalKeyboardKey.select);
       await press(LogicalKeyboardKey.arrowLeft);
       await press(LogicalKeyboardKey.select);
       await press(LogicalKeyboardKey.arrowLeft);
       await press(LogicalKeyboardKey.select);
-      expect(calls, ['pause', 'rewind', 'previous']);
+      expect(calls, ['pause', 'previous', 'rewind']);
+      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(play.hasFocus, isTrue);
       await press(LogicalKeyboardKey.arrowUp);
       expect(timeline.hasFocus, isTrue);
       await press(LogicalKeyboardKey.arrowRight);
       expect(calls.last, 'seek');
       await press(LogicalKeyboardKey.arrowDown);
-      expect(timeline.hasFocus, isFalse);
-      play.requestFocus();
-      await tester.pump();
-      await press(LogicalKeyboardKey.arrowRight);
+      expect(play.hasFocus, isTrue);
+      await press(LogicalKeyboardKey.arrowRight); // Skip disabled next video.
       await press(LogicalKeyboardKey.select);
       expect(calls.last, 'forward');
-      await press(LogicalKeyboardKey.arrowRight); // Skip disabled next video.
-      final trigger = FocusManager.instance.primaryFocus;
-      await press(LogicalKeyboardKey.select);
-      expect(find.text('menu'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('menu'), findsNothing);
-      expect(FocusManager.instance.primaryFocus, same(trigger));
-      await press(LogicalKeyboardKey.arrowLeft);
-      await press(LogicalKeyboardKey.arrowLeft);
-      expect(play.hasFocus, isTrue);
     });
   }
 }
