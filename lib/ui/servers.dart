@@ -192,12 +192,23 @@ class ServerForm extends StatefulWidget {
     Server? existing,
     bool loginAsNewDevice = false,
     BuildContext? trigger,
-  }) => sheet(
-    context,
-    ServerForm(existing: existing, loginAsNewDevice: loginAsNewDevice),
-    trigger: trigger,
-    effect: GlassEffect.panel,
-  );
+  }) async {
+    final editor = ServerForm(
+      existing: existing,
+      loginAsNewDevice: loginAsNewDevice,
+    );
+    if (TvMode.of(context)) {
+      await Navigator.of(context)
+          .push<void>(MaterialPageRoute(builder: (_) => editor));
+    } else {
+      await sheet<void>(
+        context,
+        editor,
+        trigger: trigger,
+        effect: GlassEffect.panel,
+      );
+    }
+  }
 
   const ServerForm({super.key, this.existing, this.loginAsNewDevice = false});
   @override
@@ -241,7 +252,7 @@ class _ServerFormState extends State<ServerForm> {
         existing: widget.existing,
         registerDevice: register || widget.loginAsNewDevice,
       );
-      if (mounted) Navigator.pop(context);
+      if (mounted && !scope.cancelled) Navigator.pop(context);
     } catch (e) {
       if (mounted && !scope.cancelled) {
         setState(() {
@@ -282,158 +293,248 @@ class _ServerFormState extends State<ServerForm> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    child: Form(
-      key: form,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SheetHeader(
-            widget.existing == null ? context.tr('添加服务器') : context.tr('编辑服务器'),
+  String get _title =>
+      widget.existing == null ? context.tr('添加服务器') : context.tr('编辑服务器');
+
+  Widget _protocolSelector() => Row(
+    children: [
+      for (final entry in const {
+        'jellyfin': 'Jellyfin',
+        'emby': 'Emby',
+      }.entries) ...[
+        if (entry.key == 'emby') const SizedBox(width: 8),
+        Expanded(
+          child: GlassOptionButton(
+            entry.value,
+            selected: protocol == entry.key,
+            autofocus: TvMode.of(context) && protocol == entry.key,
+            onPressed: busy ? null : () => setState(() => protocol = entry.key),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+        ),
+      ],
+    ],
+  );
+
+  Widget _connectionFields() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _field(
+        controller: name,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(CupertinoIcons.tag, size: 19),
+          labelText: context.tr('名称'),
+          hintText: context.tr('我的媒体服务器'),
+        ),
+      ),
+      const SizedBox(height: 18),
+      _field(
+        controller: address,
+        keyboardType: TextInputType.url,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(CupertinoIcons.link, size: 19),
+          labelText: context.tr('服务器地址'),
+          hintText: 'https://media.example.com',
+        ),
+        validator: (s) {
+          try {
+            normalizeAddress(s ?? '');
+            return null;
+          } catch (_) {
+            return context.tr('请输入有效的服务器地址');
+          }
+        },
+      ),
+      const SizedBox(height: 16),
+      _field(
+        controller: username,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(CupertinoIcons.person, size: 19),
+          labelText: context.tr('用户名'),
+        ),
+        validator: (s) =>
+            s == null || s.trim().isEmpty ? context.tr('请输入用户名') : null,
+      ),
+      const SizedBox(height: 16),
+      _field(
+        controller: password,
+        obscureText: obscure,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(CupertinoIcons.lock, size: 19),
+          labelText: context.tr('密码'),
+          suffixIcon: TvMode.of(context)
+              ? null
+              : IconButton(
+                  tooltip: obscure ? context.tr('显示密码') : context.tr('隐藏密码'),
+                  icon: Icon(
+                    obscure ? CupertinoIcons.eye : CupertinoIcons.eye_slash,
+                  ),
+                  onPressed: () => setState(() => obscure = !obscure),
+                ),
+        ),
+        onSubmitted: (_) => submit(),
+      ),
+      if (widget.existing?.importedSession == true || widget.loginAsNewDevice)
+        Text(context.tr('本次登录将为此设备创建独立会话。'))
+      else if (widget.existing != null)
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: register,
+          onChanged: busy ? null : (v) => setState(() => register = v!),
+          title: Text(
+            context.tr('重新登记此服务器的登录设备'),
+            style: TextStyle(fontSize: 13),
+          ),
+        ),
+      const SizedBox(height: 16),
+      Text(
+        context.tr('使用 {0} {1} 连接。密码仅用于本次登录，不会保存。', [
+          ClientIdentity.name,
+          ClientIdentity.version,
+        ]),
+        style: TextStyle(
+          color: secondaryText(context),
+          fontSize: 12,
+          height: 1.6,
+        ),
+      ),
+      if (error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Text(
+            readableError(error!, context.strings),
+            style: const TextStyle(color: Colors.red),
+          ),
+        ),
+      const SizedBox(height: 22),
+      if (TvMode.of(context))
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _submitButton(),
+        )
+      else
+        _submitButton(),
+    ],
+  );
+
+  Widget _submitButton() => FilledButton(
+    onPressed: busy ? null : submit,
+    child: busy
+        ? const SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Text(
+            widget.existing == null
+                ? context.tr('连接服务器')
+                : context.tr('重新登录并保存'),
+          ),
+  );
+
+  Widget _tvLayout() => Scaffold(
+    body: Ambient(
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1280),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 600;
+                final heading = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final entry in const {
-                      'jellyfin': 'Jellyfin',
-                      'emby': 'Emby',
-                    }.entries) ...[
-                      if (entry.key == 'emby') const SizedBox(width: 8),
-                      Expanded(
-                        child: GlassOptionButton(
-                          entry.value,
-                          selected: protocol == entry.key,
-                          autofocus:
-                              TvMode.of(context) && protocol == entry.key,
-                          onPressed: busy
-                              ? null
-                              : () => setState(() => protocol = entry.key),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        _title,
+                        style: Theme.of(context).textTheme.headlineLarge,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: _protocolSelector(),
+                    ),
+                  ],
+                );
+                final panel = Glass(
+                  effect: GlassEffect.surface,
+                  child: _connectionFields(),
+                );
+                return SingleChildScrollView(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: (constraints.maxWidth * .05).clamp(16.0, 64.0),
+                    vertical: wide ? 28 : 16,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => Navigator.maybePop(context),
+                        icon: const BackButtonIcon(),
+                        label: Text(
+                          MaterialLocalizations.of(context).backButtonTooltip,
                         ),
                       ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 18),
-                _field(
-                  controller: name,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(CupertinoIcons.tag, size: 19),
-                    labelText: context.tr('名称'),
-                    hintText: context.tr('我的媒体服务器'),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                _field(
-                  controller: address,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(CupertinoIcons.link, size: 19),
-                    labelText: context.tr('服务器地址'),
-                    hintText: 'https://media.example.com',
-                  ),
-                  validator: (s) {
-                    try {
-                      normalizeAddress(s ?? '');
-                      return null;
-                    } catch (_) {
-                      return context.tr('请输入有效的服务器地址');
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                _field(
-                  controller: username,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(CupertinoIcons.person, size: 19),
-                    labelText: context.tr('用户名'),
-                  ),
-                  validator: (s) => s == null || s.trim().isEmpty
-                      ? context.tr('请输入用户名')
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                _field(
-                  controller: password,
-                  obscureText: obscure,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(CupertinoIcons.lock, size: 19),
-                    labelText: context.tr('密码'),
-                    suffixIcon: TvMode.of(context)
-                        ? null
-                        : IconButton(
-                            tooltip: obscure
-                                ? context.tr('显示密码')
-                                : context.tr('隐藏密码'),
-                            icon: Icon(
-                              obscure
-                                  ? CupertinoIcons.eye
-                                  : CupertinoIcons.eye_slash,
-                            ),
-                            onPressed: () => setState(() => obscure = !obscure),
-                          ),
-                  ),
-                  onSubmitted: (_) => submit(),
-                ),
-                if (widget.existing?.importedSession == true ||
-                    widget.loginAsNewDevice)
-                  Text(context.tr('本次登录将为此设备创建独立会话。'))
-                else if (widget.existing != null)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: register,
-                    onChanged: busy
-                        ? null
-                        : (v) => setState(() => register = v!),
-                    title: Text(
-                      context.tr('重新登记此服务器的登录设备'),
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ),
-                const SizedBox(height: 16),
-                Text(
-                  context.tr('使用 {0} {1} 连接。密码仅用于本次登录，不会保存。', [
-                    ClientIdentity.name,
-                    ClientIdentity.version,
-                  ]),
-                  style: TextStyle(
-                    color: secondaryText(context),
-                    fontSize: 12,
-                    height: 1.6,
-                  ),
-                ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Text(
-                      readableError(error!, context.strings),
-                      style: const TextStyle(color: Colors.red),
-                    ),
-                  ),
-                const SizedBox(height: 22),
-                FilledButton(
-                  onPressed: busy ? null : submit,
-                  child: busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                      const SizedBox(height: 18),
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 2, child: heading),
+                            const SizedBox(width: 32),
+                            Expanded(flex: 3, child: panel),
+                          ],
                         )
-                      : Text(
-                          widget.existing == null
-                              ? context.tr('连接服务器')
-                              : context.tr('重新登录并保存'),
-                        ),
-                ),
-              ],
+                      else ...[
+                        heading,
+                        const SizedBox(height: 20),
+                        panel,
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
           ),
-        ],
+        ),
       ),
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    if (TvMode.of(context)) {
+      return Form(
+        key: form,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) scope.cancel();
+        },
+        child: _tvLayout(),
+      );
+    }
+    return SingleChildScrollView(
+      child: Form(
+        key: form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SheetHeader(_title),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _protocolSelector(),
+                  const SizedBox(height: 18),
+                  _connectionFields(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
