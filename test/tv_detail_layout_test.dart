@@ -181,13 +181,13 @@ void main() {
       expect(_focused(winter), isTrue);
       await _press(tester, LogicalKeyboardKey.select);
       expect(_focused(picker), isTrue);
-      expect(find.text('Winter episode'), findsOneWidget);
-      expect(find.text('Autumn episode'), findsNothing);
-      await _press(tester, LogicalKeyboardKey.arrowDown);
-      expect(
-        _focused(find.widgetWithText(MediaCard, 'Winter episode')),
-        isTrue,
+      Finder episode(String id) => find.byWidgetPredicate(
+        (widget) => widget is MediaCard && widget.item.id == id,
       );
+      expect(episode('Winter-1'), findsOneWidget);
+      expect(episode('Autumn-1'), findsNothing);
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      expect(_focused(episode('Winter-1')), isTrue);
       expect(tester.takeException(), isNull);
     },
   );
