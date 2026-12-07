@@ -64,7 +64,11 @@ Future<AppState> openBackup(WidgetTester tester, {required bool apple}) async {
     ),
   );
   await tester.pumpAndSettle();
-  await press(tester, LogicalKeyboardKey.select);
+  await press(
+    tester,
+    apple ? LogicalKeyboardKey.enter : LogicalKeyboardKey.select,
+  );
+  expect(find.byType(SyncPage), findsOneWidget);
   return app;
 }
 
@@ -139,20 +143,30 @@ void main() {
         await press(tester, LogicalKeyboardKey.arrowUp);
       }
       expect(hasFocus(field), isTrue);
-      await press(tester, LogicalKeyboardKey.select);
+      await press(tester, LogicalKeyboardKey.enter);
       final editor = find.descendant(
         of: find.byType(AlertDialog),
         matching: find.byType(TextField),
       );
-      await tester.enterText(editor, secret);
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
+      expect(hasFocus(editor), isTrue);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(editor, findsNothing);
       expect(hasFocus(field), isTrue);
+
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(hasFocus(editor), isTrue);
+      await tester.enterText(editor, secret);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(hasFocus(find.widgetWithText(FilledButton, '确认')), isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(editor, findsNothing);
+      expect(hasFocus(field), isTrue);
+      expect(tester.widget<TvKeyboardTarget>(field).controller.text, secret);
       await press(tester, LogicalKeyboardKey.arrowDown);
       await press(tester, LogicalKeyboardKey.arrowDown);
       final restore = find.widgetWithText(OutlinedButton, '预览并恢复');
       expect(hasFocus(restore), isTrue);
-      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       final preview = find.byType(GlassConfirmation);
       for (var i = 0; i < 240 && preview.evaluate().isEmpty; i++) {
         await tester.runAsync(
@@ -173,10 +187,15 @@ void main() {
         isTrue,
       );
       await press(tester, LogicalKeyboardKey.arrowRight);
-      await press(tester, LogicalKeyboardKey.select);
+      expect(hasFocus(find.widgetWithText(FilledButton, '确认')), isTrue);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(preview, findsNothing);
       expect(find.text('服务器连接和设置已恢复'), findsOneWidget);
       expect(app.value('playerCacheSizeMB'), 512);
       expect(hasFocus(restore), isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(hasFocus(find.widgetWithText(TextButton, 'Open')), isTrue);
     },
   );
 }
