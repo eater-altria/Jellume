@@ -24,6 +24,7 @@ class _SyncPageState extends State<SyncPage> {
       user = TextEditingController(),
       password = TextEditingController(),
       passphrase = TextEditingController();
+  final uploadFocus = FocusNode(), restoreFocus = FocusNode();
   BackupStore? client;
   late final List<BackupProvider> providers;
   late BackupProvider provider;
@@ -38,6 +39,7 @@ class _SyncPageState extends State<SyncPage> {
   RequestScope? checks;
   Map<Server, Object> failures = {};
   bool saving = false;
+  bool uploading = false;
   bool initialized = false, busy = false;
   bool hidePassword = true, hidePassphrase = true;
   (StatusKind, String)? status;
@@ -96,11 +98,21 @@ class _SyncPageState extends State<SyncPage> {
         title: Text(context.tr('选择要恢复的备份')),
         children: [
           for (final version in versions)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, version.id),
-              child: Text(
-                '${material.formatFullDate(version.created.toLocal())} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(version.created.toLocal()))}',
-              ),
+            Builder(
+              builder: (context) {
+                final date = version.created.toLocal();
+                final label = Text(
+                  '${material.formatFullDate(date)} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
+                );
+                void select() => Navigator.pop(ctx, version.id);
+                return TvMode.of(ctx)
+                    ? ListTile(
+                        autofocus: version == versions.first,
+                        title: label,
+                        onTap: select,
+                      )
+                    : SimpleDialogOption(onPressed: select, child: label);
+              },
             ),
         ],
       ),
@@ -129,6 +141,7 @@ class _SyncPageState extends State<SyncPage> {
     final localSettings = exportSettings(app.settings);
     setState(() {
       busy = true;
+      uploading = upload;
       status = (StatusKind.loading, '正在读取云端配置…');
       error = null;
       failures = {};
@@ -219,6 +232,7 @@ class _SyncPageState extends State<SyncPage> {
           ),
           actions: [
             TextButton(
+              autofocus: TvMode.of(context),
               onPressed: () => Navigator.pop(context, false),
               child: Text(context.tr('取消')),
             ),
@@ -311,12 +325,26 @@ class _SyncPageState extends State<SyncPage> {
           busy = false;
           saving = false;
         });
+        restoreActionFocus(upload);
       }
     }
   }
 
+  void restoreActionFocus(bool upload) {
+    if (!TvMode.of(context)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || busy || ModalRoute.of(context)?.isCurrent != true) return;
+      final node = upload ? uploadFocus : restoreFocus;
+      if (node.context != null && node.canRequestFocus) {
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(node);
+      }
+    });
+  }
+
   @override
   void dispose() {
+    uploadFocus.dispose();
+    restoreFocus.dispose();
     checks?.cancel();
     client?.close();
     directory.dispose();
@@ -408,140 +436,258 @@ class _SyncPageState extends State<SyncPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => GlassRoutePage(
+  List<Widget> locationControls({required bool wide}) => [
+    Text(
+      context.tr('备份位置'),
+      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+    ),
+    const SizedBox(height: 12),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final item in providers)
+          ChoiceChip(
+            label: Text(providerName(item)),
+            selected: provider == item,
+            autofocus: wide && provider == item,
+            onSelected:
+                busy ||
+                    (item == BackupProvider.googleDrive &&
+                        providers.contains(BackupProvider.iCloud) &&
+                        iosDriveAvailable != true)
+                ? null
+                : (_) async {
+                    if (provider == item) return;
+                    setState(() {
+                      if (provider == BackupProvider.webDav) {
+                        password.clear();
+                      }
+                      provider = item;
+                      error = null;
+                      status = null;
+                      failures = {};
+                    });
+                    await AppScope.read(context).preferences
+                        .setString('cloudBackup/provider', item.name);
+                  },
+          ),
+      ],
+    ),
+    if (iosDriveAvailable == false) Text(context.tr('Google Drive 授权配置不可用')),
+    const SizedBox(height: 12),
+    Text(
+      context.tr(
+        provider == BackupProvider.webDav
+            ? '与桌面客户端共用加密格式，并备份全部应用设置。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'
+            : '服务器连接、登录令牌和应用设置会先在本机加密。换机恢复需要同一云账号和加密口令。',
+      ),
+      style: TextStyle(
+        fontSize: 13,
+        height: 1.7,
+        color: secondaryText(context),
+      ),
+    ),
+  ];
+
+  List<Widget> get fields => [
+    if (provider == BackupProvider.webDav) ...[
+      backupField(
+        directory,
+        context.tr('WebDAV 目录'),
+        hint: 'https://dav.example.com/folder',
+        keyboardType: TextInputType.url,
+      ),
+      const SizedBox(height: 16),
+      backupField(user, context.tr('WebDAV 账号')),
+      const SizedBox(height: 16),
+      backupField(
+        password,
+        context.tr('WebDAV 密码'),
+        hidden: hidePassword,
+        toggle: () => setState(() => hidePassword = !hidePassword),
+      ),
+      const SizedBox(height: 16),
+    ],
+    backupField(
+      passphrase,
+      context.tr('加密口令（至少 10 字符）'),
+      hidden: hidePassphrase,
+      toggle: () => setState(() => hidePassphrase = !hidePassphrase),
+    ),
+  ];
+
+  List<Widget> get feedback => [
+    if (busy && !saving) ...[
+      const SizedBox(height: 16),
+      TextButton(
+        autofocus: TvMode.of(context),
+        onPressed: () {
+          checks?.cancel();
+          checks = null;
+          client?.close();
+          client = null;
+          setState(() {
+            busy = false;
+            status = (StatusKind.info, '已取消同步');
+            error = null;
+          });
+          restoreActionFocus(uploading);
+        },
+        child: Text(context.tr('取消')),
+      ),
+    ],
+    if (status != null || error != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: InlineStatus(
+          error != null ? StatusKind.error : status!.$1,
+          error != null
+              ? readableError(error!, context.strings)
+              : context.tr(status!.$2),
+        ),
+      ),
+    for (final entry in failures.entries)
+      if (AppScope.of(context).servers.contains(entry.key))
+        failedCheck(entry.key, entry.value),
+  ];
+
+  Widget previewAction(bool upload, {required bool wide}) {
+    final label = Text(context.tr(upload ? '预览并上传' : '预览并恢复'));
+    final child = wide
+        ? Row(
+            children: [
+              Expanded(child: label),
+              const SizedBox(width: 12),
+              Icon(
+                upload
+                    ? CupertinoIcons.cloud_upload
+                    : CupertinoIcons.cloud_download,
+              ),
+            ],
+          )
+        : label;
+    final action = busy ? null : () => sync(upload);
+    return upload
+        ? FilledButton(
+            focusNode: uploadFocus,
+            style: wide
+                ? FilledButton.styleFrom(minimumSize: const Size(0, 56))
+                : null,
+            onPressed: action,
+            child: child,
+          )
+        : OutlinedButton(
+            focusNode: restoreFocus,
+            style: wide
+                ? OutlinedButton.styleFrom(minimumSize: const Size(0, 56))
+                : null,
+            onPressed: action,
+            child: child,
+          );
+  }
+
+  Widget compactPage() => GlassRoutePage(
     title: context.tr('云端备份'),
     settingsBackground: true,
     child: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text(
-          context.tr('备份位置'),
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final item in providers)
-              ChoiceChip(
-                label: Text(providerName(item)),
-                selected: provider == item,
-                onSelected:
-                    busy ||
-                        (item == BackupProvider.googleDrive &&
-                            providers.contains(BackupProvider.iCloud) &&
-                            iosDriveAvailable != true)
-                    ? null
-                    : (_) async {
-                        if (provider == item) return;
-                        setState(() {
-                          if (provider == BackupProvider.webDav) {
-                            password.clear();
-                          }
-                          provider = item;
-                          error = null;
-                          status = null;
-                          failures = {};
-                        });
-                        await AppScope.read(context).preferences
-                            .setString('cloudBackup/provider', item.name);
-                      },
-              ),
-          ],
-        ),
-        if (iosDriveAvailable == false)
-          Text(context.tr('Google Drive 授权配置不可用')),
-        const SizedBox(height: 12),
-        Text(
-          context.tr(
-            provider == BackupProvider.webDav
-                ? '与桌面客户端共用加密格式，并备份全部应用设置。目录须已存在；公网使用 HTTPS。密码和加密口令只保留在当前页面。'
-                : '服务器连接、登录令牌和应用设置会先在本机加密。换机恢复需要同一云账号和加密口令。',
-          ),
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.7,
-            color: secondaryText(context),
-          ),
-        ),
+        ...locationControls(wide: false),
         const SizedBox(height: 20),
-        SettingsGroup(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (provider == BackupProvider.webDav) ...[
-              backupField(
-                directory,
-                context.tr('WebDAV 目录'),
-                hint: 'https://dav.example.com/folder',
-                keyboardType: TextInputType.url,
-              ),
-              const SizedBox(height: 16),
-              backupField(user, context.tr('WebDAV 账号')),
-              const SizedBox(height: 16),
-              backupField(
-                password,
-                context.tr('WebDAV 密码'),
-                hidden: hidePassword,
-                toggle: () => setState(() => hidePassword = !hidePassword),
-              ),
-              const SizedBox(height: 16),
-            ],
-            backupField(
-              passphrase,
-              context.tr('加密口令（至少 10 字符）'),
-              hidden: hidePassphrase,
-              toggle: () => setState(() => hidePassphrase = !hidePassphrase),
-            ),
-          ],
-        ),
+        SettingsGroup(padding: const EdgeInsets.all(16), children: fields),
         const SizedBox(height: 22),
         Wrap(
           spacing: 12,
           runSpacing: 10,
           children: [
-            FilledButton(
-              onPressed: busy ? null : () => sync(true),
-              child: Text(context.tr('预览并上传')),
-            ),
-            OutlinedButton(
-              onPressed: busy ? null : () => sync(false),
-              child: Text(context.tr('预览并恢复')),
-            ),
+            previewAction(true, wide: false),
+            previewAction(false, wide: false),
           ],
         ),
-        if (busy && !saving) ...[
-          const SizedBox(height: 16),
-          TextButton(
-            onPressed: () {
-              checks?.cancel();
-              checks = null;
-              client?.close();
-              client = null;
-              setState(() {
-                busy = false;
-                status = (StatusKind.info, '已取消同步');
-                error = null;
-              });
-            },
-            child: Text(context.tr('取消')),
-          ),
-        ],
-        if (status != null || error != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 18),
-            child: InlineStatus(
-              error != null ? StatusKind.error : status!.$1,
-              error != null
-                  ? readableError(error!, context.strings)
-                  : context.tr(status!.$2),
-            ),
-          ),
-        for (final entry in failures.entries)
-          if (AppScope.of(context).servers.contains(entry.key))
-            failedCheck(entry.key, entry.value),
+        ...feedback,
       ],
     ),
   );
+
+  Widget widePage(double width) {
+    final sidebar = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            context.tr('云端备份'),
+            style: Theme.of(context).textTheme.headlineLarge,
+          ),
+        ),
+        const SizedBox(height: 24),
+        ...locationControls(wide: true),
+      ],
+    );
+    final form = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...fields,
+        const SizedBox(height: 16),
+        previewAction(true, wide: true),
+        const SizedBox(height: 12),
+        previewAction(false, wide: true),
+        ...feedback,
+      ],
+    );
+    return Scaffold(
+      body: Ambient(
+        settingsBackground: true,
+        child: SafeArea(
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: width * .05),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 18),
+                    if (ModalRoute.of(context)?.impliesAppBarDismissal == true)
+                      const GlassBackButton(),
+                    const SizedBox(height: 20),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 28),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 2, child: sidebar),
+                            SizedBox(width: width * .04),
+                            Expanded(flex: 3, child: form),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvMode.of(context)) return compactPage();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width =
+            (constraints.maxWidth - MediaQuery.paddingOf(context).horizontal)
+                .clamp(0.0, 1440.0);
+        final scaledFont = MediaQuery.textScalerOf(context).scale(16);
+        return width >= 760 && width >= 32 * scaledFont
+            ? widePage(width)
+            : compactPage();
+      },
+    );
+  }
 }
