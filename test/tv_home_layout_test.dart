@@ -82,17 +82,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(rail.hasPrimaryFocus, isTrue);
       final hero = tester.getRect(find.byType(HeroCarousel));
-      final cards = List.generate(
-        5,
-        (i) => tester.getRect(find.widgetWithText(MediaCard, 'Resume $i')),
-      );
+      Finder resumeCard(int index) =>
+          find.widgetWithText(MediaCard, 'Resume $index');
+      final first = tester.getRect(resumeCard(0));
+      final shelf = Scrollable.of(
+        tester.element(resumeCard(0)),
+        axis: Axis.horizontal,
+      ).position;
       expect(hero.width / hero.height, greaterThan(3));
-      expect(cards.first.left, closeTo(hero.left, .1));
-      expect(cards[3].right, closeTo(hero.right, .1));
-      expect(cards[4].left, greaterThan(hero.right));
+      expect(first.left, closeTo(hero.left, .1));
+      expect(tester.getRect(resumeCard(3)).right, closeTo(hero.right, .1));
+      expect(shelf.pixels, 0);
       expect(
         tester.getTopLeft(find.byType(LibraryTile).first).dy,
-        greaterThan(cards.first.bottom),
+        greaterThan(first.bottom),
       );
 
       Future<void> press(LogicalKeyboardKey key) async {
@@ -117,26 +120,33 @@ void main() {
 
       await press(LogicalKeyboardKey.arrowDown);
       // The row header's trailing "view all" can be first on the way down.
-      if (FocusManager.instance.primaryFocus!.rect.center.dy <
-          cards.first.top) {
+      if (FocusManager.instance.primaryFocus!.rect.center.dy < first.top) {
         await press(LogicalKeyboardKey.arrowDown);
       }
-      for (var i = 0; i < 4; i++) {
+      for (
+        var i = 0;
+        i < 3 &&
+            !first.contains(FocusManager.instance.primaryFocus!.rect.center);
+        i++
+      ) {
         await press(LogicalKeyboardKey.arrowLeft);
-        if (FocusManager.instance.primaryFocus!.rect.center.dx <=
-            cards.first.center.dx)
-          break;
       }
-      if (rail.hasPrimaryFocus) await press(LogicalKeyboardKey.arrowRight);
-      for (var i = 0; i < 4; i++) {
-        await press(LogicalKeyboardKey.arrowRight);
-      }
-      final fifth = tester.getRect(find.widgetWithText(MediaCard, 'Resume 4'));
       expect(
-        fifth.contains(FocusManager.instance.primaryFocus!.rect.center),
+        first.contains(FocusManager.instance.primaryFocus!.rect.center),
         isTrue,
       );
-      expect(fifth.right, lessThanOrEqualTo(1280));
+      for (var i = 1; i <= 4; i++) {
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(
+          tester
+              .getRect(resumeCard(i))
+              .contains(FocusManager.instance.primaryFocus!.rect.center),
+          isTrue,
+        );
+      }
+      final fifthFocus = FocusManager.instance.primaryFocus;
+      expect(shelf.pixels, greaterThan(0));
+      expect(tester.getRect(resumeCard(4)).right, lessThanOrEqualTo(1280));
       await press(LogicalKeyboardKey.select);
       expect(
         tester.widget<DetailPage>(find.byType(DetailPage)).initial.id,
@@ -144,10 +154,11 @@ void main() {
       );
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(
-        fifth.contains(FocusManager.instance.primaryFocus!.rect.center),
-        isTrue,
-      );
+      expect(FocusManager.instance.primaryFocus, same(fifthFocus));
+      // The fixture has a single library in the first column.
+      for (var i = 0; i < 4; i++) {
+        await press(LogicalKeyboardKey.arrowLeft);
+      }
       await press(LogicalKeyboardKey.arrowDown);
       expect(
         tester
