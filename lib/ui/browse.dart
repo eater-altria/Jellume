@@ -609,8 +609,8 @@ class _BrowsePageState extends State<BrowsePage>
             child: Text(entry.value),
           ),
       ],
-      child: child,
       icon: icon,
+      child: child,
     );
     final facetField =
         facetMode && facetError == null && (!facetLoading || facets != null)

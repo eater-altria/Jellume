@@ -691,7 +691,7 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
 
   void _enterContent() {
     final first = traversal.findFirstFocus(content);
-    if (first != content && first.canRequestFocus) {
+    if (first != null && first != content && first.canRequestFocus) {
       FocusTraversalPolicy.defaultTraversalRequestFocusCallback(first);
     }
   }

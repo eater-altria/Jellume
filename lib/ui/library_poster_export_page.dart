@@ -16,6 +16,7 @@ import 'page_visibility.dart';
 import '../export/poster_renderer.dart';
 import 'components.dart';
 import 'tv_mode.dart';
+import 'theme.dart';
 
 class LibraryPosterExportPage extends StatefulWidget {
   final Server server;
@@ -270,8 +271,9 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     if (trigger == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      if (trigger.context != null && trigger.canRequestFocus)
+      if (trigger.context != null && trigger.canRequestFocus) {
         trigger.requestFocus();
+      }
     });
   }
 

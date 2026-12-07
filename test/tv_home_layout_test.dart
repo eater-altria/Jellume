@@ -124,8 +124,9 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await press(LogicalKeyboardKey.arrowLeft);
         if (FocusManager.instance.primaryFocus!.rect.center.dx <=
-            cards.first.center.dx)
+            cards.first.center.dx) {
           break;
+        }
       }
       if (rail.hasPrimaryFocus) await press(LogicalKeyboardKey.arrowRight);
       for (var i = 0; i < 4; i++) {

@@ -5,7 +5,6 @@ import 'package:jellume/core/distribution.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/ui/components.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> pumpClosedGate(
