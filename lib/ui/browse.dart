@@ -322,70 +322,103 @@ class _BrowsePageState extends State<BrowsePage>
       Map<String, String> labels,
       String choice,
       ValueChanged<String> select,
-    ) {
-      if (tv) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final entry in labels.entries)
-                ChoiceChip(
-                  label: Text(context.tr(entry.value)),
-                  selected: entry.key == choice,
-                  onSelected: (_) => select(entry.key),
-                ),
-            ],
-          ),
-        );
-      }
-      return RadioGroup<String>(
-        groupValue: choice,
-        onChanged: (value) => select(value!),
-        child: Column(
-          children: [
-            for (final entry in labels.entries)
-              RadioListTile<String>(
-                title: Text(context.tr(entry.value)),
-                value: entry.key,
-              ),
-          ],
-        ),
-      );
-    }
-
-    final applied = await sheet<bool>(
-      context,
-      StatefulBuilder(
-        builder: (context, local) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SheetHeader(context.tr('排序方式')),
-              options(
-                librarySorts,
-                selectedSort,
-                (value) => local(() => selectedSort = value),
-              ),
-              const Divider(),
-              options(
-                orders,
-                selectedOrder,
-                (value) => local(() => selectedOrder = value),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(context.tr('完成')),
-                ),
-              ),
-            ],
-          ),
-        ),
+    ) => RadioGroup<String>(
+      groupValue: choice,
+      onChanged: (value) => select(value!),
+      child: Column(
+        children: [
+          for (final entry in labels.entries)
+            RadioListTile<String>(
+              title: Text(context.tr(entry.value)),
+              value: entry.key,
+            ),
+        ],
       ),
-      trigger: trigger,
+    );
+
+    final applied = await _browseOptions<bool>(
+      context,
+      trigger,
+      StatefulBuilder(
+        builder: (context, local) {
+          void chooseSort(String value) => local(() => selectedSort = value);
+          void chooseOrder(String value) => local(() => selectedOrder = value);
+          final done = FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('完成')),
+          );
+          if (tv) {
+            return _TvBrowsePanel(
+              title: context.tr('排序方式'),
+              subtitle: widget.title,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          for (final entry in librarySorts.entries)
+                            _TvOptionSurface(
+                              child: Builder(
+                                builder: (row) => ListTile(
+                                  autofocus: entry.key == sort,
+                                  onFocusChange: (focused) {
+                                    if (focused && entry.key == sort) {
+                                      Scrollable.ensureVisible(
+                                        row,
+                                        alignment: .5,
+                                      );
+                                    }
+                                  },
+                                  selected: entry.key == selectedSort,
+                                  title: Text(context.tr(entry.value)),
+                                  trailing: entry.key == selectedSort
+                                      ? Icon(
+                                          selectedOrder == 'Ascending'
+                                              ? CupertinoIcons.arrow_up
+                                              : CupertinoIcons.arrow_down,
+                                        )
+                                      : null,
+                                  onTap: () => chooseSort(entry.key),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final entry in orders.entries)
+                        ChoiceChip(
+                          selected: entry.key == selectedOrder,
+                          label: Text(context.tr(entry.value)),
+                          onSelected: (_) => chooseOrder(entry.key),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  done,
+                ],
+              ),
+            );
+          }
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SheetHeader(context.tr('排序方式')),
+                options(librarySorts, selectedSort, chooseSort),
+                const Divider(),
+                options(orders, selectedOrder, chooseOrder),
+                Padding(padding: const EdgeInsets.all(20), child: done),
+              ],
+            ),
+          );
+        },
+      ),
     );
     if (applied != true || !mounted) return;
     await AppScope.read(context).saveLibraryPreference(
@@ -404,14 +437,14 @@ class _BrowsePageState extends State<BrowsePage>
 
   Future<void> selectFilters(BuildContext trigger) async {
     if (widget.container == null) return;
-    final result = await sheet<Json>(
+    final result = await _browseOptions<Json>(
       context,
+      trigger,
       FilterSheet(
         server: widget.server,
         container: widget.container!,
         initial: {...filters, if (favorites) 'Filters': 'IsFavorite'},
       ),
-      trigger: trigger,
     );
     if (result != null && mounted) {
       setState(() {
@@ -929,6 +962,112 @@ class PagerFooter extends StatelessWidget {
         );
 }
 
+Future<T?> _browseOptions<T>(
+  BuildContext context,
+  BuildContext trigger,
+  Widget child,
+) => TvMode.of(context)
+    ? showDialog<T>(
+        context: context,
+        useRootNavigator: false,
+        useSafeArea: false,
+        animationStyle: TvMode.animationStyleOf(context),
+        builder: (_) => child,
+      )
+    : sheet<T>(context, child, trigger: trigger);
+
+class _TvBrowsePanel extends StatelessWidget {
+  const _TvBrowsePanel({
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
+
+  final String title, subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Ambient(
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final heading = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: secondaryText(context)),
+                ),
+              ],
+            );
+            final wide = bounds.maxWidth >= 640;
+            return Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: bounds.maxWidth * .05,
+                vertical: bounds.maxHeight * .035,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const GlassBackButton(),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 2, child: heading),
+                              const SizedBox(width: 24),
+                              Expanded(flex: 3, child: child),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              heading,
+                              const SizedBox(height: 12),
+                              Expanded(child: child),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+class _TvOptionSurface extends StatelessWidget {
+  const _TvOptionSurface({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Glass(
+      effect: GlassEffect.surface,
+      radius: 12,
+      padding: EdgeInsets.zero,
+      child: child,
+    ),
+  );
+}
+
 class FilterSheet extends StatefulWidget {
   final Server server;
   final MediaItem container;
@@ -952,7 +1091,12 @@ class _FilterSheetState extends State<FilterSheet> {
   @override
   void initState() {
     super.initState();
-    for (final key in ['Genres', 'Tags', 'Years']) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && TvMode.of(context)) {
+        _searchRegion.traversalDescendants.firstOrNull?.requestFocus();
+      }
+    });
+    for (final key in _categories.keys) {
       selected[key] = string(widget.initial[key])
           .split(key == 'Years' ? ',' : '|')
           .where((s) => s.isNotEmpty)
@@ -971,135 +1115,216 @@ class _FilterSheetState extends State<FilterSheet> {
   @override
   void dispose() {
     scope.cancel();
+    _searchRegion.dispose();
     search.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      SheetHeader(context.tr('筛选媒体')),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: _filterSearchField(
-          context,
-          controller: search,
-          label: context.tr('搜索选项'),
-          onChanged: (_) => setState(() {}),
-        ),
-      ),
-      Flexible(
-        child: FutureBuilder<Json>(
-          future: future,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return FeedbackPane(
-                title: context.tr('筛选加载失败'),
-                message: readableError(snapshot.error!, context.strings),
-                retry: () => setState(
-                  () => future = AppScope.read(context)
-                      .api(widget.server)
-                      .filters(
-                        widget.container.id,
-                        libraryTypes(widget.container),
-                        scope,
-                      ),
-                ),
-              );
-            }
-            if (!snapshot.hasData) {
-              return const Padding(
-                padding: EdgeInsets.all(40),
-                child: CircularProgressIndicator(),
-              );
-            }
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: favoritesOnly,
-                    title: Text(context.tr('仅看收藏')),
-                    onChanged: (value) =>
-                        setState(() => favoritesOnly = value!),
-                  ),
-                  for (final entry in {
-                    'Genres': context.tr('类型与风格'),
-                    'Tags': context.tr('标签'),
-                    'Years': context.tr('年份'),
-                  }.entries) ...[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        entry.value,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: filterValues(snapshot.data!, entry.key)
-                          .where(
-                            (s) => s.toLowerCase().contains(
-                              search.text.toLowerCase(),
-                            ),
-                          )
-                          .map(
-                            (value) => FilterChip(
-                              label: Text(value),
-                              selected: selected[entry.key]!.contains(value),
-                              onSelected: (on) => setState(() {
-                                if (on) {
-                                  selected[entry.key]!.add(value);
-                                } else {
-                                  selected[entry.key]!.remove(value);
-                                }
-                              }),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                    if ((snapshot.data![entry.key] as List? ?? []).isEmpty)
-                      Text(
-                        context.tr('服务器未提供选项'),
-                        style: TextStyle(color: secondaryText(context)),
-                      ),
-                  ],
-                ],
+  static const _categories = {'Genres': '类型与风格', 'Tags': '标签', 'Years': '年份'};
+  final _searchRegion = FocusNode(canRequestFocus: false);
+  String? expandedCategory;
+
+  FilterChip _choice(String key, String value) => FilterChip(
+    key: ValueKey((key, value)),
+    label: Text(value),
+    selected: selected[key]!.contains(value),
+    onSelected: (on) => setState(() {
+      if (on) {
+        selected[key]!.add(value);
+      } else {
+        selected[key]!.remove(value);
+      }
+    }),
+  );
+
+  Widget _options(BuildContext context, AsyncSnapshot<Json> snapshot) {
+    if (snapshot.hasError) {
+      return FeedbackPane(
+        title: context.tr('筛选加载失败'),
+        message: readableError(snapshot.error!, context.strings),
+        retry: () => setState(
+          () => future = AppScope.read(context)
+              .api(widget.server)
+              .filters(
+                widget.container.id,
+                libraryTypes(widget.container),
+                scope,
               ),
-            );
-          },
         ),
+      );
+    }
+    if (!snapshot.hasData) {
+      return const Padding(
+        padding: EdgeInsets.all(40),
+        child: CircularProgressIndicator(),
+      );
+    }
+    final tv = TvMode.of(context);
+    final query = search.text.toLowerCase();
+    final values = {
+      for (final key in _categories.keys)
+        key: filterValues(
+          snapshot.data!,
+          key,
+        ).where((value) => value.toLowerCase().contains(query)).toList(),
+    };
+    final favorite = CheckboxListTile(
+      contentPadding: tv ? null : EdgeInsets.zero,
+      value: favoritesOnly,
+      title: Text(context.tr('仅看收藏')),
+      onChanged: (value) => setState(() => favoritesOnly = value!),
+    );
+    if (tv) {
+      return CustomScrollView(
+        shrinkWrap: true,
+        slivers: [
+          SliverToBoxAdapter(child: _TvOptionSurface(child: favorite)),
+          for (final entry in _categories.entries)
+            if (query.isEmpty || values[entry.key]!.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: _TvOptionSurface(
+                  child: ListTile(
+                    title: Text(context.tr(entry.value)),
+                    subtitle: selected[entry.key]!.isEmpty
+                        ? null
+                        : Text(
+                            selected[entry.key]!.join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                    trailing: query.isEmpty
+                        ? Icon(
+                            expandedCategory == entry.key
+                                ? CupertinoIcons.chevron_up
+                                : CupertinoIcons.chevron_down,
+                          )
+                        : null,
+                    onTap: query.isNotEmpty
+                        ? null
+                        : () => setState(() {
+                            expandedCategory = expandedCategory == entry.key
+                                ? null
+                                : entry.key;
+                          }),
+                  ),
+                ),
+              ),
+              if (query.isNotEmpty || expandedCategory == entry.key)
+                if (values[entry.key]!.isEmpty)
+                  SliverToBoxAdapter(child: Text(context.tr('服务器未提供选项')))
+                else
+                  SliverPadding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: 16,
+                      bottom: 8,
+                    ),
+                    sliver: SliverList.builder(
+                      itemCount: values[entry.key]!.length,
+                      itemBuilder: (_, index) => Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: _choice(entry.key, values[entry.key]![index]),
+                      ),
+                    ),
+                  ),
+            ],
+          if (query.isNotEmpty &&
+              values.values.every((options) => options.isEmpty))
+            SliverToBoxAdapter(child: Text(context.tr('没有匹配的分类'))),
+        ],
+      );
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          favorite,
+          for (final entry in _categories.entries) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                context.tr(entry.value),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final value in values[entry.key]!)
+                  _choice(entry.key, value),
+              ],
+            ),
+            if ((snapshot.data![entry.key] as List? ?? []).isEmpty)
+              Text(
+                context.tr('服务器未提供选项'),
+                style: TextStyle(color: secondaryText(context)),
+              ),
+          ],
+        ],
       ),
-      Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final searchField = _filterSearchField(
+      context,
+      controller: search,
+      label: context.tr('搜索选项'),
+      onChanged: (_) => setState(() {}),
+    );
+    final options = Flexible(
+      child: FutureBuilder<Json>(future: future, builder: _options),
+    );
+    final clear = TextButton(
+      onPressed: () => setState(() {
+        favoritesOnly = false;
+        for (final values in selected.values) {
+          values.clear();
+        }
+      }),
+      child: Text(context.tr('清空')),
+    );
+    final apply = FilledButton(
+      onPressed: () => Navigator.pop(context, <String, dynamic>{
+        if (favoritesOnly) 'Filters': 'IsFavorite',
+        for (final e in selected.entries)
+          if (e.value.isNotEmpty)
+            e.key: e.value.join(e.key == 'Years' ? ',' : '|'),
+      }),
+      child: Text(context.tr('应用筛选')),
+    );
+    if (TvMode.of(context)) {
+      return _TvBrowsePanel(
+        title: context.tr('筛选媒体'),
+        subtitle: widget.container.localizedName(context.strings),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextButton(
-              onPressed: () => setState(() {
-                favoritesOnly = false;
-                for (final s in selected.values) {
-                  s.clear();
-                }
-              }),
-              child: Text(context.tr('清空')),
-            ),
-            const Spacer(),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, <String, dynamic>{
-                if (favoritesOnly) 'Filters': 'IsFavorite',
-                for (final e in selected.entries)
-                  if (e.value.isNotEmpty)
-                    e.key: e.value.join(e.key == 'Years' ? ',' : '|'),
-              }),
-              child: Text(context.tr('应用筛选')),
-            ),
+            Focus(focusNode: _searchRegion, child: searchField),
+            const SizedBox(height: 8),
+            options,
+            const SizedBox(height: 8),
+            Wrap(spacing: 12, children: [apply, clear]),
           ],
         ),
-      ),
-    ],
-  );
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SheetHeader(context.tr('筛选媒体')),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: searchField,
+        ),
+        options,
+        Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(children: [clear, const Spacer(), apply]),
+        ),
+      ],
+    );
+  }
 }
