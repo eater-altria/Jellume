@@ -1,3 +1,4 @@
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/api.dart';
@@ -5,7 +6,7 @@ import 'package:jellume/core/models.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/home.dart';
-import 'package:jellume/ui/tv_mode.dart';
+import 'package:jellume/main.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -42,45 +43,14 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final app = FixtureApp(await SharedPreferences.getInstance(), _HomeApi());
       addTearDown(app.dispose);
-      final rail = FocusNode();
-      addTearDown(rail.dispose);
-
       await tester.pumpWidget(
-        AppScope(
-          state: app,
-          child: TvMode(
-            enabled: true,
-            appleTv: apple,
-            child: MaterialApp(
-              scrollBehavior: const TvScrollBehavior(),
-              theme: tvTheme(ThemeData.dark()),
-              home: Scaffold(
-                body: Row(
-                  children: [
-                    SizedBox(
-                      width: 210,
-                      child: Align(
-                        alignment: const Alignment(0, -.55),
-                        child: TextButton(
-                          autofocus: true,
-                          focusNode: rail,
-                          onPressed: () {},
-                          child: const Text('Home'),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: HomePage(server: fixtureServer, search: () {}),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        JellumeApp(app: app, appleTv: apple, television: !apple),
       );
       await tester.pumpAndSettle();
-      expect(rail.hasPrimaryFocus, isTrue);
+      final tab = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '首页'))
+          .focusNode!;
+      expect(tab.hasPrimaryFocus, isTrue);
       final hero = tester.getRect(find.byType(HeroCarousel));
       Finder resumeCard(int index) =>
           find.widgetWithText(MediaCard, 'Resume $index');
@@ -93,21 +63,29 @@ void main() {
       expect(first.left, closeTo(hero.left, .1));
       expect(tester.getRect(resumeCard(3)).right, closeTo(hero.right, .1));
       expect(shelf.pixels, 0);
-      expect(
-        tester.getTopLeft(find.byType(LibraryTile).first).dy,
-        greaterThan(first.bottom),
-      );
 
       Future<void> press(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
       }
 
-      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowDown);
+      expect(
+        Focus.of(tester.element(find.byIcon(CupertinoIcons.square_stack_3d_up)))
+            .hasPrimaryFocus,
+        isTrue,
+      );
+      await press(LogicalKeyboardKey.arrowDown);
       final heroFocus = FocusManager.instance.primaryFocus!;
       expect(hero.contains(heroFocus.rect.center), isTrue);
       await press(LogicalKeyboardKey.arrowRight);
-      expect(find.bySemanticsLabel('Tab 2 of 2'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+          MaterialLocalizations.of(tester.element(find.byType(HeroCarousel)))
+              .tabLabel(tabIndex: 2, tabCount: 2),
+        ),
+        findsOneWidget,
+      );
       expect(FocusManager.instance.primaryFocus, same(heroFocus));
       await press(LogicalKeyboardKey.select);
       expect(
@@ -120,19 +98,24 @@ void main() {
 
       await press(LogicalKeyboardKey.arrowDown);
       // The row header's trailing "view all" can be first on the way down.
-      if (FocusManager.instance.primaryFocus!.rect.center.dy < first.top) {
+      if (FocusManager.instance.primaryFocus!.rect.center.dy <
+          tester.getRect(resumeCard(0)).top) {
         await press(LogicalKeyboardKey.arrowDown);
       }
       for (
         var i = 0;
         i < 3 &&
-            !first.contains(FocusManager.instance.primaryFocus!.rect.center);
+            !tester
+                .getRect(resumeCard(0))
+                .contains(FocusManager.instance.primaryFocus!.rect.center);
         i++
       ) {
         await press(LogicalKeyboardKey.arrowLeft);
       }
       expect(
-        first.contains(FocusManager.instance.primaryFocus!.rect.center),
+        tester
+            .getRect(resumeCard(0))
+            .contains(FocusManager.instance.primaryFocus!.rect.center),
         isTrue,
       );
       for (var i = 1; i <= 4; i++) {
@@ -165,6 +148,10 @@ void main() {
             .getRect(find.byType(LibraryTile).first)
             .contains(FocusManager.instance.primaryFocus!.rect.center),
         isTrue,
+      );
+      expect(
+        tester.getTopLeft(find.byType(LibraryTile).first).dy,
+        greaterThan(tester.getRect(resumeCard(0)).bottom),
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

@@ -50,7 +50,12 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   void initState() {
     super.initState();
     scroll.addListener(() {
-      if (scroll.position.extentAfter < 500 &&
+      final position = scroll.position;
+      // Load the next search rows before a remote step reaches the page end.
+      final prefetch = TvMode.of(context) && !widget.history
+          ? position.viewportDimension * 2
+          : 500.0;
+      if (position.extentAfter < prefetch &&
           pager?.error == null &&
           isPageActive) {
         pager?.load();

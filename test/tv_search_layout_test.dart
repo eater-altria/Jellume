@@ -4,7 +4,7 @@ import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/detail.dart';
-import 'package:jellume/ui/search_history.dart';
+import 'package:jellume/main.dart';
 import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -59,36 +59,9 @@ void main() {
           };
         final app = FixtureApp(await SharedPreferences.getInstance(), api);
         addTearDown(app.dispose);
+        app.settings['defaultModule'] = 2;
         await tester.pumpWidget(
-          AppScope(
-            state: app,
-            child: TvMode(
-              enabled: true,
-              appleTv: appleTv,
-              lightweightRendering: !appleTv,
-              child: MaterialApp(
-                theme: tvTheme(ThemeData(), lightweightRendering: !appleTv),
-                scrollBehavior: const TvScrollBehavior(),
-                home: Scaffold(
-                  body: Row(
-                    children: [
-                      SizedBox(
-                        width: 202,
-                        child: TextButton(
-                          autofocus: true,
-                          onPressed: () {},
-                          child: const Text('Rail'),
-                        ),
-                      ),
-                      const Expanded(
-                        child: SearchHistoryPage(server: fixtureServer),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+          JellumeApp(app: app, appleTv: appleTv, television: !appleTv),
         );
         await tester.pumpAndSettle();
         Future<void> key(LogicalKeyboardKey key) async {
@@ -97,9 +70,9 @@ void main() {
         }
 
         final field = find.byType(TvKeyboardTarget);
-        final rail = find.widgetWithText(TextButton, 'Rail');
-        expect(_focused(rail), isTrue);
-        await key(LogicalKeyboardKey.arrowRight);
+        final tab = find.widgetWithText(TextButton, '搜索');
+        expect(_focused(tab), isTrue);
+        await key(LogicalKeyboardKey.arrowDown);
         expect(_focused(field), isTrue);
         expect(tester.testTextInput.isVisible, isFalse);
         await key(LogicalKeyboardKey.select);
@@ -108,7 +81,10 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(_focused(field), isTrue);
-        expect(api.calls, isEmpty);
+        expect(
+          api.calls.where((call) => call.params.containsKey('SearchTerm')),
+          isEmpty,
+        );
         await key(LogicalKeyboardKey.select);
         await tester.enterText(find.byType(TextField), 'Movie');
         await key(LogicalKeyboardKey.arrowDown);
@@ -118,10 +94,14 @@ void main() {
         expect(find.text('Movie'), findsOneWidget);
         Finder card(int i) => find.widgetWithText(MediaCard, 'Movie $i');
         final first = tester.getRect(card(0));
+        final scroll = Scrollable.of(
+          tester.element(card(0)),
+          axis: Axis.vertical,
+        ).position;
+        final rowOneBottom = first.bottom + scroll.pixels;
         expect(first.top, greaterThan(tester.getBottomLeft(field).dy));
         expect(first.left, closeTo(tester.getTopLeft(field).dx, 1));
         expect(tester.getTopLeft(card(3)).dy, first.top);
-        expect(tester.getTopLeft(card(4)).dy, greaterThan(first.bottom));
 
         int focusedCard() => items.indexWhere(
           (item) => _focused(find.widgetWithText(MediaCard, item.id)),
@@ -145,6 +125,12 @@ void main() {
           await key(LogicalKeyboardKey.arrowDown);
           final i = row * 4 + column + delta;
           expect(focusedCard(), i);
+          if (row == 1) {
+            expect(
+              tester.getTopLeft(card(4)).dy + scroll.pixels,
+              greaterThan(rowOneBottom),
+            );
+          }
           expect(card(i).hitTestable(), findsOneWidget);
         }
         expect(
@@ -160,8 +146,8 @@ void main() {
         await key(LogicalKeyboardKey.select);
         expect(_focused(field), isTrue);
         expect(find.byType(MediaCard), findsNothing);
-        await key(LogicalKeyboardKey.arrowLeft);
-        expect(_focused(rail), isTrue);
+        await key(LogicalKeyboardKey.arrowUp);
+        expect(_focused(tab), isTrue);
         expect(tester.takeException(), isNull);
       },
     );

@@ -43,7 +43,7 @@ void main() {
 
       final add = find.widgetWithText(FilledButton, '添加服务器');
       expect(focused(find.widgetWithText(TextButton, '服务器')), isTrue);
-      await press(LogicalKeyboardKey.arrowUp);
+      await press(LogicalKeyboardKey.arrowLeft);
       Rect? firstPanel;
       for (final title in ['故事，从连接开始', '连接你的媒体世界', '还没有连接服务器']) {
         await press(LogicalKeyboardKey.select);
@@ -57,11 +57,11 @@ void main() {
         expect(tester.getTopLeft(heading).dx, tester.getTopLeft(add).dx);
         if (title != '还没有连接服务器') {
           expect(find.byType(TvKeyboardTarget), findsNothing);
-          await press(LogicalKeyboardKey.arrowDown);
+          await press(LogicalKeyboardKey.arrowRight);
         }
       }
 
-      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowDown);
       final field = find.byType(TvKeyboardTarget);
       expect(focused(field), isTrue);
       expect(tester.testTextInput.isVisible, isFalse);
@@ -83,8 +83,10 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(focused(add), isTrue);
-      await press(LogicalKeyboardKey.arrowLeft);
-      expect(focused(find.byType(TextButton)), isTrue);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(focused(field), isTrue);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(focused(find.widgetWithText(TextButton, '搜索')), isTrue);
     });
   }
 }
