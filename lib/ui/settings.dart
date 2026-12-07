@@ -257,7 +257,8 @@ class _SettingsDetailState extends State<SettingsDetail> {
     final description = subtitle == null
         ? null
         : Text(subtitle, style: descriptionStyle);
-    if (MediaQuery.highContrastOf(context) ||
+    if (TvMode.usesLightweightRendering(context) ||
+        MediaQuery.highContrastOf(context) ||
         MediaQuery.disableAnimationsOf(context)) {
       return SwitchListTile.adaptive(
         activeTrackColor: Theme.of(context).colorScheme.primary,
@@ -363,30 +364,13 @@ class _SettingsDetailState extends State<SettingsDetail> {
     child: Text(text, style: descriptionStyle),
   );
 
-  Widget group(String title, List<Widget> children) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 9),
-        child: Semantics(
-          header: true,
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-        ),
-      ),
-      SettingsGroup(divided: true, children: children),
-    ],
-  );
-
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.settings)!;
     final appleTv = TvMode.isAppleTv(context);
-    final List<Widget> sections = switch (widget.group) {
+    final List<_SettingSection> sections = switch (widget.group) {
       'general' => [
-        group(context.tr('个性化'), [
+        _SettingSection(context.tr('个性化'), [
           choices(app, 'language', context.tr('语言'), [
             context.tr('跟随系统'),
             ...appLanguageNames.skip(1),
@@ -474,7 +458,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
             values: [0, 1, 2, 3, 4],
           ),
         ]),
-        group(context.tr('客户端标识'), [
+        _SettingSection(context.tr('客户端标识'), [
           ListTile(
             title: Text('Jellyfin / Emby'),
             subtitle: Text(
@@ -487,7 +471,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ),
           ),
         ]),
-        group(context.tr('设备之间'), [
+        _SettingSection(context.tr('设备之间'), [
           ListTile(
             leading: const Icon(CupertinoIcons.cloud),
             title: Text(context.tr('云端备份'), style: rowStyle),
@@ -498,37 +482,35 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ),
           ),
         ]),
-        SettingsGroup(
-          children: [
-            ListTile(
-              title: Text(context.tr('恢复默认设置')),
-              onTap: () async {
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  animationStyle: TvMode.animationStyleOf(context),
-                  builder: (dialog) => GlassConfirmation(
-                    title: Text(dialog.tr('恢复默认设置')),
-                    content: Text(dialog.tr('将恢复显示、播放和弹幕等设置。')),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialog, false),
-                        child: Text(dialog.tr('取消')),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(dialog, true),
-                        child: Text(dialog.tr('确认')),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirm == true) await app.resetSettings();
-              },
-            ),
-          ],
-        ),
+        _SettingSection(null, [
+          ListTile(
+            title: Text(context.tr('恢复默认设置')),
+            onTap: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                animationStyle: TvMode.animationStyleOf(context),
+                builder: (dialog) => GlassConfirmation(
+                  title: Text(dialog.tr('恢复默认设置')),
+                  content: Text(dialog.tr('将恢复显示、播放和弹幕等设置。')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: Text(dialog.tr('取消')),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: Text(dialog.tr('确认')),
+                    ),
+                  ],
+                ),
+              );
+              if (confirm == true) await app.resetSettings();
+            },
+          ),
+        ]),
       ],
       'list' => [
-        group(context.tr('媒体库封面'), [
+        _SettingSection(context.tr('媒体库封面'), [
           choices(
             app,
             'libraryCoverSource',
@@ -542,8 +524,8 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ),
           ),
         ]),
-        group(context.tr('图片缓存'), [const ArtworkCacheSettings()]),
-        group(context.tr('媒体展示'), [
+        _SettingSection(context.tr('图片缓存'), [const ArtworkCacheSettings()]),
+        _SettingSection(context.tr('媒体展示'), [
           toggle(app, 'thumbnailFill', context.tr('缩略图铺满')),
           toggle(
             app,
@@ -576,7 +558,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         ]),
       ],
       'playback' => [
-        group(context.tr('进度与跳转'), [
+        _SettingSection(context.tr('进度与跳转'), [
           toggle(app, 'resumeFromLastPosition', context.tr('从上次位置继续播放')),
           slider(
             app,
@@ -596,7 +578,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
           ),
         ]),
         if (!appleTv)
-          group(context.tr('缓存'), [
+          _SettingSection(context.tr('缓存'), [
             Padding(
               padding: const EdgeInsets.all(16),
               child: _SettingField(
@@ -619,7 +601,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
           ]),
       ],
       'interface' => [
-        group(context.tr('播放控件'), [
+        _SettingSection(context.tr('播放控件'), [
           if (!appleTv)
             slider(
               app,
@@ -645,7 +627,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         ]),
       ],
       'gesture' => [
-        group(context.tr('触屏操作'), [
+        _SettingSection(context.tr('触屏操作'), [
           ListTile(
             title: Text(context.tr('轻点显示 / 隐藏控件'), style: rowStyle),
             subtitle: Text(
@@ -681,7 +663,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         ]),
       ],
       'video' => [
-        group(context.tr('解码与截图'), [
+        _SettingSection(context.tr('解码与截图'), [
           toggle(
             app,
             'preferHwDecode',
@@ -698,7 +680,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         ]),
       ],
       'audio' => [
-        group(context.tr('音轨'), [
+        _SettingSection(context.tr('音轨'), [
           toggle(app, 'rememberAudioTrack', context.tr('记住选择的音轨')),
           choices(
             app,
@@ -715,7 +697,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         ]),
       ],
       'subtitle' => [
-        group(context.tr('字幕偏好'), [
+        _SettingSection(context.tr('字幕偏好'), [
           toggle(app, 'rememberSubtitle', context.tr('记住选择的字幕')),
           choices(
             app,
@@ -741,7 +723,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
         ]),
       ],
       'danmaku' => [
-        group(context.tr('弹幕来源'), [
+        _SettingSection(context.tr('弹幕来源'), [
           toggle(app, 'danmakuEnabled', context.tr('启用弹幕')),
           choices(
             app,
@@ -763,7 +745,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
             ),
           ),
         ]),
-        group(context.tr('显示与同步'), [
+        _SettingSection(context.tr('显示与同步'), [
           slider(
             app,
             'danmakuOpacity',
@@ -804,8 +786,16 @@ class _SettingsDetailState extends State<SettingsDetail> {
       ],
       _ => [],
     };
+    final title = context.tr(settingGroups[widget.group]!.$1);
+    if (TvMode.isTelevision(context)) {
+      return _TvSettingsDetail(
+        key: ValueKey(widget.group),
+        title: title,
+        sections: sections,
+      );
+    }
     return GlassRoutePage(
-      title: context.tr(settingGroups[widget.group]!.$1),
+      title: title,
       settingsBackground: true,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 32),
@@ -815,4 +805,204 @@ class _SettingsDetailState extends State<SettingsDetail> {
       ),
     );
   }
+}
+
+class _SettingSection extends StatelessWidget {
+  const _SettingSection(this.title, this.rows);
+  final String? title;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (title != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 9),
+          child: Semantics(
+            header: true,
+            child: Text(
+              title!,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      SettingsGroup(divided: true, children: rows),
+    ],
+  );
+}
+
+class _TvSettingsDetail extends StatefulWidget {
+  const _TvSettingsDetail({
+    super.key,
+    required this.title,
+    required this.sections,
+  });
+  final String title;
+  final List<_SettingSection> sections;
+
+  @override
+  State<_TvSettingsDetail> createState() => _TvSettingsDetailState();
+}
+
+class _TvSettingsDetailState extends State<_TvSettingsDetail> {
+  final firstSection = FocusNode(canRequestFocus: false);
+  final activeSection = ValueNotifier(0);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        firstSection.traversalDescendants.firstOrNull?.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    firstSection.dispose();
+    activeSection.dispose();
+    super.dispose();
+  }
+
+  Widget _contextRail(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          namesRoute: true,
+          child: Text(
+            widget.title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Flexible(
+          child: ValueListenableBuilder<int>(
+            valueListenable: activeSection,
+            builder: (_, index, _) => Text(
+              widget.sections[index].title ?? '',
+              style: text.titleLarge?.copyWith(color: secondaryText(context)),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _section(BuildContext context, int index) {
+    final section = widget.sections[index];
+    return Focus(
+      focusNode: index == 0 ? firstSection : null,
+      canRequestFocus: false,
+      onFocusChange: (focused) {
+        if (focused) activeSection.value = index;
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (index > 0 && section.title != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  section.title!,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+          for (var i = 0; i < section.rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _TvSettingRow(child: section.rows[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (ModalRoute.of(context)?.impliesAppBarDismissal == true)
+          const GlassBackButton(),
+        const SizedBox(height: 20),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 4, child: _contextRail(context)),
+              const SizedBox(width: 28),
+              Expanded(
+                flex: 6,
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 20),
+                  itemCount: widget.sections.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 20),
+                  itemBuilder: _section,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    return Scaffold(
+      body: Ambient(
+        settingsBackground: true,
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1280),
+              child: FractionallySizedBox(
+                widthFactor: .90,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  child: content,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TvSettingRow extends StatelessWidget {
+  const _TvSettingRow({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    child: Builder(
+      builder: (context) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(
+          shape: RoundedSuperellipseBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: Focus.of(context).hasFocus
+                ? BorderSide(color: tvFocusColor(Theme.of(context)), width: 3)
+                : BorderSide.none,
+          ),
+        ),
+        child: SettingsGroup(
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 60),
+              child: child,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
