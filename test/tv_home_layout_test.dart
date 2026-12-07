@@ -6,6 +6,7 @@ import 'package:jellume/core/models.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/detail.dart';
 import 'package:jellume/ui/home.dart';
+import 'package:jellume/ui/tv_mode.dart';
 import 'package:jellume/main.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,6 +34,128 @@ class _HomeApi extends FixtureApi {
 }
 
 void main() {
+  testWidgets(
+    'TV carousel keeps full item art clear of captions and progress',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final api = _HomeApi();
+      final app = FixtureApp(await SharedPreferences.getInstance(), api)
+        ..settings['showPreviewImage'] = true;
+      addTearDown(app.dispose);
+      final title = 'A long feature title ' * 6;
+
+      Future<void> show(
+        Json art, {
+        required Size screen,
+        double scale = 1,
+      }) async {
+        tester.view.physicalSize = screen;
+        final item = MediaItem({
+          ...media('feature').data,
+          'Name': title,
+          ...art,
+        });
+        await tester.pumpWidget(
+          AppScope(
+            state: app,
+            child: TvMode(
+              enabled: true,
+              child: MaterialApp(
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: Scaffold(
+                  body: ListView(
+                    children: [
+                      HeroCarousel(
+                        server: fixtureServer,
+                        items: [item],
+                        active: false,
+                        onChanged: (_) {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final imageArea = tester.getRect(find.byType(PageView));
+        final panel = tester.getRect(find.byType(HeroCarousel));
+        expect(panel.height, greaterThanOrEqualTo(screen.height * .58));
+        expect(panel.contains(imageArea.bottomRight), isTrue);
+        expect(imageArea.left, greaterThanOrEqualTo(panel.center.dx));
+        for (final caption in [
+          find.text(title),
+          find.textContaining('2026'),
+          find.bySemanticsLabel('Tab 1 of 1'),
+        ]) {
+          expect(tester.getRect(caption).right, lessThan(imageArea.left));
+        }
+        expect(tester.takeException(), isNull);
+      }
+
+      final art = find.descendant(
+        of: find.byType(PageView),
+        matching: find.byType(Artwork),
+      );
+      void expectImage(String path) {
+        final poster = tester.widget<Artwork>(art.first);
+        expect(Uri.parse(poster.url!).path, endsWith(path));
+        expect(poster.api, same(api));
+        final rendered = find.descendant(
+          of: art.first,
+          matching: find.byType(Image),
+        );
+        expect(rendered, findsWidgets);
+        for (final image in tester.widgetList<Image>(rendered)) {
+          expect(image.fit, BoxFit.contain);
+        }
+      }
+
+      const full = Size(1920, 1080);
+      const small = Size(640, 360);
+      await show({
+        'ImageTags': {'Primary': 'p'},
+        'BackdropImageTags': ['b'],
+      }, screen: full);
+      expectImage('/feature/Images/Primary');
+      final fallback = tester.widget<Artwork>(art.first).fallback as Artwork;
+      expect(
+        Uri.parse(fallback.url!).path,
+        endsWith('/feature/Images/Backdrop/0'),
+      );
+      expect(fallback.fit, BoxFit.contain);
+      await show(
+        {
+          'BackdropImageTags': ['b'],
+          'SeriesId': 'series',
+          'SeriesPrimaryImageTag': 'series-p',
+        },
+        screen: small,
+        scale: 2,
+      );
+      expectImage('/feature/Images/Backdrop/0');
+      await show({
+        'ImageTags': {'Thumb': 't'},
+        'ParentBackdropItemId': 'series',
+      }, screen: small);
+      expectImage('/feature/Images/Thumb');
+      await show({}, screen: small, scale: 2);
+      expect(tester.widget<Artwork>(art).url, isNull);
+      expect(
+        find.descendant(of: art, matching: find.byType(Image)),
+        findsNothing,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final apple in [false, true]) {
     testWidgets('TV home shelves and remote navigation (appleTv=$apple)', (
       tester,
@@ -59,7 +182,7 @@ void main() {
         tester.element(resumeCard(0)),
         axis: Axis.horizontal,
       ).position;
-      expect(hero.width / hero.height, greaterThan(3));
+      expect(hero.height / 720, inInclusiveRange(.58, .62));
       expect(first.left, closeTo(hero.left, .1));
       expect(tester.getRect(resumeCard(3)).right, closeTo(hero.right, .1));
       expect(shelf.pixels, 0);
