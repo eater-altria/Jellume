@@ -747,6 +747,13 @@ class _SettingsDetailState extends State<SettingsDetail> {
             context.tr('优先硬件加速'),
             context.tr('下次播放时生效'),
           ),
+          if (app.supportsDirectMediaCodec && app.flag('preferHwDecode'))
+            toggle(
+              app,
+              'preferDirectMediaCodec',
+              context.tr('优先使用 MediaCodec 直接解码'),
+              context.tr('减少视频帧复制。若画面异常，可关闭以恢复自动硬解。下次播放时生效。'),
+            ),
           choices(
             app,
             'screenshotFormat',

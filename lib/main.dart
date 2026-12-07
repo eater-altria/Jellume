@@ -19,6 +19,7 @@ import 'core/distribution.dart';
 import 'core/state.dart';
 import 'core/top_shelf.dart';
 import 'l10n/strings.dart';
+import 'player/hardware_decoding.dart';
 import 'player/player_cache.dart';
 import 'ui/components.dart';
 import 'ui/distribution_gate.dart';
@@ -42,7 +43,12 @@ Future<void> main() async {
     unawaited(PlayerCacheStorage.instance.cleanupStale());
   }
   if (!androidTv) await Glass.initialize();
-  final app = AppState(await SharedPreferences.getInstance());
+  final app = AppState(
+    await SharedPreferences.getInstance(),
+    supportsDirectMediaCodec: await detectDirectMediaCodecSupport(
+      androidTv: androidTv,
+    ),
+  );
   await app.load();
   runApp(JellumeApp(app: app, television: androidTv, appleTv: isAppleTv));
 }

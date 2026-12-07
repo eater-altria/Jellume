@@ -35,6 +35,7 @@ const defaultAppSettings = <String, dynamic>{
   'longPressLeftRate': 0.5,
   'longPressRightRate': 2.0,
   'preferHwDecode': true,
+  'preferDirectMediaCodec': true,
   'screenshotFormat': 'jpg',
   'rememberAudioTrack': true,
   'preferredAudioLanguage': 'auto',
