@@ -35,6 +35,7 @@ class LibraryPosterExportPage extends StatefulWidget {
 class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     with PageVisibility<LibraryPosterExportPage> {
   final _scroll = ScrollController();
+  final _shareAllFocus = FocusNode();
   RequestScope? _scope;
   PosterExportResult? _result;
   AppState? _app;
@@ -56,6 +57,7 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (TvMode.isAppleTv(context)) return;
     final app = AppScope.of(context);
     if (_app != app) {
       _app?.removeListener(_accountChanged);
@@ -164,7 +166,12 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
             !_scroll.hasClients) {
           return;
         }
-        if (MediaQuery.disableAnimationsOf(context)) {
+        if (TvMode.of(context)) {
+          _scroll.jumpTo(0);
+          FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+            _shareAllFocus,
+          );
+        } else if (MediaQuery.disableAnimationsOf(context)) {
           _scroll.jumpTo(0);
         } else {
           _scroll.animateTo(
@@ -195,6 +202,9 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     if (_sharing || !_validAccount) return;
     final box = anchor.findRenderObject() as RenderBox;
     final origin = box.localToGlobal(Offset.zero) & box.size;
+    final trigger = TvMode.of(context)
+        ? FocusManager.instance.primaryFocus
+        : null;
     final result = _inUse = _result;
     var retain = _shared;
     setState(() => _sharing = true);
@@ -223,12 +233,15 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
       if (!retain && result != null && !identical(result, _result)) {
         await result.delete();
       }
-      if (mounted) setState(() => _sharing = false);
+      _finishFileAction(trigger);
     }
   }
 
   Future<void> _save(PosterExportFile entry) async {
     if (_sharing || !_validAccount) return;
+    final trigger = TvMode.of(context)
+        ? FocusManager.instance.primaryFocus
+        : null;
     final result = _inUse = _result;
     final retain = _shared;
     setState(() => _sharing = true);
@@ -247,8 +260,19 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
       if (!retain && result != null && !identical(_result, result)) {
         await result.delete();
       }
-      if (mounted) setState(() => _sharing = false);
+      _finishFileAction(trigger);
     }
+  }
+
+  void _finishFileAction(FocusNode? trigger) {
+    if (!mounted) return;
+    setState(() => _sharing = false);
+    if (trigger == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (trigger.context != null && trigger.canRequestFocus)
+        trigger.requestFocus();
+    });
   }
 
   void _message(String text) =>
@@ -258,6 +282,7 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
   void dispose() {
     _scope?.cancel();
     _scroll.dispose();
+    _shareAllFocus.dispose();
     _count.dispose();
     _app?.removeListener(_accountChanged);
     _discardResult();
@@ -266,6 +291,8 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
 
   Widget _contentGroup() => _ExportGroup(
     title: context.tr('导出内容'),
+    tvDisclosure: true,
+    autofocus: true,
     children: [
       Text(
         widget.library.localizedName(context.strings),
@@ -292,18 +319,22 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
         ],
       ),
 
-      if (_error != null)
-        InlineStatus(_cancelled ? StatusKind.info : StatusKind.error, _error!),
-      if (_busy)
-        InlineStatus(
-          StatusKind.loading,
-          _reading
-              ? context.tr('正在读取影视库 · 已找到 {0} 部', [_loaded])
-              : context.tr('正在生成长图 · {0}/{1} 部', [_completed, _total]),
-          progress: _reading || _total == 0 ? null : _completed / _total,
-        ),
+      if (!TvMode.of(context)) ..._status(),
     ],
   );
+
+  List<Widget> _status() => [
+    if (_error != null)
+      InlineStatus(_cancelled ? StatusKind.info : StatusKind.error, _error!),
+    if (_busy)
+      InlineStatus(
+        StatusKind.loading,
+        _reading
+            ? context.tr('正在读取影视库 · 已找到 {0} 部', [_loaded])
+            : context.tr('正在生成长图 · {0}/{1} 部', [_completed, _total]),
+        progress: _reading || _total == 0 ? null : _completed / _total,
+      ),
+  ];
 
   Widget _resultGroup(PosterExportResult result) => _ExportGroup(
     title: context.tr('导出结果'),
@@ -331,6 +362,7 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
         ),
       Builder(
         builder: (anchor) => OutlinedButton.icon(
+          focusNode: TvMode.of(context) ? _shareAllFocus : null,
           onPressed: _sharing ? null : () => _share(anchor, result.files),
           icon: const Icon(CupertinoIcons.share),
           label: Text(context.tr('分享全部')),
@@ -341,6 +373,8 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
 
   Widget _formatGroup() => _ExportGroup(
     title: context.tr('图片格式'),
+    tvDisclosure: true,
+    summary: _format.name.toUpperCase(),
     children: [
       Wrap(
         spacing: 8,
@@ -397,6 +431,10 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
 
   Widget _splitGroup() => _ExportGroup(
     title: context.tr('拆分方式'),
+    tvDisclosure: true,
+    summary: _allInOne
+        ? context.tr('整库一张')
+        : context.tr('{0} 部', [_count.text]),
     children: [
       _countField(),
       Wrap(
@@ -441,48 +479,111 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     ],
   );
 
-  Widget _exportNotes() => ExpansionTile(
-    title: Text(context.tr('导出说明')),
-    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-    children: [
-      Text(context.tr('长图宽 2160 像素，每行 3 张海报。JPEG 质量为 90。')),
-      Text(context.tr('海报按比例缩放至最多 720 像素宽。')),
-      Text(context.tr('清晰度取决于服务器原图。图片较大，分享时建议选择原图。')),
-      if (_countKnown && _itemsPerFile > 0)
-        Padding(
-          padding: const EdgeInsets.only(top: 10),
-          child: Text(
-            context.tr('预计生成 {0} 张长图 · 最大 {1} × {2} 像素', [
-              (_total / _itemsPerFile).ceil(),
-              PosterRenderer.width,
-              PosterRenderer.heightForItems(
-                _total < _itemsPerFile ? _total : _itemsPerFile,
+  List<Widget> _noteLines() => [
+    Text(context.tr('长图宽 2160 像素，每行 3 张海报。JPEG 质量为 90。')),
+    Text(context.tr('海报按比例缩放至最多 720 像素宽。')),
+    Text(context.tr('清晰度取决于服务器原图。图片较大，分享时建议选择原图。')),
+    if (_countKnown && _itemsPerFile > 0)
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(
+          context.tr('预计生成 {0} 张长图 · 最大 {1} × {2} 像素', [
+            (_total / _itemsPerFile).ceil(),
+            PosterRenderer.width,
+            PosterRenderer.heightForItems(
+              _total < _itemsPerFile ? _total : _itemsPerFile,
+            ),
+          ]),
+        ),
+      ),
+    if (_itemsPerFile > 18)
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(context.tr('长图高度随部数增加，单张海报不缩小。部分看图或分享应用可能缩小显示，建议发送原图或文件。')),
+      ),
+  ];
+
+  List<Widget> _resultSlivers(PosterExportResult result) {
+    final previewRows = <(int, PosterExportFile, PosterExportPreview?)>[
+      for (var i = 0; i < result.files.length; i++) ...[
+        (i, result.files[i], null),
+        for (final preview in result.files[i].previews)
+          (i, result.files[i], preview),
+      ],
+    ];
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: _resultGroup(result),
+        ),
+      ),
+      SliverList.builder(
+        itemCount: previewRows.length,
+        itemBuilder: (context, rowIndex) {
+          final (index, entry, preview) = previewRows[rowIndex];
+          if (preview != null) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: AspectRatio(
+                aspectRatio: preview.width / preview.height,
+                child: Image.file(
+                  preview.file,
+                  fit: BoxFit.fill,
+                  cacheWidth: 720,
+                  errorBuilder: (_, _, _) => Center(
+                    child: InlineStatus(
+                      StatusKind.error,
+                      context.tr('预览加载失败，请尝试保存图片'),
+                    ),
+                  ),
+                ),
               ),
-            ]),
-          ),
-        ),
-      if (_itemsPerFile > 18)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            context.tr('长图高度随部数增加，单张海报不缩小。部分看图或分享应用可能缩小显示，建议发送原图或文件。'),
-          ),
-        ),
-    ],
-  );
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  context.tr('第 {0} 张 · {1}–{2}', [
+                    index + 1,
+                    entry.first,
+                    entry.last,
+                  ]),
+                ),
+                Builder(
+                  builder: (anchor) => TextButton.icon(
+                    onPressed: _sharing ? null : () => _share(anchor, [entry]),
+                    icon: const Icon(CupertinoIcons.share),
+                    label: Text(context.tr('分享')),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _sharing ? null : () => _save(entry),
+                  icon: const Icon(CupertinoIcons.arrow_down_to_line),
+                  label: Text(context.tr('保存图片')),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final result = _result;
-    final previewRows = <(int, PosterExportFile, PosterExportPreview?)>[
-      if (result != null)
-        for (var i = 0; i < result.files.length; i++) ...[
-          (i, result.files[i], null),
-          for (final preview in result.files[i].previews)
-            (i, result.files[i], preview),
-        ],
-    ];
+    if (TvMode.isAppleTv(context)) {
+      return GlassRoutePage.withPinnedBackButton(
+        autofocusBack: true,
+        child: Center(child: Text(context.tr('此构建暂不可用'))),
+      );
+    }
+    if (TvMode.of(context)) return _tvPage(result);
     return GlassRoutePage(
       title: context.tr('导出海报长图'),
       child: Column(
@@ -493,71 +594,7 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
               controller: _scroll,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               slivers: [
-                if (result != null)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                      child: _resultGroup(result),
-                    ),
-                  ),
-                if (result != null)
-                  SliverList.builder(
-                    itemCount: previewRows.length,
-                    itemBuilder: (context, rowIndex) {
-                      final (index, entry, preview) = previewRows[rowIndex];
-                      if (preview != null) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: AspectRatio(
-                            aspectRatio: preview.width / preview.height,
-                            child: Image.file(
-                              preview.file,
-                              fit: BoxFit.fill,
-                              cacheWidth: 720,
-                              errorBuilder: (_, _, _) => Center(
-                                child: InlineStatus(
-                                  StatusKind.error,
-                                  context.tr('预览加载失败，请尝试保存图片'),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                        child: Wrap(
-                          spacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              context.tr('第 {0} 张 · {1}–{2}', [
-                                index + 1,
-                                entry.first,
-                                entry.last,
-                              ]),
-                            ),
-                            Builder(
-                              builder: (anchor) => TextButton.icon(
-                                onPressed: _sharing
-                                    ? null
-                                    : () => _share(anchor, [entry]),
-                                icon: const Icon(CupertinoIcons.share),
-                                label: Text(context.tr('分享')),
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: _sharing ? null : () => _save(entry),
-                              icon: const Icon(
-                                CupertinoIcons.arrow_down_to_line,
-                              ),
-                              label: Text(context.tr('保存图片')),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                if (result != null) ..._resultSlivers(result),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   sliver: SliverList.list(
@@ -568,7 +605,18 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
                       Glass(
                         effect: GlassEffect.panel,
                         padding: EdgeInsets.zero,
-                        child: _exportNotes(),
+                        child: ExpansionTile(
+                          title: Text(context.tr('导出说明')),
+                          expandedCrossAxisAlignment:
+                              CrossAxisAlignment.stretch,
+                          childrenPadding: const EdgeInsets.fromLTRB(
+                            16,
+                            0,
+                            16,
+                            12,
+                          ),
+                          children: _noteLines(),
+                        ),
                       ),
                     ],
                   ),
@@ -578,59 +626,226 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            child: FilledButton.icon(
-              onPressed: _busy
-                  ? () => _scope?.cancel()
-                  : _canEdit &&
-                        (!_countKnown || (_total > 0 && _itemsPerFile > 0))
-                  ? () => _export(countOnly: !_countKnown)
-                  : null,
-              icon: Icon(_busy ? CupertinoIcons.xmark : CupertinoIcons.photo),
-              label: Text(
-                context.tr(
-                  _busy
-                      ? '取消'
-                      : !_countKnown
-                      ? '重新读取'
-                      : result == null
-                      ? '开始导出'
-                      : '重新生成',
-                ),
-              ),
-            ),
+            child: _exportButton(),
           ),
         ],
       ),
     );
   }
+
+  Widget _exportButton() => FilledButton.icon(
+    onPressed: _busy
+        ? () => _scope?.cancel()
+        : _canEdit && (!_countKnown || (_total > 0 && _itemsPerFile > 0))
+        ? () => _export(countOnly: !_countKnown)
+        : null,
+    icon: Icon(_busy ? CupertinoIcons.xmark : CupertinoIcons.photo),
+    label: Text(
+      context.tr(
+        _busy
+            ? '取消'
+            : !_countKnown
+            ? '重新读取'
+            : _result == null
+            ? '开始导出'
+            : '重新生成',
+      ),
+    ),
+  );
+
+  Widget _tvPage(PosterExportResult? result) {
+    final theme = Theme.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final inset = (width * .045).clamp(16.0, 72.0);
+    return Scaffold(
+      body: Ambient(
+        child: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(inset, 12, inset, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (ModalRoute.of(context)?.impliesAppBarDismissal == true)
+                  const GlassBackButton(),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: CustomScrollView(
+                          controller: _scroll,
+                          slivers: [
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 12,
+                                children: [
+                                  Semantics(
+                                    header: true,
+                                    namesRoute: true,
+                                    child: Text(
+                                      context.tr('导出海报长图'),
+                                      style: theme.textTheme.headlineLarge,
+                                    ),
+                                  ),
+                                  Text(
+                                    widget.library.localizedName(
+                                      context.strings,
+                                    ),
+                                    style: theme.textTheme.titleLarge?.copyWith(
+                                      color: secondaryText(context),
+                                    ),
+                                  ),
+                                  ..._status(),
+                                ],
+                              ),
+                            ),
+                            if (result != null) ..._resultSlivers(result),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: inset * .6),
+                      Expanded(
+                        flex: 3,
+                        child: SingleChildScrollView(
+                          primary: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _contentGroup(),
+                              _formatGroup(),
+                              _splitGroup(),
+                              _ExportGroup(
+                                title: context.tr('导出说明'),
+                                tvDisclosure: true,
+                                children: _noteLines(),
+                              ),
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: _exportButton(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class _ExportGroup extends StatelessWidget {
+class _ExportGroup extends StatefulWidget {
   final String title;
   final List<Widget> children;
-  const _ExportGroup({required this.title, required this.children});
+  final bool tvDisclosure, autofocus;
+  final String? summary;
+  const _ExportGroup({
+    required this.title,
+    required this.children,
+    this.tvDisclosure = false,
+    this.autofocus = false,
+    this.summary,
+  });
+
+  @override
+  State<_ExportGroup> createState() => _ExportGroupState();
+}
+
+class _ExportGroupState extends State<_ExportGroup> {
+  bool expanded = false;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: Glass(
-      effect: GlassEffect.panel,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        spacing: 8,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
+    child: widget.tvDisclosure && TvMode.of(context)
+        ? Glass(
+            effect: GlassEffect.panel,
+            radius: 16,
+            padding: EdgeInsets.zero,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  expanded: expanded,
+                  child: TextButton(
+                    autofocus: widget.autofocus,
+                    onPressed: () => setState(() => expanded = !expanded),
+                    style: TextButton.styleFrom(
+                      alignment: AlignmentDirectional.centerStart,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14,
+                      ),
+                      minimumSize: const Size(0, 56),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        if (widget.summary != null)
+                          Flexible(
+                            child: Text(
+                              widget.summary!,
+                              textAlign: TextAlign.end,
+                            ),
+                          ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          expanded
+                              ? CupertinoIcons.chevron_up
+                              : CupertinoIcons.chevron_down,
+                          size: 18,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (expanded)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: widget.children,
+                    ),
+                  ),
+              ],
+            ),
+          )
+        : Glass(
+            effect: GlassEffect.panel,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              spacing: 8,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    widget.title,
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                ...widget.children,
+              ],
             ),
           ),
-          ...children,
-        ],
-      ),
-    ),
   );
 }

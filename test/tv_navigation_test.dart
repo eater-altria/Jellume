@@ -714,6 +714,9 @@ void main() {
       tester,
       LibraryPosterExportPage(server: fixtureServer, library: library),
     );
+    final split = find.widgetWithText(TextButton, '拆分方式');
+    await _focusControl(tester, split);
+    await _key(tester, LogicalKeyboardKey.select);
     await _editWithRemote(tester, '每张长图包含', '2x5');
     final count = tester.widget<TextField>(
       find.byKey(const ValueKey('poster-count')),
