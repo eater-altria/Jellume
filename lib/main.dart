@@ -285,53 +285,6 @@ class _MobileShellState extends State<MobileShell> {
     loaded.add(value);
   });
 
-  Widget _tvNavigation(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final appleTv = TvMode.isAppleTv(context);
-    return SizedBox(
-      width: appleTv ? 180 : 144,
-      child: Center(
-        child: SingleChildScrollView(
-          child: Glass(
-            effect: GlassEffect.scrollOverlay,
-            prominent: true,
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < labels.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Semantics(
-                      selected: tab == i,
-                      child: TextButton.icon(
-                        autofocus: tab == i,
-                        style: TextButton.styleFrom(
-                          alignment: AlignmentDirectional.centerStart,
-                          minimumSize: Size(0, appleTv ? 65 : 52),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          backgroundColor: tab == i
-                              ? colors.onSurface.withValues(alpha: .11)
-                              : null,
-                        ),
-                        onPressed: () => select(i),
-                        icon: Icon(icons[i], size: appleTv ? 26 : 20),
-                        label: Text(
-                          context.tr(labels[i]),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   void dispose() {
     _topShelf?.dispose();
@@ -606,75 +559,69 @@ class _MobileShellState extends State<MobileShell> {
         Glass.shadersReady &&
         !MediaQuery.highContrastOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
+    final tabContent = Stack(
+      children: [
+        IndexedStack(
+          index: tab,
+          children: List.generate(
+            5,
+            (i) => loaded.contains(i)
+                ? TickerMode(
+                    enabled: tab == i,
+                    child: tv
+                        ? ExcludeFocus(excluding: tab != i, child: pages[i])
+                        : pages[i],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+        if (showBottomBar)
+          Positioned(
+            left: 14,
+            right: 14,
+            bottom: tabBarBottom,
+            child: TabBarGlass(
+              index: tab,
+              count: labels.length,
+              liveLens: liveLens,
+              child: _tabBar(context, liveLens: liveLens),
+            ),
+          ),
+      ],
+    );
     final content = SafeArea(
       bottom: false,
       minimum: tv ? const EdgeInsets.fromLTRB(22, 10, 22, 10) : EdgeInsets.zero,
-      child: Row(
-        children: [
-          if (tv) ...[
-            _tvNavigation(context),
-            SizedBox(width: (width * .035).clamp(24.0, 48.0)),
-          ] else if (wide && verticalBar == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
-              child: Glass(
-                effect: GlassEffect.scrollOverlay,
-                prominent: true,
-                padding: const EdgeInsets.symmetric(vertical: 18),
-                child: NavigationRail(
-                  scrollable: true,
-                  backgroundColor: Colors.transparent,
-                  selectedIndex: tab,
-                  labelType: NavigationRailLabelType.all,
-                  onDestinationSelected: select,
-                  destinations: List.generate(
-                    5,
-                    (i) => NavigationRailDestination(
-                      icon: Icon(icons[i]),
-                      label: Text(context.tr(labels[i])),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Expanded(
-            key: const ValueKey('tab-content'),
-            child: Stack(
+      child: tv
+          ? _TvShellLayout(tab: tab, onSelect: select, child: tabContent)
+          : Row(
               children: [
-                IndexedStack(
-                  index: tab,
-                  children: List.generate(
-                    5,
-                    (i) => loaded.contains(i)
-                        ? TickerMode(
-                            enabled: tab == i,
-                            child: tv
-                                ? ExcludeFocus(
-                                    excluding: tab != i,
-                                    child: pages[i],
-                                  )
-                                : pages[i],
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-                if (showBottomBar)
-                  Positioned(
-                    left: 14,
-                    right: 14,
-                    bottom: tabBarBottom,
-                    child: TabBarGlass(
-                      index: tab,
-                      count: labels.length,
-                      liveLens: liveLens,
-                      child: _tabBar(context, liveLens: liveLens),
+                if (wide && verticalBar == null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 0, 20),
+                    child: Glass(
+                      effect: GlassEffect.scrollOverlay,
+                      prominent: true,
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                      child: NavigationRail(
+                        scrollable: true,
+                        backgroundColor: Colors.transparent,
+                        selectedIndex: tab,
+                        labelType: NavigationRailLabelType.all,
+                        onDestinationSelected: select,
+                        destinations: List.generate(
+                          5,
+                          (i) => NavigationRailDestination(
+                            icon: Icon(icons[i]),
+                            label: Text(context.tr(labels[i])),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
+                Expanded(key: const ValueKey('tab-content'), child: tabContent),
               ],
             ),
-          ),
-        ],
-      ),
     );
     final scaffold = Scaffold(
       body: Ambient(
@@ -712,5 +659,199 @@ class _MobileShellState extends State<MobileShell> {
       autoresize: true,
       child: scaffold,
     );
+  }
+}
+
+class _TvShellLayout extends StatefulWidget {
+  const _TvShellLayout({
+    required this.tab,
+    required this.onSelect,
+    required this.child,
+  });
+
+  final int tab;
+  final ValueChanged<int> onSelect;
+  final Widget child;
+
+  @override
+  State<_TvShellLayout> createState() => _TvShellLayoutState();
+}
+
+class _TvShellLayoutState extends State<_TvShellLayout> {
+  static const labels = ['首页', '服务器', '搜索', '观看记录', '设置'];
+  final destinations = List.generate(labels.length, (_) => FocusNode());
+  final content = FocusScopeNode();
+  late final traversal = _TvContentTraversal(_focusDestination);
+
+  void _focusDestination() {
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+      destinations[widget.tab],
+    );
+  }
+
+  void _enterContent() {
+    final first = traversal.findFirstFocus(content);
+    if (first != content && first.canRequestFocus) {
+      FocusTraversalPolicy.defaultTraversalRequestFocusCallback(first);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_TvShellLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tab != oldWidget.tab) _focusDestination();
+  }
+
+  @override
+  void dispose() {
+    for (final node in destinations) {
+      node.dispose();
+    }
+    content.dispose();
+    super.dispose();
+  }
+
+  Widget _navigation(BuildContext context, double height) {
+    final theme = Theme.of(context);
+    final apple = TvMode.isAppleTv(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'Jellume',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  color: glassControlForeground(theme.colorScheme),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: (height * .085).clamp(12.0, 60.0)),
+        Flexible(
+          child: FocusScope(
+            canRequestFocus: true,
+            skipTraversal: true,
+            child: CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.arrowRight):
+                    _enterContent,
+              },
+              child: Glass(
+                effect: GlassEffect.surface,
+                radius: 16,
+                padding: const EdgeInsets.all(4),
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < labels.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Semantics(
+                            selected: widget.tab == i,
+                            child: TextButton(
+                              focusNode: destinations[i],
+                              autofocus: widget.tab == i,
+                              style: TextButton.styleFrom(
+                                foregroundColor: widget.tab == i
+                                    ? glassControlForeground(theme.colorScheme)
+                                    : theme.colorScheme.onSurfaceVariant,
+                                backgroundColor: widget.tab == i
+                                    ? theme.colorScheme.onSurface.withValues(
+                                        alpha: .10,
+                                      )
+                                    : null,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                textStyle: theme.textTheme.titleMedium,
+                                alignment: AlignmentDirectional.centerStart,
+                                minimumSize: Size(0, apple ? 58 : 48),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                              ),
+                              onPressed: () => widget.onSelect(i),
+                              child: Text(context.tr(labels[i])),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final apple = TvMode.isAppleTv(context);
+    return ListenableBuilder(
+      listenable: content,
+      builder: (context, child) => PopScope(
+        canPop: !content.hasFocus,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && content.hasFocus) _focusDestination();
+        },
+        child: child!,
+      ),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final inset = (bounds.maxHeight * .05).clamp(8.0, 40.0);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: (bounds.maxWidth * .13).clamp(
+                  apple ? 154.0 : 116.0,
+                  apple ? 218.0 : 190.0,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: inset),
+                  child: _navigation(context, bounds.maxHeight),
+                ),
+              ),
+              SizedBox(
+                width: (width * .035).clamp(24.0, 48.0),
+                child: VerticalDivider(indent: inset, endIndent: inset),
+              ),
+              Expanded(
+                child: FocusTraversalGroup(
+                  policy: traversal,
+                  child: FocusScope(node: content, child: widget.child),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// Horizontal traversal stays within the page until its leading edge.
+class _TvContentTraversal extends ReadingOrderTraversalPolicy {
+  _TvContentTraversal(this.focusDestination);
+  final VoidCallback focusDestination;
+
+  @override
+  bool inDirection(FocusNode currentNode, TraversalDirection direction) {
+    if (super.inDirection(currentNode, direction)) return true;
+    if (direction != TraversalDirection.left) return false;
+    focusDestination();
+    return true;
   }
 }
