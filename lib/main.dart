@@ -690,7 +690,13 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
   }
 
   void _enterContent() {
-    final first = traversal.findFirstFocus(content);
+    final previous = content.focusedChild;
+    final first = previous != null && previous.canRequestFocus
+        ? previous
+        : traversal.findFirstFocusInDirection(
+            content,
+            TraversalDirection.right,
+          );
     if (first != null && first != content && first.canRequestFocus) {
       FocusTraversalPolicy.defaultTraversalRequestFocusCallback(first);
     }
@@ -743,7 +749,8 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
                     _enterContent,
               },
               child: Glass(
-                effect: GlassEffect.surface,
+                effect: GlassEffect.scrollOverlay,
+                prominent: true,
                 radius: 16,
                 padding: const EdgeInsets.all(4),
                 child: SingleChildScrollView(

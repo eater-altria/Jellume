@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/main.dart';
+import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/servers.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -77,6 +78,14 @@ void main() {
         expect(
           tester.widget<IndexedStack>(find.byType(IndexedStack).first).index,
           4,
+        );
+        final rail = find.ancestor(
+          of: find.widgetWithText(TextButton, '设置'),
+          matching: find.byType(Glass),
+        );
+        expect(
+          find.descendant(of: rail, matching: find.byType(BackdropFilter)),
+          apple ? findsWidgets : findsNothing,
         );
         await press(tester, LogicalKeyboardKey.arrowRight);
         expect(focused(tester, '设置'), isFalse);
