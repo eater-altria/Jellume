@@ -202,49 +202,54 @@ void main() {
 
     final servers = find.widgetWithText(TextButton, '服务器');
     expect(_hasFocus(servers), isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(_hasFocus(find.widgetWithText(TextButton, '搜索')), isTrue);
   });
 
-  testWidgets('Only the TV shell adds space beside the sidebar', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
-    final app = AppState(await SharedPreferences.getInstance());
-    addTearDown(app.dispose);
-    app.settings = {...AppState.defaults, 'language': 'zh-Hans'};
-    tester.view.physicalSize = const Size(960, 540);
-    await tester.pumpWidget(JellumeApp(app: app, television: true));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'TV tabs sit above full-width content while tablet and phone keep their navigation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final app = AppState(await SharedPreferences.getInstance());
+      addTearDown(app.dispose);
+      app.settings = {...AppState.defaults, 'language': 'zh-Hans'};
+      tester.view.physicalSize = const Size(960, 540);
+      await tester.pumpWidget(JellumeApp(app: app, television: true));
+      await tester.pumpAndSettle();
 
-    final content = find.byType(IndexedStack).first;
-    final tvSidebar = find
-        .ancestor(
-          of: find.widgetWithText(TextButton, '服务器'),
-          matching: find.byType(Glass),
-        )
-        .first;
-    double gapAfter(Finder sidebar) =>
-        tester.getRect(content).left - tester.getRect(sidebar).right;
+      final content = find.byType(IndexedStack).first;
+      final tvBar = find
+          .ancestor(
+            of: find.widgetWithText(TextButton, '服务器'),
+            matching: find.byType(Glass),
+          )
+          .first;
+      for (final size in [const Size(960, 540), const Size(640, 360)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final bounds = tester.getRect(content);
+        expect(bounds.top, greaterThan(tester.getRect(tvBar).bottom));
+        expect(bounds.left, 22);
+        expect(bounds.right, size.width - 22);
+      }
 
-    expect(gapAfter(tvSidebar), closeTo(33.6, .01));
-    tester.view.physicalSize = const Size(640, 360);
-    await tester.pumpAndSettle();
-    expect(gapAfter(tvSidebar), 24);
+      tester.view.physicalSize = const Size(960, 540);
+      await tester.pumpWidget(JellumeApp(app: app));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(content).left,
+        tester.getRect(find.byType(NavigationRail)).right,
+      );
 
-    tester.view.physicalSize = const Size(960, 540);
-    await tester.pumpWidget(JellumeApp(app: app));
-    await tester.pumpAndSettle();
-    expect(gapAfter(find.byType(NavigationRail)), 0);
-
-    tester.view.physicalSize = const Size(390, 844);
-    await tester.pumpAndSettle();
-    expect(find.byType(NavigationRail), findsNothing);
-    expect(tester.getRect(content).left, 0);
-  });
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(tester.getRect(content).left, 0);
+    },
+  );
 
   for (final television in [true, false]) {
     testWidgets('Browsing and playback effects with television=$television', (
@@ -321,7 +326,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await press(LogicalKeyboardKey.arrowRight);
+    await press(LogicalKeyboardKey.arrowDown);
     await press(LogicalKeyboardKey.select);
     final form = find.byType(ServerForm);
     expect(form, findsOneWidget);
@@ -350,28 +355,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await press(LogicalKeyboardKey.arrowLeft);
-    TextButton? railButton;
-    FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
-      element,
-    ) {
-      if (element.widget case final TextButton button) {
-        railButton = button;
-        return false;
-      }
-      return true;
-    });
-    expect(railButton, isNotNull);
-    const railLabels = {'首页', '服务器', '搜索', '记录', '设置'};
-    expect(
-      find.descendant(
-        of: find.byWidget(railButton!),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Text && railLabels.contains(widget.data),
-        ),
-      ),
-      findsOneWidget,
-    );
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(_hasFocus(find.widgetWithText(TextButton, '服务器')), isTrue);
   });
 
   for (final provider in ['googleDrive', 'webDav']) {

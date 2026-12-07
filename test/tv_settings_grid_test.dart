@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellume/ui/components.dart';
+import 'package:jellume/main.dart';
 import 'package:jellume/ui/settings.dart';
 import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,42 +22,15 @@ void main() {
         FixtureApi(),
       );
       addTearDown(app.dispose);
-      final rail = FocusNode();
-      addTearDown(rail.dispose);
+      app.settings['defaultModule'] = 4;
       await tester.pumpWidget(
-        AppScope(
-          state: app,
-          child: TvMode(
-            enabled: true,
-            appleTv: appleTv,
-            lightweightRendering: !appleTv,
-            child: MaterialApp(
-              scrollBehavior: const TvScrollBehavior(),
-              home: Scaffold(
-                body: Row(
-                  children: [
-                    SizedBox(
-                      width: 180,
-                      child: Align(
-                        alignment: const Alignment(0, -.5),
-                        child: TextButton(
-                          autofocus: true,
-                          focusNode: rail,
-                          onPressed: () {},
-                          child: const Text('设置'),
-                        ),
-                      ),
-                    ),
-                    const Expanded(child: SettingsPage()),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        JellumeApp(app: app, appleTv: appleTv, television: !appleTv),
       );
       await tester.pumpAndSettle();
-      expect(rail.hasPrimaryFocus, isTrue);
+      final tab = tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '设置'))
+          .focusNode!;
+      expect(tab.hasPrimaryFocus, isTrue);
       expect(find.byType(TvAction), findsNWidgets(appleTv ? 7 : 9));
       for (final label in ['手势', '视频']) {
         expect(find.text(label), appleTv ? findsNothing : findsOneWidget);
@@ -76,7 +49,7 @@ void main() {
         );
       }
 
-      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowDown);
       expectFocus('通用');
       await press(LogicalKeyboardKey.arrowRight);
       expectFocus('列表');
@@ -87,14 +60,17 @@ void main() {
         tester.widget<SettingsDetail>(find.byType(SettingsDetail)).group,
         appleTv ? 'audio' : 'gesture',
       );
+      expect(find.widgetWithText(TextButton, '设置'), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expectFocus(appleTv ? '音频' : '手势');
       await press(LogicalKeyboardKey.arrowUp);
       await press(LogicalKeyboardKey.arrowLeft);
       expectFocus('通用');
-      await press(LogicalKeyboardKey.arrowLeft);
-      expect(rail.hasPrimaryFocus, isTrue);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(tab.hasPrimaryFocus, isTrue);
+      await press(LogicalKeyboardKey.arrowDown);
+      expectFocus('通用');
     });
   }
 }

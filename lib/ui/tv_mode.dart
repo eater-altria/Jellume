@@ -179,10 +179,11 @@ class _TvScrollNavigationState extends State<TvScrollNavigation> {
     if (focused != node &&
         candidates.any((candidate) {
           final center = candidate.rect.center;
+          // A tall poster can enter the viewport before its center does.
           return candidate != focused &&
               (down ? center.dy >= current.bottom : center.dy <= current.top) &&
-              (bounds.contains(center) ||
-                  bounds.contains(center.translate(0, displacement)));
+              (bounds.overlaps(candidate.rect) ||
+                  bounds.overlaps(candidate.rect.translate(0, displacement)));
         })) {
       return KeyEventResult.ignored;
     }
