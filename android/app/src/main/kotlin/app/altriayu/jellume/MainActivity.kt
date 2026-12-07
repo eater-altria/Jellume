@@ -108,6 +108,8 @@ class MainActivity : FlutterActivity() {
                     val type = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
                     result.success(type == Configuration.UI_MODE_TYPE_TELEVISION ||
                         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
+                } else if (call.method == "getModel") {
+                    result.success(Build.MODEL)
                 } else {
                     result.notImplemented()
                 }

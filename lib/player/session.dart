@@ -12,6 +12,7 @@ import '../core/state.dart';
 import '../core/subtitles.dart';
 import 'apple_tv_player.dart';
 import 'cache_speed.dart';
+import 'hardware_decoding.dart';
 import 'player_cache.dart';
 
 class _DecoderFailure extends FormatException {
@@ -85,9 +86,7 @@ class PlaybackSession extends ChangeNotifier {
     if (!appleTv) {
       _video = VideoController(
         player,
-        configuration: VideoControllerConfiguration(
-          enableHardwareAcceleration: app.flag('preferHwDecode'),
-        ),
+        configuration: playbackVideoConfiguration(app),
       );
     }
     _cacheSpeedMonitor = CacheSpeedMonitor.forPlayer(player);

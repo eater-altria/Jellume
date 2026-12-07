@@ -10,6 +10,7 @@ import 'models.dart';
 
 class AppState extends ChangeNotifier {
   final SharedPreferences preferences;
+  final bool supportsDirectMediaCodec;
   final FlutterSecureStorage secure;
   List<Server> servers = [];
   String? activeId;
@@ -43,8 +44,11 @@ class AppState extends ChangeNotifier {
 
   Json settings = {...defaults};
   final Map<Server, MediaApi> _apis = {};
-  AppState(this.preferences, {FlutterSecureStorage? secure})
-    : secure = secure ?? const FlutterSecureStorage();
+  AppState(
+    this.preferences, {
+    FlutterSecureStorage? secure,
+    this.supportsDirectMediaCodec = false,
+  }) : secure = secure ?? const FlutterSecureStorage();
   static const defaults = defaultAppSettings;
   String get libraryCoverSource =>
       settings['libraryCoverSource'] == 'collage' ? 'collage' : 'server';

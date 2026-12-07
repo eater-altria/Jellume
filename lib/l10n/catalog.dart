@@ -634,6 +634,16 @@ const messageCatalog = <String, List<String>>{
   '长按左侧倍速': ['Left hold speed', '長按左側倍速', '左側長押しの再生速度'],
   '长按右侧倍速': ['Right hold speed', '長按右側倍速', '右側長押しの再生速度'],
   '解码与截图': ['Decoding and screenshots', '解碼與截圖', 'デコードとスクリーンショット'],
+  '优先使用 MediaCodec 直接解码': [
+    'Prefer direct MediaCodec decoding',
+    '優先使用 MediaCodec 直接解碼',
+    'MediaCodec の直接デコードを優先',
+  ],
+  '减少视频帧复制。若画面异常，可关闭以恢复自动硬解。下次播放时生效。': [
+    'Reduces video frame copying. If the picture looks wrong, turn this off to restore automatic hardware decoding. Applies to the next playback.',
+    '減少視訊影格複製。若畫面異常，可關閉以恢復自動硬體解碼。下次播放時生效。',
+    '映像フレームのコピーを減らします。映像に問題がある場合は、オフにすると自動ハードウェアデコードに戻ります。次回の再生から適用されます。',
+  ],
   '优先硬件加速': ['Prefer hardware decoding', '優先硬體加速', 'ハードウェアデコードを優先'],
   '下次播放时生效': ['Applies on next playback', '下次播放時生效', '次回の再生時に適用'],
   '截图格式': ['Screenshot format', '截圖格式', 'スクリーンショット形式'],
