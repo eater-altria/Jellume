@@ -14,6 +14,8 @@ import 'servers.dart';
 import 'disconnected_page.dart';
 import 'tv_mode.dart';
 
+part 'tv_search.dart';
+
 class SearchHistoryPage extends StatefulWidget {
   final Server? server;
   final bool history, active;
@@ -170,12 +172,15 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
 
   Widget results(BuildContext context, BoxConstraints constraints) {
     final items = pager!.items;
-    const gap = 14.0;
-    final width = constraints.maxWidth - 36;
     final tv = TvMode.of(context);
+    final tvSearch = tv && !widget.history;
+    final inset = tvSearch ? _tvSearchInset(constraints.maxWidth) : 18.0;
+    final width = constraints.maxWidth - 2 * inset;
+    final gap = tvSearch ? (width * .04).clamp(16.0, 48.0) : 14.0;
     final historyOverview = widget.history && widget.series == null;
-    final columns =
-        historyOverview && !tv && MediaQuery.sizeOf(context).width < 700
+    final columns = tvSearch
+        ? ((width + gap) / (168 + gap)).floor().clamp(1, 4)
+        : historyOverview && !tv && MediaQuery.sizeOf(context).width < 700
         ? 2
         : MediaGridDelegate(context).columnsFor(width);
     final posterWidth = (width - gap * (columns - 1)) / columns;
@@ -218,10 +223,10 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
             child: _seriesHeader(context, widget.series!),
           ),
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
+          padding: EdgeInsets.symmetric(horizontal: inset),
           sliver: SliverList.separated(
             itemCount: starts.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 18),
+            separatorBuilder: (_, _) => SizedBox(height: tvSearch ? 28 : 18),
             itemBuilder: (context, row) {
               final first = starts[row];
               if (horizontal(items[first])) {
@@ -234,7 +239,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (var i = first; i < end; i++) ...[
-                    if (i > first) const SizedBox(width: gap),
+                    if (i > first) SizedBox(width: gap),
                     SizedBox(width: posterWidth, child: card(items[i])),
                   ],
                 ],
@@ -282,12 +287,16 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     }
     return Column(
       children: [
-        if (!widget.history || pager?.items.isNotEmpty != true)
-          if (widget.series case final series?)
-            _seriesHeader(context, series)
-          else
-            pageTitle(context),
-        if (!widget.history) _searchField(),
+        if (!widget.history && TvMode.of(context))
+          _TvSearchHeader(controller: query, onSearch: search)
+        else ...[
+          if (!widget.history || pager?.items.isNotEmpty != true)
+            if (widget.series case final series?)
+              _seriesHeader(context, series)
+            else
+              pageTitle(context),
+          if (!widget.history) _searchField(),
+        ],
         Expanded(
           child: widget.server == null
               ? FeedbackPane(
