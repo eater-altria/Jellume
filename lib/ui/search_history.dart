@@ -235,9 +235,12 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
         SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: inset),
           sliver: SliverList.separated(
-            itemCount: starts.length,
+            // Build the TV pager button only when navigation approaches it.
+            // A separate box sliver can enter traversal ahead of uncached rows.
+            itemCount: starts.length + (tvSearch ? 1 : 0),
             separatorBuilder: (_, _) => SizedBox(height: tvSearch ? 28 : 18),
             itemBuilder: (context, row) {
+              if (row == starts.length) return PagerFooter(pager: pager!);
               final first = starts[row];
               if (horizontal(items[first])) {
                 return card(items[first]);
@@ -257,7 +260,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
             },
           ),
         ),
-        SliverToBoxAdapter(child: PagerFooter(pager: pager!)),
+        if (!tvSearch) SliverToBoxAdapter(child: PagerFooter(pager: pager!)),
         SliverToBoxAdapter(
           child: SizedBox(
             height: widget.history ? 12 : widget.bottomInset + 12,
