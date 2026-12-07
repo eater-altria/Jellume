@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/player/player_page.dart';
+import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/playback_glass.dart';
 import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,19 +17,6 @@ void main() {
         final launcher = FocusNode();
         addTearDown(launcher.dispose);
         var selection = -1;
-
-        void showMenu(BuildContext context, String title, Widget list) {
-          showDialog<void>(
-            context: context,
-            useSafeArea: false,
-            animationStyle: TvMode.animationStyleOf(context),
-            builder: (_) => TvPlaybackMenuPanel(
-              title: title,
-              mediaTitle: 'A long synthetic title ' * 15,
-              options: list,
-            ),
-          );
-        }
 
         await tester.pumpWidget(
           TvMode(
@@ -48,19 +37,21 @@ void main() {
                   builder: (context) => TextButton(
                     focusNode: launcher,
                     autofocus: true,
-                    onPressed: () => showMenu(
+                    onPressed: () => showPlaybackMenuSheet(
                       context,
-                      'Settings',
-                      ListView(
+                      title: 'Settings',
+                      options: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           ListTile(title: const Text('Speed'), onTap: () {}),
                           Builder(
                             builder: (trigger) => ListTile(
                               title: const Text('Episodes'),
-                              onTap: () => showMenu(
-                                trigger,
-                                'Queue',
-                                ListView.builder(
+                              onTap: () => showPlaybackMenuSheet(
+                                context,
+                                title: 'Queue',
+                                trigger: trigger,
+                                options: ListView.builder(
                                   itemCount: 100,
                                   itemBuilder: (context, index) => ListTile(
                                     title: Text('Episode $index'),
@@ -102,14 +93,41 @@ void main() {
         await tester.pumpAndSettle();
         await press(LogicalKeyboardKey.select);
         expect(focused('Speed'), isTrue);
+        final header = find.widgetWithText(SheetHeader, 'Settings');
+        final glassFinder = find.byType(PlaybackGlass);
+        final glass = tester.widget<PlaybackGlass>(glassFinder);
+        expect(glass.dark && glass.prominent, isTrue);
         expect(
-          tester.getRect(find.text('Settings')).right,
-          lessThan(tester.getRect(find.text('Speed')).left),
+          find.descendant(
+            of: glassFinder,
+            matching: find.byType(BackdropFilter),
+          ),
+          appleTv ? findsOneWidget : findsNothing,
+        );
+        final rect = tester.getRect(glassFinder);
+        expect(rect.bottom, closeTo(530, 1));
+        expect(rect.center.dx, closeTo(480, 1));
+        expect(rect.width, lessThanOrEqualTo(680));
+        expect(rect.top, greaterThan(200));
+        expect(
+          tester.getRect(header).bottom,
+          lessThanOrEqualTo(
+            tester.getRect(find.widgetWithText(ListTile, 'Speed')).top,
+          ),
+        );
+        expect(
+          ModalRoute.of(tester.element(header)),
+          isA<ModalBottomSheetRoute>(),
         );
         await press(LogicalKeyboardKey.arrowDown);
         expect(focused('Episodes'), isTrue);
         await press(LogicalKeyboardKey.select);
         expect(focused('Episode 0'), isTrue);
+        expect(header, findsNothing);
+        final subRoute = ModalRoute.of(
+          tester.element(find.text('Queue')),
+        ) as ModalBottomSheetRoute;
+        expect(subRoute.barrierColor, Colors.transparent);
         for (var i = 1; i <= 12; i++) {
           await press(LogicalKeyboardKey.arrowDown);
           expect(focused('Episode $i'), isTrue);
@@ -122,7 +140,9 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(focused('Episodes'), isTrue);
-        await press(LogicalKeyboardKey.arrowLeft);
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(focused('Speed'), isTrue);
+        await press(LogicalKeyboardKey.arrowUp);
         await press(LogicalKeyboardKey.select);
         expect(launcher.hasPrimaryFocus, isTrue);
         expect(tester.takeException(), isNull);

@@ -393,11 +393,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   ]) => _presentMenu(
     title,
     SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: _tv ? 8 : 0,
-        children: children,
-      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: children),
     ),
     trigger,
   );
@@ -405,8 +401,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _presentMenu(
     String title,
     Widget options,
-    BuildContext? trigger,
-  ) async {
+    BuildContext? trigger, {
+    double bottomSpacing = 16,
+  }) async {
     setState(() {
       openMenus++;
       menuOpen = true;
@@ -414,37 +411,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     });
     hide?.cancel();
     try {
-      if (_tv) {
-        await showDialog<void>(
-          context: trigger ?? context,
-          useRootNavigator: false,
-          useSafeArea: false,
-          animationStyle: TvMode.animationStyleOf(context),
-          builder: (_) => Theme(
-            data: _playbackTheme,
-            child: TvPlaybackMenuPanel(
-              title: title,
-              mediaTitle: item.localizedDisplayTitle(context.strings),
-              options: options,
-            ),
-          ),
-        );
-      } else {
-        await sheet(
-          context,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SheetHeader(title),
-              Flexible(child: options),
-              const SizedBox(height: 16),
-            ],
-          ),
-          trigger: trigger,
-          dark: true,
-          effect: GlassEffect.playback,
-        );
-      }
+      await showPlaybackMenuSheet(
+        context,
+        title: title,
+        options: options,
+        trigger: trigger,
+        bottomSpacing: bottomSpacing,
+      );
     } finally {
       if (mounted) {
         setState(() => menuOpen = --openMenus > 0);
@@ -555,100 +528,102 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> danmakuMenu([
-    BuildContext? trigger,
-  ]) => menu(context.tr('弹幕来源'), [
-    StatefulBuilder(
-      builder: (context, local) => Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: _tv ? 8 : 0,
-        children: [
-          if (danmakuLoading) const LinearProgressIndicator(),
-          if (danmakuError != null)
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                danmakuError is AppMessage
-                    ? (danmakuError as AppMessage).resolve(context.strings)
-                    : readableError(danmakuError!, context.strings),
+  Future<void> danmakuMenu([BuildContext? trigger]) => _presentMenu(
+    context.tr('弹幕来源'),
+    SingleChildScrollView(
+      child: StatefulBuilder(
+        builder: (context, local) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (danmakuLoading) const LinearProgressIndicator(),
+            if (danmakuError != null)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  danmakuError is AppMessage
+                      ? (danmakuError as AppMessage).resolve(context.strings)
+                      : readableError(danmakuError!, context.strings),
+                ),
+              ),
+            ListTile(
+              title: Text(context.tr('{0} 条弹幕', [comments.length])),
+              subtitle: Text(
+                selectedChoice == null
+                    ? context.tr('服务器插件 / 当前导入')
+                    : '${selectedChoice!['episode']} · ${selectedChoice!['title']}',
               ),
             ),
-          ListTile(
-            title: Text(context.tr('{0} 条弹幕', [comments.length])),
-            subtitle: Text(
-              selectedChoice == null
-                  ? context.tr('服务器插件 / 当前导入')
-                  : '${selectedChoice!['episode']} · ${selectedChoice!['title']}',
-            ),
-          ),
-          ListTile(
-            title: Text(context.tr('重新获取弹幕')),
-            leading: const Icon(CupertinoIcons.arrow_clockwise),
-            onTap: () async {
-              await loadDanmaku();
-              if (context.mounted) local(() {});
-            },
-          ),
-          ListTile(
-            title: Text(context.tr('搜索自定义 API 来源')),
-            leading: const Icon(CupertinoIcons.search),
-            onTap: () async {
-              await loadDanmaku(search: true);
-              if (context.mounted) local(() {});
-            },
-          ),
-          if (!_appleTv)
             ListTile(
-              title: Text(context.tr('导入 XML 文件')),
-              leading: const Icon(CupertinoIcons.folder),
+              title: Text(context.tr('重新获取弹幕')),
+              leading: const Icon(CupertinoIcons.arrow_clockwise),
               onTap: () async {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: ['xml', 'json'],
-                  withData: true,
-                );
-                if (result == null || !mounted) return;
-                try {
-                  final bytes = result.files.single.bytes;
-                  if (bytes == null) return;
-                  final owner = session;
-                  final parsed = await parseDanmakuFile(bytes);
-                  if (!mounted ||
-                      !context.mounted ||
-                      owner != session ||
-                      exiting ||
-                      switching) {
-                    return;
-                  }
-                  comments = parsed;
-                  selectedChoice = null;
-                  danmakuError = null;
-                  session!.app.setSetting('danmakuEnabled', true);
-                  setState(() {});
-                  if (context.mounted) local(() {});
-                } catch (e) {
-                  danmakuError = e;
-                  if (context.mounted) local(() {});
-                }
-              },
-            ),
-          ...choices.map(
-            (choice) => ListTile(
-              title: Text(string(choice['episode'])),
-              subtitle: Text(string(choice['title'])),
-              trailing: choice['id'] == selectedChoice?['id']
-                  ? const Icon(CupertinoIcons.checkmark)
-                  : null,
-              onTap: () async {
-                await loadDanmaku(choice: choice);
+                await loadDanmaku();
                 if (context.mounted) local(() {});
               },
             ),
-          ),
-        ],
+            ListTile(
+              title: Text(context.tr('搜索自定义 API 来源')),
+              leading: const Icon(CupertinoIcons.search),
+              onTap: () async {
+                await loadDanmaku(search: true);
+                if (context.mounted) local(() {});
+              },
+            ),
+            if (!_appleTv)
+              ListTile(
+                title: Text(context.tr('导入 XML 文件')),
+                leading: const Icon(CupertinoIcons.folder),
+                onTap: () async {
+                  final result = await FilePicker.platform.pickFiles(
+                    type: FileType.custom,
+                    allowedExtensions: ['xml', 'json'],
+                    withData: true,
+                  );
+                  if (result == null || !mounted) return;
+                  try {
+                    final bytes = result.files.single.bytes;
+                    if (bytes == null) return;
+                    final owner = session;
+                    final parsed = await parseDanmakuFile(bytes);
+                    if (!mounted ||
+                        !context.mounted ||
+                        owner != session ||
+                        exiting ||
+                        switching) {
+                      return;
+                    }
+                    comments = parsed;
+                    selectedChoice = null;
+                    danmakuError = null;
+                    session!.app.setSetting('danmakuEnabled', true);
+                    setState(() {});
+                    if (context.mounted) local(() {});
+                  } catch (e) {
+                    danmakuError = e;
+                    if (context.mounted) local(() {});
+                  }
+                },
+              ),
+            ...choices.map(
+              (choice) => ListTile(
+                title: Text(string(choice['episode'])),
+                subtitle: Text(string(choice['title'])),
+                trailing: choice['id'] == selectedChoice?['id']
+                    ? const Icon(CupertinoIcons.checkmark)
+                    : null,
+                onTap: () async {
+                  await loadDanmaku(choice: choice);
+                  if (context.mounted) local(() {});
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     ),
-  ], trigger);
+    trigger,
+    bottomSpacing: 12,
+  );
 
   Future<void> adjacent(int direction) async {
     final target = queue?.adjacent(direction);
@@ -732,23 +707,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final playerRoute = ModalRoute.of(context);
     _presentMenu(
       context.tr('剧集'),
-      ListView.separated(
-        padding: EdgeInsets.zero,
-        itemCount: episodes.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (context, index) {
-          final episode = episodes[index];
-          return ListTile(
-            title: Text(episode.localizedDisplayTitle(context.strings)),
-            trailing: episode.id == item.id
-                ? const Icon(CupertinoIcons.checkmark)
-                : null,
-            onTap: () {
-              Navigator.of(context).popUntil((r) => r == playerRoute);
-              unawaited(_switchTo(episode));
-            },
-          );
-        },
+      SizedBox(
+        height: MediaQuery.sizeOf(context).height * .58,
+        child: ListView.builder(
+          padding: EdgeInsets.zero,
+          itemCount: episodes.length,
+          itemBuilder: (context, index) {
+            final episode = episodes[index];
+            return ListTile(
+              title: Text(episode.localizedDisplayTitle(context.strings)),
+              trailing: episode.id == item.id
+                  ? const Icon(CupertinoIcons.checkmark)
+                  : null,
+              onTap: () {
+                Navigator.of(context).popUntil((r) => r == playerRoute);
+                unawaited(_switchTo(episode));
+              },
+            );
+          },
+        ),
       ),
       trigger,
     );
@@ -758,22 +735,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     IconData icon,
     String title,
     void Function(BuildContext) open, {
-    String? value,
+    Key? key,
   }) => Builder(
-    key: ValueKey(title),
+    key: key ?? ValueKey(title),
     builder: (trigger) => ListTile(
-      leading: _tv ? null : Icon(icon),
+      leading: Icon(icon),
       title: Text(title),
-      trailing: !_tv
-          ? null
-          : value == null
-          ? const Icon(CupertinoIcons.chevron_forward)
-          : ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(trigger).width * .23,
-              ),
-              child: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis),
-            ),
       onTap: () {
         if (!_tv) Navigator.pop(trigger);
         open(trigger);
@@ -791,13 +758,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _presentMenu(
       title,
       StreamBuilder(
-        stream: s.player.stream.track,
-        builder: (_, _) => StreamBuilder(
-          stream: s.player.stream.rate,
-          builder: (_, _) => ListenableBuilder(
-            listenable: Listenable.merge([s, queue]),
-            builder: (_, _) => SingleChildScrollView(
-              child: Column(spacing: 10, children: _moreOptions()),
+        stream: s.player.stream.rate,
+        builder: (_, _) => ListenableBuilder(
+          listenable: Listenable.merge([s, queue]),
+          builder: (_, _) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: _moreOptions(),
             ),
           ),
         ),
@@ -809,14 +776,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   List<Widget> _moreOptions() {
     final s = session!;
     final state = s.player.state;
-    final audio = state.track.audio;
-    final subtitle = state.track.subtitle;
     return [
       playbackSubmenu(
         CupertinoIcons.speedometer,
-        _tv ? context.tr('播放速度') : context.tr('播放速度 · {0}×', [state.rate]),
+        context.tr('播放速度 · {0}×', [state.rate]),
         (trigger) => menus.speeds(trigger),
-        value: '${state.rate}×',
+        key: const ValueKey('playback-speed'),
       ),
       if (!_appleTv ||
           session!.player.state.tracks.audio.any(
@@ -826,21 +791,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           CupertinoIcons.speaker_2,
           context.tr('音轨'),
           (trigger) => menus.audio(trigger),
-          value: switch (audio.id) {
-            'auto' => context.tr('自动选择'),
-            'no' => context.tr('关闭音频'),
-            _ => audio.title ?? audio.language,
-          },
         ),
       playbackSubmenu(
         CupertinoIcons.captions_bubble,
         context.tr('字幕'),
         subtitles,
-        value: switch (subtitle.id) {
-          'auto' => context.tr('自动选择'),
-          'no' => context.tr('关闭字幕'),
-          _ => subtitle.title ?? subtitle.language,
-        },
       ),
       if (_tv && (queue?.items.length ?? 0) > 1)
         playbackSubmenu(
@@ -852,9 +807,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         CupertinoIcons.rectangle_stack,
         context.tr('媒体版本与码率'),
         (trigger) => menus.versions(trigger),
-        value: s.bitrate == null
-            ? string(s.source?['Name'], context.tr('原始版本'))
-            : '${s.bitrate! ~/ 1000000} Mbps',
       ),
       if (item.chapters.isNotEmpty)
         playbackSubmenu(
@@ -1466,146 +1418,99 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 }
 
-class TvPlaybackMenuPanel extends StatefulWidget {
-  const TvPlaybackMenuPanel({
-    super.key,
-    required this.title,
-    required this.mediaTitle,
-    required this.options,
-  });
-
-  final String title, mediaTitle;
-  final Widget options;
-
-  @override
-  State<TvPlaybackMenuPanel> createState() => _TvPlaybackMenuPanelState();
+Future<void> showPlaybackMenuSheet(
+  BuildContext context, {
+  required String title,
+  required Widget options,
+  BuildContext? trigger,
+  double bottomSpacing = 16,
+}) async {
+  final tv = TvMode.of(context);
+  final owner =
+      tv && trigger != null && ModalRoute.of(trigger) is ModalBottomSheetRoute
+      ? trigger
+      : context;
+  await sheet<void>(
+    owner,
+    _PlaybackMenuSheetBody(
+      title: title,
+      options: options,
+      bottomSpacing: bottomSpacing,
+    ),
+    trigger: trigger,
+    dark: true,
+    effect: GlassEffect.playback,
+  );
 }
 
-class _TvPlaybackMenuPanelState extends State<TvPlaybackMenuPanel> {
+class _PlaybackMenuSheetBody extends StatefulWidget {
+  const _PlaybackMenuSheetBody({
+    required this.title,
+    required this.options,
+    required this.bottomSpacing,
+  });
+
+  final String title;
+  final Widget options;
+  final double bottomSpacing;
+
+  @override
+  State<_PlaybackMenuSheetBody> createState() => _PlaybackMenuSheetBodyState();
+}
+
+class _PlaybackMenuSheetBodyState extends State<_PlaybackMenuSheetBody> {
   final _options = FocusNode(skipTraversal: true);
-  final _back = FocusNode();
+  final _header = FocusNode(skipTraversal: true);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-      (_options.traversalDescendants.firstOrNull ?? _back).requestFocus();
+      if (!mounted ||
+          !TvMode.of(context) ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      (_options.traversalDescendants.firstOrNull ??
+              _header.traversalDescendants.firstOrNull)
+          ?.requestFocus();
     });
   }
 
   @override
   void dispose() {
     _options.dispose();
-    _back.dispose();
+    _header.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => glassForeground(
-    context,
-    true,
-    Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        final scheme = theme.colorScheme;
-        return Material(
-          color: scheme.surface,
-          child: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, bounds) {
-                final wide = bounds.maxWidth >= 600;
-                final heading = Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      header: true,
-                      namesRoute: true,
-                      child: Text(
-                        widget.title,
-                        style: theme.textTheme.headlineMedium,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      widget.mediaTitle,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                      maxLines: wide ? 3 : 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                );
-                final options = Focus(
-                  focusNode: _options,
-                  child: ListTileTheme(
-                    data: theme.listTileTheme.copyWith(
-                      tileColor: scheme.surfaceContainerHigh,
-                      shape: RoundedRectangleBorder(
-                        side: BorderSide(color: scheme.outlineVariant),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      iconColor: scheme.primary,
-                      titleTextStyle: theme.textTheme.titleMedium,
-                      leadingAndTrailingTextStyle: theme.textTheme.bodyLarge
-                          ?.copyWith(color: scheme.primary),
-                      minTileHeight: 60,
-                    ),
-                    child: Material(
-                      type: MaterialType.transparency,
-                      clipBehavior: Clip.hardEdge,
-                      child: widget.options,
-                    ),
-                  ),
-                );
-                return Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: bounds.maxWidth * .05,
-                    vertical: bounds.maxHeight * .04,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextButton.icon(
-                        focusNode: _back,
-                        onPressed: () => Navigator.pop(context),
-                        icon: const BackButtonIcon(),
-                        label: Text(
-                          MaterialLocalizations.of(context).backButtonTooltip,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: wide
-                            ? Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(flex: 4, child: heading),
-                                  const SizedBox(width: 32),
-                                  Expanded(flex: 6, child: options),
-                                ],
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  heading,
-                                  const SizedBox(height: 12),
-                                  Expanded(child: options),
-                                ],
-                              ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
+  Widget build(BuildContext context) {
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Focus(focusNode: _header, child: SheetHeader(widget.title)),
+        Flexible(
+          child: Focus(focusNode: _options, child: widget.options),
+        ),
+        SizedBox(height: widget.bottomSpacing),
+      ],
+    );
+    if (!TvMode.of(context)) return body;
+
+    // Keep the parent scroll position and focused row behind the submenu.
+    // Only the active glass sheet and the original route's scrim are visible.
+    final theme = Theme.of(context);
+    return Offstage(
+      offstage: ModalRoute.isCurrentOf(context) == false,
+      child: Theme(
+        data: theme.copyWith(
+          bottomSheetTheme: theme.bottomSheetTheme.copyWith(
+            modalBarrierColor: Colors.transparent,
           ),
-        );
-      },
-    ),
-  );
+        ),
+        child: body,
+      ),
+    );
+  }
 }
