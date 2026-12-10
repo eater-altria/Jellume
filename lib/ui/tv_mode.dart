@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +12,7 @@ class TvMode extends InheritedWidget {
     required this.enabled,
     bool? televisionDevice,
     bool? lightweightRendering,
+    this.reduceMotion,
     this.appleTv = false,
     required super.child,
   }) : televisionDevice = televisionDevice ?? enabled,
@@ -19,6 +22,7 @@ class TvMode extends InheritedWidget {
   static const _device = MethodChannel('app.altriayu.jellume/device');
   final bool enabled;
   final bool televisionDevice, lightweightRendering, appleTv;
+  final bool? reduceMotion;
 
   static Future<bool> detectAndroidTv() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
@@ -47,6 +51,9 @@ class TvMode extends InheritedWidget {
   static bool isAppleTv(BuildContext context) =>
       _scope(context)?.appleTv ?? false;
 
+  static bool reduceMotionOf(BuildContext context) =>
+      _scope(context)?.reduceMotion ?? MediaQuery.disableAnimationsOf(context);
+
   static AnimationStyle? animationStyleOf(BuildContext context) =>
       usesLightweightRendering(context) ? AnimationStyle.noAnimation : null;
 
@@ -55,7 +62,41 @@ class TvMode extends InheritedWidget {
       enabled != oldWidget.enabled ||
       televisionDevice != oldWidget.televisionDevice ||
       lightweightRendering != oldWidget.lightweightRendering ||
+      reduceMotion != oldWidget.reduceMotion ||
       appleTv != oldWidget.appleTv;
+}
+
+const tvScrollDuration = Duration(milliseconds: 220);
+const tvScrollCurve = Curves.easeOutCubic;
+
+void tvRequestFocus(
+  FocusNode node, {
+  ScrollPositionAlignmentPolicy? alignmentPolicy,
+  double? alignment,
+  Duration? duration,
+  Curve? curve,
+}) {
+  final context = node.context;
+  if (context == null) return;
+
+  // A previous scroll can otherwise carry the new focus out of view when it
+  // is already visible at the moment the user reverses direction.
+  var scroll = Scrollable.maybeOf(context);
+  while (scroll != null) {
+    if (scroll.position.isScrollingNotifier.value) {
+      scroll.position.hold(() {}).cancel();
+    }
+    scroll = Scrollable.maybeOf(scroll.context);
+  }
+  FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+    node,
+    alignmentPolicy: alignmentPolicy,
+    alignment: alignment,
+    duration: TvMode.reduceMotionOf(context)
+        ? Duration.zero
+        : duration ?? tvScrollDuration,
+    curve: curve ?? tvScrollCurve,
+  );
 }
 
 /// Keep left and right for slider adjustment and let up and down move focus.
@@ -199,6 +240,10 @@ class _TvScrollNavigationState extends State<TvScrollNavigation> {
     }
 
     if (target == position.pixels) {
+      if (position.isScrollingNotifier.value) {
+        position.hold(() {}).cancel();
+        return KeyEventResult.handled;
+      }
       if (focused == node &&
           _focusAtEdge(
             node.traversalDescendants.where(
@@ -220,7 +265,17 @@ class _TvScrollNavigationState extends State<TvScrollNavigation> {
         !bounds.contains(current.center.translate(0, displacement))) {
       node.requestFocus();
     }
-    position.jumpTo(target);
+    if (TvMode.reduceMotionOf(context)) {
+      position.jumpTo(target);
+    } else {
+      unawaited(
+        position.animateTo(
+          target,
+          duration: tvScrollDuration,
+          curve: tvScrollCurve,
+        ),
+      );
+    }
     return KeyEventResult.handled;
   }
 
@@ -234,7 +289,7 @@ class _TvScrollNavigationState extends State<TvScrollNavigation> {
       }
     }
     if (closest == null) return false;
-    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+    tvRequestFocus(
       closest,
       alignmentPolicy: down
           ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
@@ -322,33 +377,46 @@ class _TvPageTransitionsBuilder extends PageTransitionsBuilder {
 }
 
 ThemeData _buildTvTheme(ThemeData theme, {bool instant = false}) {
-  final focus = tvFocusColor(theme);
+  final foreground = theme.colorScheme.onSurface;
 
-  ButtonStyle focusStyle(ButtonStyle? original, {bool filled = false}) =>
-      (original ?? const ButtonStyle()).copyWith(
-        animationDuration: instant
-            ? Duration.zero
-            : original?.animationDuration,
-        side: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.focused)) {
-            return BorderSide(
-              color: filled ? theme.colorScheme.onPrimary : focus,
-              width: 2,
-            );
-          }
-          return original?.side?.resolve(states);
-        }),
-        overlayColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.focused)
-              ? (filled ? theme.colorScheme.onPrimary : focus).withValues(
-                  alpha: .20,
-                )
-              : original?.overlayColor?.resolve(states),
-        ),
+  ButtonStyle focusStyle(
+    ButtonStyle? original, {
+    bool filled = false,
+  }) => (original ?? const ButtonStyle()).copyWith(
+    animationDuration: instant ? Duration.zero : original?.animationDuration,
+    side: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.focused)) return BorderSide.none;
+      return original?.side?.resolve(states);
+    }),
+    backgroundColor: WidgetStateProperty.resolveWith((states) {
+      final background = original?.backgroundColor?.resolve(states);
+      if (filled || !states.contains(WidgetState.focused)) return background;
+      return Color.alphaBlend(
+        foreground.withValues(alpha: .17),
+        background ?? Colors.transparent,
       );
+    }),
+    elevation: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? 6.0
+          : original?.elevation?.resolve(states),
+    ),
+    shadowColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? const Color(0x80000000)
+          : original?.shadowColor?.resolve(states),
+    ),
+    overlayColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? (filled ? theme.colorScheme.onPrimary : foreground).withValues(
+              alpha: .24,
+            )
+          : original?.overlayColor?.resolve(states),
+    ),
+  );
 
   return theme.copyWith(
-    focusColor: focus.withValues(alpha: .31),
+    focusColor: foreground.withValues(alpha: .24),
     iconButtonTheme: IconButtonThemeData(
       style: focusStyle(theme.iconButtonTheme.style),
     ),
@@ -364,56 +432,124 @@ ThemeData _buildTvTheme(ThemeData theme, {bool instant = false}) {
   );
 }
 
-/// Focus treatment for posters and other controls drawn without Material ink.
-class TvAction extends StatefulWidget {
+/// A focusable control for content drawn without Material ink.
+class TvAction extends StatelessWidget {
   const TvAction({
     super.key,
     required this.child,
     required this.onPressed,
     this.radius = 16,
+    this.showFocus = true,
   });
 
   final Widget child;
   final VoidCallback? onPressed;
   final double radius;
-
-  @override
-  State<TvAction> createState() => _TvActionState();
-}
-
-class _TvActionState extends State<TvAction> {
-  bool focused = false;
+  final bool showFocus;
 
   @override
   Widget build(BuildContext context) => FocusableActionDetector(
-    enabled: widget.onPressed != null,
-    onFocusChange: (value) => setState(() => focused = value),
+    enabled: onPressed != null,
     actions: {
       ActivateIntent: CallbackAction<ActivateIntent>(
-        onInvoke: (_) => widget.onPressed?.call(),
+        onInvoke: (_) => onPressed?.call(),
       ),
     },
     child: Semantics(
       button: true,
-      enabled: widget.onPressed != null,
-      onTap: widget.onPressed,
+      enabled: onPressed != null,
+      onTap: onPressed,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
-        onTap: widget.onPressed,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: focused
-                ? Border.all(color: tvFocusColor(Theme.of(context)), width: 3)
-                : null,
-            borderRadius: BorderRadius.circular(widget.radius),
-          ),
-          child: widget.child,
-        ),
+        onTap: onPressed,
+        child: showFocus
+            ? TvFocusHighlight(radius: radius, child: child)
+            : child,
       ),
     ),
   );
+}
+
+/// Adds a soft highlight to a control under the nearest focus widget.
+class TvFocusHighlight extends StatelessWidget {
+  const TvFocusHighlight({
+    super.key,
+    required this.radius,
+    required this.child,
+  });
+
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final focused = Focus.of(context).hasFocus;
+    final tv = TvMode.of(context);
+    final theme = Theme.of(context);
+    final foreground = theme.colorScheme.onSurface;
+    final contrast = MediaQuery.highContrastOf(context);
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        border: focused && !tv
+            ? Border.all(color: tvFocusColor(theme), width: 3)
+            : null,
+        gradient: focused && tv
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  foreground.withValues(alpha: contrast ? .34 : .25),
+                  foreground.withValues(alpha: contrast ? .20 : .12),
+                ],
+              )
+            : null,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Lifts the artwork while leaving the caption and focus bounds in place.
+class TvFocusArtwork extends StatelessWidget {
+  const TvFocusArtwork({
+    super.key,
+    required this.radius,
+    required this.child,
+    this.scale = 1.055,
+  });
+
+  final double radius, scale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TvMode.of(context)) return child;
+    final focused = Focus.of(context).hasPrimaryFocus;
+    final animate = !TvMode.reduceMotionOf(context);
+    return AnimatedScale(
+      duration: animate ? const Duration(milliseconds: 130) : Duration.zero,
+      curve: Curves.easeOutCubic,
+      scale: focused ? scale : 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: focused
+              ? const [
+                  BoxShadow(
+                    color: Color(0xaa000000),
+                    blurRadius: 14,
+                    offset: Offset(0, 5),
+                  ),
+                ]
+              : null,
+        ),
+        child: child,
+      ),
+    );
+  }
 }
 
 /// Opens the TV keyboard on Select so moving across a form never opens it.

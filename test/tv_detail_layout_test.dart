@@ -66,6 +66,10 @@ Future<void> _open(
         enabled: true,
         appleTv: appleTv,
         child: MaterialApp(
+          builder: (_, child) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: appleTv ? 1.42 : 1.12,
+            child: child!,
+          ),
           theme: tvTheme(
             ThemeData(
               platform: appleTv ? TargetPlatform.iOS : TargetPlatform.android,
@@ -106,6 +110,7 @@ void main() {
           ...media('Fixture Film').data,
           'BackdropImageTags': ['fixture'],
           'Genres': ['Documentary'],
+          'Overview': 'Fixture film synopsis.',
           'People': [
             {'Id': 'actor', 'Name': 'Fixture Actor'},
           ],
@@ -130,6 +135,14 @@ void main() {
         greaterThan(visual.bottom),
       );
       expect(find.text('Documentary'), findsOneWidget);
+      expect(find.byType(GlassBackButton), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.text('Fixture film synopsis.'))
+            .style!
+            .fontSize,
+        appleTv ? 22.5 : 15,
+      );
       expect(find.byType(BackdropFilter), findsNothing);
       expect(_focused(play), isTrue);
 
@@ -153,6 +166,50 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Apple TV can expand and scroll through a long synopsis', (
+    tester,
+  ) async {
+    final synopsis = List.generate(
+      60,
+      (i) => 'Synopsis paragraph ${i + 1}.',
+    ).join('\n');
+    final api = _DetailApi(
+      MediaItem({...media('Long film').data, 'Overview': synopsis}),
+    );
+    await _open(tester, api, appleTv: true, previews: false);
+    final text = find.text(synopsis);
+    final toggle = find.widgetWithText(TextButton, '展开简介');
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focused(toggle), isTrue);
+    expect(tester.widget<Text>(text).maxLines, 4);
+
+    final toggleTop = tester.getTopLeft(toggle).dy;
+    await _press(tester, LogicalKeyboardKey.select);
+    final collapse = find.widgetWithText(TextButton, '收起简介');
+    expect(_focused(collapse), isTrue);
+    expect(tester.getTopLeft(collapse).dy, toggleTop);
+    expect(tester.widget<Text>(text).maxLines, isNull);
+
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!
+        .position;
+    for (var i = 0; i < 20 && scroll.pixels < scroll.maxScrollExtent; i++) {
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+    }
+    expect(scroll.pixels, scroll.maxScrollExtent);
+    expect(scroll.pixels, greaterThan(scroll.viewportDimension));
+    for (var i = 0; i < 20 && !_focused(collapse); i++) {
+      await _press(tester, LogicalKeyboardKey.arrowUp);
+    }
+    expect(_focused(collapse), isTrue);
+    expect(collapse.hitTestable(), findsOneWidget);
+    await _press(tester, LogicalKeyboardKey.select);
+    expect(_focused(toggle), isTrue);
+    expect(tester.widget<Text>(text).maxLines, 4);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'TV series without previews navigates seasons and episode shelf',

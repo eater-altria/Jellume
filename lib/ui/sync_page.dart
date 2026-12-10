@@ -648,28 +648,17 @@ class _SyncPageState extends State<SyncPage> {
             child: SizedBox(
               width: width,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: width * .05),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 18),
-                    if (ModalRoute.of(context)?.impliesAppBarDismissal == true)
-                      const GlassBackButton(),
-                    const SizedBox(height: 20),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 28),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 2, child: sidebar),
-                            SizedBox(width: width * .04),
-                            Expanded(flex: 3, child: form),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
+                padding: EdgeInsets.fromLTRB(width * .05, 38, width * .05, 0),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 28),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 2, child: sidebar),
+                      SizedBox(width: width * .04),
+                      Expanded(flex: 3, child: form),
+                    ],
+                  ),
                 ),
               ),
             ),

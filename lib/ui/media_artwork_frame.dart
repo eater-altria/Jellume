@@ -2,6 +2,8 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'tv_mode.dart';
+
 /// Adds glass optics within the rounded clip of the existing artwork.
 class MediaArtworkFrame extends StatefulWidget {
   final double radius;
@@ -70,6 +72,7 @@ class _MediaArtworkFrameState extends State<MediaArtworkFrame> {
         child: ColoredBox(color: const Color(0x01000000), child: artwork),
       );
     }
+    if (TvMode.isTelevision(context)) return artwork;
     return CustomPaint(
       foregroundPainter: _GlassRim(widget.radius),
       child: artwork,

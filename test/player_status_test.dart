@@ -6,6 +6,7 @@ import 'package:jellume/l10n/strings.dart';
 import 'package:jellume/player/battery.dart';
 import 'package:jellume/player/cache_speed.dart';
 import 'package:jellume/player/status_overlay.dart';
+import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 
 class FakeBatteryDevice implements BatteryDevice {
@@ -396,6 +397,39 @@ void main() {
         expect(logoRect.bottom, lessThan(spinnerRect.top));
         expect(statusRect.bottom, lessThan(spinnerRect.top));
         expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('TV playback header leaves closing to the remote', (
+      tester,
+    ) async {
+      final device = FakeBatteryDevice();
+      addTearDown(device.close);
+      final battery = PlaybackBattery(device: device)..start();
+      addTearDown(battery.dispose);
+      final speed = ValueNotifier<int>(0);
+      addTearDown(speed.dispose);
+
+      for (final appleTv in [false, true]) {
+        await tester.pumpWidget(
+          TvMode(
+            enabled: true,
+            appleTv: appleTv,
+            child: MaterialApp(
+              home: Scaffold(
+                body: PlaybackTopBar(
+                  onClose: () => fail('The TV header has no close target'),
+                  titleLogo: const Text('Fixture Title'),
+                  cacheSpeed: speed,
+                  battery: battery,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('Fixture Title'), findsOneWidget);
+        expect(find.byType(PlaybackStatusBadge), findsOneWidget);
+        expect(find.byType(IconButton), findsNothing);
       }
     });
 

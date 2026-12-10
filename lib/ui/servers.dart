@@ -578,14 +578,6 @@ class _ServerFormState extends State<ServerForm> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextButton.icon(
-                        onPressed: () => Navigator.maybePop(context),
-                        icon: const BackButtonIcon(),
-                        label: Text(
-                          MaterialLocalizations.of(context).backButtonTooltip,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
                       if (wide)
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,

@@ -101,43 +101,45 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
         controller?.sections.where((entry) => entry.key != 'resume').toList() ??
         [];
     final actions = <Widget>[
-      Builder(
-        builder: (trigger) => IconButton(
-          tooltip: context.tr('选择服务器'),
-          onPressed: () => sheet(
-            trigger,
-            SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SheetHeader(context.tr('切换服务器')),
-                  ...app.servers.map(
-                    (s) => ListTile(
-                      leading: ServerIcon(s.protocol),
-                      title: Text(s.name),
-                      subtitle: Text(s.userName),
-                      trailing: s.id == server.id
-                          ? const Icon(CupertinoIcons.checkmark)
-                          : null,
-                      onTap: () {
-                        app.select(s);
-                        Navigator.pop(context);
-                      },
+      if (!tv) ...[
+        Builder(
+          builder: (trigger) => IconButton(
+            tooltip: context.tr('选择服务器'),
+            onPressed: () => sheet(
+              trigger,
+              SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SheetHeader(context.tr('切换服务器')),
+                    ...app.servers.map(
+                      (s) => ListTile(
+                        leading: ServerIcon(s.protocol),
+                        title: Text(s.name),
+                        subtitle: Text(s.userName),
+                        trailing: s.id == server.id
+                            ? const Icon(CupertinoIcons.checkmark)
+                            : null,
+                        onTap: () {
+                          app.select(s);
+                          Navigator.pop(context);
+                        },
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                ],
+                    const SizedBox(height: 18),
+                  ],
+                ),
               ),
             ),
+            icon: const Icon(CupertinoIcons.square_stack_3d_up),
           ),
-          icon: const Icon(CupertinoIcons.square_stack_3d_up),
         ),
-      ),
-      IconButton(
-        tooltip: context.tr('搜索'),
-        onPressed: widget.search,
-        icon: const Icon(CupertinoIcons.search),
-      ),
+        IconButton(
+          tooltip: context.tr('搜索'),
+          onPressed: widget.search,
+          icon: const Icon(CupertinoIcons.search),
+        ),
+      ],
     ];
     final home = Ambient(
       contentBackground: true,
@@ -151,20 +153,13 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
             SliverToBoxAdapter(
               child: tv
                   ? Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              server.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(color: secondaryText(context)),
-                            ),
-                          ),
-                          ...actions,
-                        ],
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      child: Text(
+                        server.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: secondaryText(context)),
                       ),
                     )
                   : PageTitle(
@@ -234,12 +229,17 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
                             ? _tvShelfCardWidth(constraints.maxWidth)
                             : 188.0;
                         return SizedBox(
-                          height: tv ? width * 9 / 16 : 116,
+                          height: tv
+                              ? width * 9 / 16 + _tvShelfFocusGutter * 2
+                              : 116,
                           child: ListView.separated(
                             scrollCacheExtent: tv
                                 ? const ScrollCacheExtent.viewport(.5)
                                 : null,
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: tv ? _tvShelfFocusGutter : 0,
+                            ),
                             scrollDirection: Axis.horizontal,
                             itemCount: libraries.length,
                             separatorBuilder: (_, _) =>
@@ -348,6 +348,7 @@ class HeroCarousel extends StatefulWidget {
 
 class _HeroCarouselState extends State<HeroCarousel> {
   int index = 0;
+  ({int index, Object token})? _remotePage;
   bool focusedOnTv = false;
   bool interactingWithDots = false;
   final pages = PageController();
@@ -397,7 +398,13 @@ class _HeroCarouselState extends State<HeroCarousel> {
     final currentId = old.items.elementAtOrNull(index)?.id;
     final next = widget.items.indexWhere((i) => i.id == currentId);
     final target = next < 0 ? 0 : next;
-    if (target != index) {
+    final pending = _remotePage?.index;
+    final targetChanged =
+        pending != null &&
+        widget.items.elementAtOrNull(pending)?.id !=
+            old.items.elementAtOrNull(pending)?.id;
+    if (target != index || targetChanged) {
+      _remotePage = null;
       index = target;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && pages.hasClients) pages.jumpToPage(target);
@@ -414,15 +421,34 @@ class _HeroCarouselState extends State<HeroCarousel> {
       LogicalKeyboardKey.arrowRight => 1,
       _ => 0,
     };
-    final ltr = Directionality.of(context) == TextDirection.ltr;
-    final target = index + (ltr ? direction : -direction);
-    if (direction == 0 ||
-        target < 0 ||
-        target >= widget.items.length ||
-        !pages.hasClients) {
+    if (direction == 0 || !pages.hasClients) {
       return KeyEventResult.ignored;
     }
-    _goToPage(target, animated: true);
+    final ltr = Directionality.of(context) == TextDirection.ltr;
+    final target =
+        (_remotePage?.index ?? index) + (ltr ? direction : -direction);
+    if (target < 0 || target >= widget.items.length) {
+      return _remotePage == null
+          ? KeyEventResult.ignored
+          : KeyEventResult.handled;
+    }
+    if (TvMode.reduceMotionOf(context)) {
+      _remotePage = null;
+      pages.jumpToPage(target);
+    } else {
+      final request = _remotePage = (index: target, token: Object());
+      unawaited(
+        pages
+            .animateToPage(
+              target,
+              duration: tvScrollDuration,
+              curve: tvScrollCurve,
+            )
+            .whenComplete(() {
+              if (_remotePage == request) _remotePage = null;
+            }),
+      );
+    }
     return KeyEventResult.handled;
   }
 
@@ -576,10 +602,13 @@ class _HeroCarouselState extends State<HeroCarousel> {
           );
     final card = TvAction(
       radius: radius,
+      showFocus: !tv,
       onPressed: () => openMedia(context, widget.server, item),
       child: GestureDetector(
         onLongPress: () => mediaActions(context, widget.server, item),
-        child: artwork,
+        child: tv
+            ? TvFocusArtwork(radius: radius, scale: 1.02, child: artwork)
+            : artwork,
       ),
     );
     return Column(
@@ -652,22 +681,15 @@ class _TvHeroPanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
-                        child: Align(
-                          alignment: Alignment.bottomLeft,
-                          child: FittedBox(fit: BoxFit.scaleDown, child: dots),
-                        ),
-                      ),
-                      SizedBox(width: inset),
-                      Expanded(
                         flex: 3,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           textDirection: TextDirection.ltr,
                           children: [
                             Text(
                               title,
-                              textAlign: TextAlign.right,
+                              textAlign: TextAlign.left,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.displaySmall?.copyWith(
@@ -682,7 +704,7 @@ class _TvHeroPanel extends StatelessWidget {
                               const SizedBox(height: 6),
                               Text(
                                 metadata,
-                                textAlign: TextAlign.right,
+                                textAlign: TextAlign.left,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleMedium?.copyWith(
@@ -691,6 +713,13 @@ class _TvHeroPanel extends StatelessWidget {
                               ),
                             ],
                           ],
+                        ),
+                      ),
+                      SizedBox(width: inset),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomRight,
+                          child: FittedBox(fit: BoxFit.scaleDown, child: dots),
                         ),
                       ),
                     ],
@@ -733,6 +762,7 @@ class _TvHeroArtwork extends StatelessWidget {
 }
 
 const _tvShelfGap = 20.0;
+const _tvShelfFocusGutter = 10.0;
 
 // Four landscape cards across a standard TV content pane, after the rail.
 double _tvShelfCardWidth(double viewport, {bool portrait = false}) {
@@ -800,49 +830,80 @@ class _MediaSectionState extends State<MediaSection> {
     if (!pager.loading && pager.error == null && pager.items.isEmpty) {
       return const SizedBox.shrink();
     }
+    void openSection() => Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BrowsePage(
+          server: widget.server,
+          title: widget.title,
+          isLatest: widget.isLatest,
+          fetch: pager.fetch,
+          pageSize: pager.batchSize,
+        ),
+      ),
+    );
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, tv ? 20 : 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    style: tv
-                        ? Theme.of(context).textTheme.headlineSmall
-                        : const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
+          if (tv)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Semantics(
+                header: true,
+                child: TextButton(
+                  onPressed: openSection,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.onSurface,
+                    textStyle: Theme.of(context).textTheme.headlineSmall,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          widget.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.chevron_right),
+                    ],
                   ),
                 ),
-                TextButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => BrowsePage(
-                        server: widget.server,
-                        title: widget.title,
-                        isLatest: widget.isLatest,
-                        fetch: pager.fetch,
-                        pageSize: pager.batchSize,
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  child: Text(
-                    context.tr('查看全部'),
-                    style: tv
-                        ? Theme.of(context).textTheme.labelLarge
-                        : const TextStyle(fontSize: 12),
+                  TextButton(
+                    onPressed: openSection,
+                    child: Text(
+                      context.tr('查看全部'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           if (pager.items.isEmpty)
             SizedBox(
               height: 100,
@@ -857,18 +918,25 @@ class _MediaSectionState extends State<MediaSection> {
             )
           else
             SizedBox(
-              height: mediaCardExtent(
-                context,
-                cardWidth,
-                landscape: widget.landscape,
-              ),
+              height:
+                  mediaCardExtent(
+                    context,
+                    cardWidth,
+                    landscape: widget.landscape,
+                  ) +
+                  (tv ? _tvShelfFocusGutter : 0),
               child: ListView.separated(
                 key: PageStorageKey(widget.pager),
                 scrollCacheExtent: tv
                     ? const ScrollCacheExtent.viewport(.5)
                     : null,
                 controller: scroll,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  tv ? _tvShelfFocusGutter : 0,
+                  20,
+                  0,
+                ),
                 scrollDirection: Axis.horizontal,
                 itemCount:
                     pager.items.length +
@@ -974,54 +1042,58 @@ class LibraryTile extends StatelessWidget {
       onTap: onTap,
       child: PressableCard(
         onTap: onTap,
+        showTvFocus: false,
         child: SizedBox(
           width: width,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                MediaArtworkFrame(
-                  radius: 22,
-                  child: useServerCover
-                      ? Artwork(
-                          url: cover,
-                          fit: app.flag('thumbnailFill')
-                              ? BoxFit.cover
-                              : BoxFit.contain,
-                          fallback: fallback,
-                        )
-                      : fallback,
-                ),
-                if (hasImageBackdrop)
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, Colors.black87],
+          child: TvFocusArtwork(
+            radius: 22,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  MediaArtworkFrame(
+                    radius: 22,
+                    child: useServerCover
+                        ? Artwork(
+                            url: cover,
+                            fit: app.flag('thumbnailFill')
+                                ? BoxFit.cover
+                                : BoxFit.contain,
+                            fallback: fallback,
+                          )
+                        : fallback,
+                  ),
+                  if (hasImageBackdrop)
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black87],
+                        ),
+                      ),
+                    ),
+                  PositionedDirectional(
+                    start: 14,
+                    end: 14,
+                    bottom: 10,
+                    child: Text(
+                      library.localizedName(context.strings),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: hasImageBackdrop
+                            ? Colors.white
+                            : Theme.of(context).colorScheme.onSurface,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
                       ),
                     ),
                   ),
-                PositionedDirectional(
-                  start: 14,
-                  end: 14,
-                  bottom: 10,
-                  child: Text(
-                    library.localizedName(context.strings),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: hasImageBackdrop
-                          ? Colors.white
-                          : Theme.of(context).colorScheme.onSurface,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

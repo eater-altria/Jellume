@@ -241,7 +241,7 @@ void main() {
     await press(LogicalKeyboardKey.select);
     final detail = tester.widget<DetailPage>(find.byType(DetailPage));
     expect(detail.initial.id, items.last.id);
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus, same(cardFocus));
     await press(LogicalKeyboardKey.arrowDown);

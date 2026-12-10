@@ -391,6 +391,11 @@ class _BrowsePageState extends State<BrowsePage>
                     ),
                     const SizedBox(height: 8),
                     done,
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(context.tr('取消')),
+                    ),
                   ],
                 ),
               ),
@@ -592,6 +597,7 @@ class _BrowsePageState extends State<BrowsePage>
     final topInset = widget.isLatest ? MediaQuery.paddingOf(context).top : 0.0;
     final surface = Theme.of(context).colorScheme.surface;
     final tv = TvMode.of(context);
+    final focusBrowseTools = tv && canPop && widget.fetch == null;
     final inset = tv
         ? (MediaQuery.sizeOf(context).width * .05).clamp(24.0, 96.0)
         : _gridPadding;
@@ -683,6 +689,7 @@ class _BrowsePageState extends State<BrowsePage>
                   if (widget.container != null)
                     Builder(
                       builder: (trigger) => OutlinedButton.icon(
+                        autofocus: focusBrowseTools,
                         icon: const Icon(CupertinoIcons.slider_horizontal_3),
                         label: Text(context.tr('筛选')),
                         onPressed: () => selectFilters(trigger),
@@ -692,6 +699,7 @@ class _BrowsePageState extends State<BrowsePage>
                     builder: (trigger) => Tooltip(
                       message: context.tr('排序方式'),
                       child: OutlinedButton.icon(
+                        autofocus: focusBrowseTools && widget.container == null,
                         icon: Icon(
                           order == 'Ascending'
                               ? CupertinoIcons.arrow_up
@@ -904,16 +912,7 @@ class _BrowsePageState extends State<BrowsePage>
     );
     final navigation = Row(
       children: [
-        if (canPop)
-          if (tv)
-            TextButton.icon(
-              autofocus: true,
-              onPressed: () => Navigator.maybePop(context),
-              icon: const BackButtonIcon(),
-              label: Text(MaterialLocalizations.of(context).backButtonTooltip),
-            )
-          else
-            const GlassBackButton(),
+        if (!tv && canPop) const GlassBackButton(),
         const Spacer(),
         if (canExport) ...[
           GlassNavigationButton(
@@ -943,7 +942,7 @@ class _BrowsePageState extends State<BrowsePage>
         ],
         GlassNavigationButton(
           child: IconButton(
-            autofocus: tv && !canPop,
+            autofocus: tv && !focusBrowseTools,
             tooltip: context.tr('刷新'),
             onPressed: facetLoading || page?.refreshing == true
                 ? null
@@ -1170,32 +1169,23 @@ class _TvBrowsePanel extends StatelessWidget {
                 horizontal: bounds.maxWidth * .05,
                 vertical: bounds.maxHeight * .035,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const GlassBackButton(),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: wide
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(flex: 2, child: heading),
-                              const SizedBox(width: 24),
-                              Expanded(flex: 3, child: child),
-                            ],
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              heading,
-                              const SizedBox(height: 12),
-                              Expanded(child: child),
-                            ],
-                          ),
-                  ),
-                ],
-              ),
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 2, child: heading),
+                        const SizedBox(width: 24),
+                        Expanded(flex: 3, child: child),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        heading,
+                        const SizedBox(height: 12),
+                        Expanded(child: child),
+                      ],
+                    ),
             );
           },
         ),
@@ -1458,7 +1448,17 @@ class _FilterSheetState extends State<FilterSheet> {
             const SizedBox(height: 8),
             options,
             const SizedBox(height: 8),
-            Wrap(spacing: 12, children: [apply, clear]),
+            Wrap(
+              spacing: 12,
+              children: [
+                apply,
+                clear,
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.tr('取消')),
+                ),
+              ],
+            ),
           ],
         ),
       );

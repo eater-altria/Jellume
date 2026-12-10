@@ -70,6 +70,9 @@ class JellumeApp extends StatefulWidget {
 
 class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   final observer = BrowseRouteObserver();
+  final _tvTraversal = ReadingOrderTraversalPolicy(
+    requestFocusCallback: tvRequestFocus,
+  );
   late int _accentColor;
   late ThemeData _theme, _darkTheme;
   late ThemeMode _themeMode;
@@ -168,13 +171,19 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
                           .copyWith(disableAnimations: true),
                       child: MediaQuery.withClampedTextScaling(
                         minScaleFactor: 1.12,
-                        child: child!,
+                        child: FocusTraversalGroup(
+                          policy: _tvTraversal,
+                          child: child!,
+                        ),
                       ),
                     )
                   : television
                   ? MediaQuery.withClampedTextScaling(
                       minScaleFactor: widget.appleTv ? 1.42 : 1.12,
-                      child: child!,
+                      child: FocusTraversalGroup(
+                        policy: _tvTraversal,
+                        child: child!,
+                      ),
                     )
                   : DuoRouteGeometry(child: child!),
             ),
@@ -205,6 +214,8 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
         enabled: television,
         televisionDevice: television,
         lightweightRendering: lightweight,
+        // Keep the system preference separate from Android TV's static glass.
+        reduceMotion: MediaQuery.maybeDisableAnimationsOf(context),
         appleTv: widget.appleTv,
         child: lightweight
             ? material
@@ -700,9 +711,7 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
   }
 
   void _focusDestination() {
-    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
-      destinations[widget.tab],
-    );
+    tvRequestFocus(destinations[widget.tab]);
   }
 
   void _enterContent() {
@@ -711,7 +720,7 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
         ? previous
         : traversal.findFirstFocusInDirection(content, TraversalDirection.down);
     if (first != null && first != content && first.canRequestFocus) {
-      FocusTraversalPolicy.defaultTraversalRequestFocusCallback(first);
+      tvRequestFocus(first);
     }
   }
 
@@ -734,9 +743,7 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
     final focused = destinations.indexWhere((node) => node.hasPrimaryFocus);
     final next = focused + offset;
     if (focused < 0 || next < 0 || next >= destinations.length) return;
-    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
-      destinations[next],
-    );
+    tvRequestFocus(destinations[next]);
   }
 
   Widget _navigation(BuildContext context) {
@@ -861,7 +868,8 @@ class _TvShellLayoutState extends State<_TvShellLayout> {
 
 // Let page controls and scrolling handle Up before returning to the tabs.
 class _TvContentTraversal extends ReadingOrderTraversalPolicy {
-  _TvContentTraversal(this.focusDestination);
+  _TvContentTraversal(this.focusDestination)
+    : super(requestFocusCallback: tvRequestFocus);
   final VoidCallback focusDestination;
 
   @override

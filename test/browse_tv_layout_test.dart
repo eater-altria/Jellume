@@ -82,15 +82,8 @@ void main() {
           .isNotEmpty;
 
       await key(LogicalKeyboardKey.select);
-      expect(
-        focused(
-          find.ancestor(
-            of: find.byType(BackButtonIcon),
-            matching: find.byWidgetPredicate((widget) => widget is TextButton),
-          ),
-        ),
-        isTrue,
-      );
+      expect(find.byType(BackButtonIcon), findsNothing);
+      expect(focused(find.widgetWithText(OutlinedButton, '筛选')), isTrue);
       expect(find.byTooltip('更多操作'), apple ? findsNothing : findsOneWidget);
       final cards = find.byType(MediaCard);
       expect(
@@ -101,7 +94,7 @@ void main() {
         tester.getTopLeft(cards.at(5)).dy,
         greaterThan(tester.getTopLeft(cards.first).dy),
       );
-      await key(LogicalKeyboardKey.arrowDown);
+      await key(LogicalKeyboardKey.arrowLeft);
       expect(
         focused(
           find.ancestor(
@@ -122,7 +115,9 @@ void main() {
         tester.getTopLeft(cards.first).dx,
         tester.getTopLeft(cards.at(1)).dx,
       );
-      await key(LogicalKeyboardKey.select);
+      expect(find.byType(BackButtonIcon), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(focused(cards.first), isTrue);
       for (var i = 0; i < 3; i++) {
         await key(LogicalKeyboardKey.arrowDown);
@@ -134,6 +129,10 @@ void main() {
             .offset,
         greaterThan(0),
       );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(BrowsePage), findsNothing);
+      expect(focused(find.widgetWithText(TextButton, 'Open')), isTrue);
       expect(tester.takeException(), isNull);
     });
   }

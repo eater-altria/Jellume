@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
 import '../ui/playback_glass.dart';
+import '../ui/tv_mode.dart';
 import 'battery.dart';
 import 'cache_speed.dart';
 
@@ -258,6 +259,7 @@ class PlaybackTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tv = TvMode.isTelevision(context);
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -267,15 +269,17 @@ class PlaybackTopBar extends StatelessWidget {
             builder: (context, constraints) => Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                PlaybackGlass.controls(
-                  radius: 24,
-                  child: IconButton(
-                    tooltip: context.tr('关闭播放'),
-                    onPressed: onClose,
-                    icon: const Icon(CupertinoIcons.xmark),
+                if (!tv) ...[
+                  PlaybackGlass.controls(
+                    radius: 24,
+                    child: IconButton(
+                      tooltip: context.tr('关闭播放'),
+                      onPressed: onClose,
+                      icon: const Icon(CupertinoIcons.xmark),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -286,7 +290,10 @@ class PlaybackTopBar extends StatelessWidget {
                 const SizedBox(width: 12),
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxWidth: math.max(0, constraints.maxWidth - 72),
+                    maxWidth: math.max(
+                      0,
+                      constraints.maxWidth - (tv ? 12 : 72),
+                    ),
                   ),
                   child: PlaybackStatusBadge(
                     cacheSpeed: cacheSpeed,

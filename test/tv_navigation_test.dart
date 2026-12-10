@@ -547,16 +547,14 @@ void main() {
     expect(find.text('Movie'), findsNothing);
     expect(api.calls.last.params['ParentId'], 'series');
 
-    final back = find.byType(GlassBackButton);
-    expect(_hasFocus(back), isTrue);
-    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.byType(GlassBackButton), findsNothing);
     expect(_hasFocus(find.widgetWithText(MediaCard, 'Episode 1')), isTrue);
     await _key(tester, LogicalKeyboardKey.arrowDown);
     expect(_hasFocus(find.widgetWithText(MediaCard, 'Episode 2')), isTrue);
     await _key(tester, LogicalKeyboardKey.arrowUp);
-    await _key(tester, LogicalKeyboardKey.arrowUp);
-    expect(_hasFocus(back), isTrue);
-    await _key(tester, LogicalKeyboardKey.select);
+    expect(_hasFocus(find.widgetWithText(MediaCard, 'Episode 1')), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(_hasFocus(series), isTrue);
     await _key(tester, LogicalKeyboardKey.arrowLeft);
     expect(_hasFocus(movie), isTrue);
@@ -610,11 +608,16 @@ void main() {
     final position = tester
         .state<ScrollableState>(find.byType(Scrollable))
         .position;
-    await _key(tester, LogicalKeyboardKey.arrowDown);
-    if (position.pixels == 0) {
-      await _key(tester, LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    if (!position.isScrollingNotifier.value) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
     }
-    expect(position.pixels, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 35));
+    final inMotion = position.pixels;
+    await tester.pumpAndSettle();
+    expect(inMotion, inExclusiveRange(0, position.pixels));
     await _key(tester, LogicalKeyboardKey.arrowUp);
     expect(position.pixels, position.minScrollExtent);
   });
@@ -626,8 +629,9 @@ void main() {
       tester,
       BrowsePage(server: fixtureServer, title: '电影', container: library),
     );
-    await tester.tap(find.byTooltip('排序方式'));
-    await tester.pumpAndSettle();
+    final trigger = find.byTooltip('排序方式');
+    await _focusControl(tester, trigger);
+    await _key(tester, LogicalKeyboardKey.select);
     final descending = find.widgetWithText(ChoiceChip, '降序');
     await _focusControl(tester, descending);
     await _key(tester, LogicalKeyboardKey.select);
@@ -636,6 +640,24 @@ void main() {
     final done = find.widgetWithText(FilledButton, '完成');
     expect(_hasFocus(done), isTrue);
     await _key(tester, LogicalKeyboardKey.select);
+    expect(
+      app.libraryPreference(fixtureServer, library.id)['order'],
+      'Descending',
+    );
+
+    expect(_hasFocus(trigger), isTrue);
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(find.byType(BackButtonIcon), findsNothing);
+    final ascending = find.widgetWithText(ChoiceChip, '升序');
+    await _focusControl(tester, ascending);
+    await _key(tester, LogicalKeyboardKey.select);
+    final cancel = find.widgetWithText(TextButton, '取消');
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_hasFocus(done), isTrue);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_hasFocus(cancel), isTrue);
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(find.text('取消'), findsNothing);
     expect(
       app.libraryPreference(fixtureServer, library.id)['order'],
       'Descending',

@@ -99,16 +99,16 @@ void main() {
         final dots = tester.getRect(find.bySemanticsLabel('Tab 1 of 10'));
         final caption = tester.getRect(heading);
         final info = tester.getRect(metadata);
-        expect(tester.widget<Text>(heading).textAlign, TextAlign.right);
-        expect(tester.widget<Text>(metadata).textAlign, TextAlign.right);
-        expect(caption.right, closeTo(info.right, .1));
+        expect(tester.widget<Text>(heading).textAlign, TextAlign.left);
+        expect(tester.widget<Text>(metadata).textAlign, TextAlign.left);
+        expect(caption.left, closeTo(info.left, .1));
         expect(caption.bottom, lessThan(info.top));
-        expect(info.right, greaterThan(panel.right - panel.width * .1));
+        expect(info.left, lessThan(panel.left + panel.width * .1));
         expect(info.bottom, greaterThan(panel.bottom - panel.height * .15));
-        expect(dots.left, lessThan(panel.left + panel.width * .1));
+        expect(dots.right, greaterThan(panel.right - panel.width * .1));
         expect(dots.bottom, closeTo(info.bottom, .1));
-        expect(dots.right, lessThan(caption.left));
-        expect(dots.right, lessThan(info.left));
+        expect(dots.left, greaterThan(caption.right));
+        expect(dots.left, greaterThan(info.right));
         for (final rect in [caption, info, dots]) {
           expect(panel.contains(rect.topLeft), isTrue);
           expect(panel.contains(rect.bottomRight), isTrue);
@@ -212,6 +212,10 @@ void main() {
         tester.element(resumeCard(0)),
         axis: Axis.horizontal,
       ).position;
+      final homeScroll = Scrollable.of(
+        tester.element(resumeCard(0)),
+        axis: Axis.vertical,
+      ).position;
       expect(hero.height / 720, inInclusiveRange(.58, .62));
       expect(first.left, closeTo(hero.left, .1));
       expect(tester.getRect(resumeCard(3)).right, closeTo(hero.right, .1));
@@ -223,14 +227,30 @@ void main() {
       }
 
       await press(LogicalKeyboardKey.arrowDown);
-      expect(
-        Focus.of(tester.element(find.byIcon(CupertinoIcons.square_stack_3d_up)))
-            .hasPrimaryFocus,
-        isTrue,
-      );
-      await press(LogicalKeyboardKey.arrowDown);
+      expect(find.byIcon(CupertinoIcons.square_stack_3d_up), findsNothing);
+      expect(find.byIcon(CupertinoIcons.search), findsNothing);
       final heroFocus = FocusManager.instance.primaryFocus!;
       expect(hero.contains(heroFocus.rect.center), isTrue);
+      final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(pages.page, inExclusiveRange(0, 1));
+      await press(LogicalKeyboardKey.arrowLeft);
+      expect(pages.page, 0);
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(pages.page, 1);
+      await press(LogicalKeyboardKey.arrowLeft);
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+      await tester.pumpAndSettle();
       await press(LogicalKeyboardKey.arrowRight);
       expect(
         find.bySemanticsLabel(
@@ -250,11 +270,41 @@ void main() {
       expect(FocusManager.instance.primaryFocus, same(heroFocus));
 
       await press(LogicalKeyboardKey.arrowDown);
-      // The row header's trailing "view all" can be first on the way down.
-      if (FocusManager.instance.primaryFocus!.rect.center.dy <
-          tester.getRect(resumeCard(0)).top) {
-        await press(LogicalKeyboardKey.arrowDown);
-      }
+      final header = find.widgetWithText(TextButton, '继续观看');
+      expect(
+        tester
+            .getRect(header)
+            .contains(FocusManager.instance.primaryFocus!.rect.center),
+        isTrue,
+      );
+      final buttonStyle = Theme.of(tester.element(header))
+          .textButtonTheme
+          .style!;
+      expect(buttonStyle.side?.resolve({WidgetState.focused}), BorderSide.none);
+      expect(
+        buttonStyle.backgroundColor?.resolve({WidgetState.focused})?.a,
+        greaterThan(0),
+      );
+      expect(
+        buttonStyle.overlayColor?.resolve({WidgetState.focused})?.a,
+        greaterThan(0),
+      );
+      await press(LogicalKeyboardKey.select);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getRect(header)
+            .contains(FocusManager.instance.primaryFocus!.rect.center),
+        isTrue,
+      );
+      final homeStart = homeScroll.pixels;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 35));
+      final homeInMotion = homeScroll.pixels;
+      await tester.pumpAndSettle();
+      expect(homeInMotion, inExclusiveRange(homeStart, homeScroll.pixels));
       for (
         var i = 0;
         i < 3 &&
@@ -271,8 +321,26 @@ void main() {
             .contains(FocusManager.instance.primaryFocus!.rect.center),
         isTrue,
       );
+      Finder artworkScale(int index) => find.descendant(
+        of: resumeCard(index),
+        matching: find.byType(AnimatedScale),
+      );
+      expect(
+        tester.widget<AnimatedScale>(artworkScale(0)).scale,
+        greaterThan(1),
+      );
+      expect(tester.widget<AnimatedScale>(artworkScale(1)).scale, 1);
+      expect(tester.getRect(resumeCard(0)).size, first.size);
       for (var i = 1; i <= 4; i++) {
-        await press(LogicalKeyboardKey.arrowRight);
+        final shelfStart = shelf.pixels;
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 35));
+        final shelfInMotion = shelf.pixels;
+        await tester.pumpAndSettle();
+        if (i == 4) {
+          expect(shelfInMotion, inExclusiveRange(shelfStart, shelf.pixels));
+        }
         expect(
           tester
               .getRect(resumeCard(i))
@@ -280,6 +348,10 @@ void main() {
           isTrue,
         );
       }
+      expect(
+        tester.widget<AnimatedScale>(artworkScale(4)).scale,
+        greaterThan(1),
+      );
       final fifthFocus = FocusManager.instance.primaryFocus;
       expect(shelf.pixels, greaterThan(0));
       expect(tester.getRect(resumeCard(4)).right, lessThanOrEqualTo(1280));

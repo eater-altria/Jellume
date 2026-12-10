@@ -553,7 +553,7 @@ class _DetailPageState extends State<DetailPage>
                             .copyWith(
                               color: secondaryText(context),
                               height: 1.6,
-                              fontSize: 15,
+                              fontSize: appleTv ? 22.5 : 15,
                             );
                         final measure = TextPainter(
                           text: TextSpan(text: item.overview, style: style),
@@ -565,9 +565,21 @@ class _DetailPageState extends State<DetailPage>
                         )..layout(maxWidth: constraints.maxWidth);
                         final canExpand = measure.didExceedMaxLines;
                         measure.dispose();
+                        final toggle = TextButton(
+                          onPressed: () => setState(
+                            () => overviewExpanded = !overviewExpanded,
+                          ),
+                          child: Text(
+                            overviewExpanded
+                                ? context.tr('收起简介')
+                                : context.tr('展开简介'),
+                          ),
+                        );
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Keep the Apple TV focus target above the text as it expands.
+                            if (appleTv && canExpand) toggle,
                             Text(
                               item.overview,
                               maxLines: overviewExpanded ? null : 4,
@@ -576,17 +588,7 @@ class _DetailPageState extends State<DetailPage>
                                   : TextOverflow.ellipsis,
                               style: style,
                             ),
-                            if (canExpand)
-                              TextButton(
-                                onPressed: () => setState(
-                                  () => overviewExpanded = !overviewExpanded,
-                                ),
-                                child: Text(
-                                  overviewExpanded
-                                      ? context.tr('收起简介')
-                                      : context.tr('展开简介'),
-                                ),
-                              ),
+                            if (!appleTv && canExpand) toggle,
                           ],
                         );
                       },
@@ -848,20 +850,7 @@ class _DetailPageState extends State<DetailPage>
               left: false,
               right: false,
               bottom: false,
-              child: Column(
-                children: [
-                  SafeArea(
-                    top: false,
-                    bottom: false,
-                    minimum: EdgeInsets.symmetric(horizontal: tvInset),
-                    child: const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 6, 20, 4),
-                      child: Row(children: [GlassBackButton()]),
-                    ),
-                  ),
-                  Expanded(child: content),
-                ],
-              ),
+              child: content,
             ),
           ),
         ),

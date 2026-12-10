@@ -107,8 +107,7 @@ void main() {
           isTrue,
         );
         await key(LogicalKeyboardKey.select);
-        expect(focused(find.byType(GlassBackButton)), isTrue);
-        await key(LogicalKeyboardKey.arrowDown);
+        expect(find.byType(GlassBackButton), findsNothing);
         expect(focused(card('episode-0')), isTrue);
         final image = find
             .descendant(

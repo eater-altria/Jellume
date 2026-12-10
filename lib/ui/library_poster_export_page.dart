@@ -581,7 +581,6 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
     final result = _result;
     if (TvMode.isAppleTv(context)) {
       return GlassRoutePage.withPinnedBackButton(
-        autofocusBack: true,
         child: Center(child: Text(context.tr('此构建暂不可用'))),
       );
     }
@@ -667,8 +666,6 @@ class _LibraryPosterExportPageState extends State<LibraryPosterExportPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (ModalRoute.of(context)?.impliesAppBarDismissal == true)
-                  const GlassBackButton(),
                 const SizedBox(height: 12),
                 Expanded(
                   child: Row(

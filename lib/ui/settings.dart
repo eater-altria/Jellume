@@ -480,67 +480,9 @@ class _SettingsDetailState extends State<SettingsDetail> {
             [context.tr('跟随系统'), context.tr('浅色'), context.tr('深色')],
             values: ['system', 'light', 'dark'],
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(context.tr('主题强调色'), style: rowStyle),
-                const SizedBox(height: 6),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns =
-                        constraints.maxWidth >= accentPresets.length * 44
-                        ? accentPresets.length
-                        : 4;
-                    return Wrap(
-                      children: [
-                        for (final color in accentPresets)
-                          SizedBox(
-                            width: constraints.maxWidth / columns,
-                            height: 44,
-                            child: Semantics(
-                              label: context.tr('强调色 {0}', [
-                                color.toRadixString(16),
-                              ]),
-                              selected: app.settings['accentColor'] == color,
-                              button: true,
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: () =>
-                                    app.setSetting('accentColor', color),
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Container(
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Color(color),
-                                      border: color == Colors.white.toARGB32()
-                                          ? Border.all(color: Colors.black26)
-                                          : null,
-                                    ),
-                                    child: app.settings['accentColor'] == color
-                                        ? Icon(
-                                            CupertinoIcons.checkmark,
-                                            color: contrastingForeground(
-                                              Color(color),
-                                            ),
-                                            size: 18,
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ),
+          _AccentColorSetting(
+            selected: app.value('accentColor').toInt(),
+            onSelected: (color) => app.setSetting('accentColor', color),
           ),
           choices(
             app,
@@ -916,6 +858,86 @@ class _SettingsDetailState extends State<SettingsDetail> {
   }
 }
 
+class _AccentColorSetting extends StatelessWidget {
+  const _AccentColorSetting({required this.selected, required this.onSelected});
+
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  Widget _swatch(BuildContext context, int value) {
+    final tv = TvMode.of(context);
+    final color = Color(value);
+    final chosen = selected == value;
+    final circle = Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color,
+        border: color == Colors.white
+            ? Border.all(color: Colors.black26)
+            : null,
+      ),
+      child: chosen
+          ? Icon(
+              CupertinoIcons.checkmark,
+              color: contrastingForeground(color),
+              size: 18,
+            )
+          : null,
+    );
+    final swatch = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: tv
+          ? TvFocusArtwork(radius: 16, scale: 1.18, child: circle)
+          : circle,
+    );
+    void select() => onSelected(value);
+
+    return Semantics(
+      label: context.tr('强调色 {0}', [value.toRadixString(16)]),
+      selected: chosen,
+      button: true,
+      child: tv
+          ? TvAction(onPressed: select, showFocus: false, child: swatch)
+          : InkWell(
+              customBorder: const CircleBorder(),
+              onTap: select,
+              child: swatch,
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(context.tr('主题强调色'), style: Theme.of(context).textTheme.bodyLarge),
+        const SizedBox(height: 6),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= accentPresets.length * 44
+                ? accentPresets.length
+                : 4;
+            return Wrap(
+              children: [
+                for (final color in accentPresets)
+                  SizedBox(
+                    width: constraints.maxWidth / columns,
+                    height: 44,
+                    child: _swatch(context, color),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    ),
+  );
+}
+
 class _SettingSection extends StatelessWidget {
   const _SettingSection(this.title, this.rows);
   final String? title;
@@ -1026,9 +1048,12 @@ class _TvSettingsDetailState extends State<_TvSettingsDetail> {
                 ),
               ),
             ),
-          for (var i = 0; i < section.rows.length; i++) ...[
-            if (i > 0) const SizedBox(height: 10),
-            _TvSettingRow(child: section.rows[i]),
+          for (final (rowIndex, row) in section.rows.indexed) ...[
+            if (rowIndex > 0) const SizedBox(height: 10),
+            if (row is _AccentColorSetting)
+              SettingsGroup(children: [row])
+            else
+              _TvSettingRow(child: row),
           ],
         ],
       ),
@@ -1037,28 +1062,18 @@ class _TvSettingsDetailState extends State<_TvSettingsDetail> {
 
   @override
   Widget build(BuildContext context) {
-    final content = Column(
+    final content = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (ModalRoute.of(context)?.impliesAppBarDismissal == true)
-          const GlassBackButton(),
-        const SizedBox(height: 20),
+        Expanded(flex: 4, child: _contextRail(context)),
+        const SizedBox(width: 28),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 4, child: _contextRail(context)),
-              const SizedBox(width: 28),
-              Expanded(
-                flex: 6,
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 20),
-                  itemCount: widget.sections.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 20),
-                  itemBuilder: _section,
-                ),
-              ),
-            ],
+          flex: 6,
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 20),
+            itemCount: widget.sections.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 20),
+            itemBuilder: _section,
           ),
         ),
       ],
@@ -1092,25 +1107,15 @@ class _TvSettingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Focus(
     canRequestFocus: false,
-    child: Builder(
-      builder: (context) => DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: ShapeDecoration(
-          shape: RoundedSuperellipseBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: Focus.of(context).hasFocus
-                ? BorderSide(color: tvFocusColor(Theme.of(context)), width: 3)
-                : BorderSide.none,
+    child: TvFocusHighlight(
+      radius: 22,
+      child: SettingsGroup(
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 60),
+            child: child,
           ),
-        ),
-        child: SettingsGroup(
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 60),
-              child: child,
-            ),
-          ],
-        ),
+        ],
       ),
     ),
   );

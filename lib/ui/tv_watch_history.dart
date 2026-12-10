@@ -21,13 +21,7 @@ class _TvSeriesHistoryRoute extends StatelessWidget {
             horizontal: 56 * scale,
             vertical: 20 * scale,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const GlassBackButton(autofocus: true),
-              Expanded(child: child),
-            ],
-          ),
+          child: child,
         ),
       ),
     );
@@ -70,7 +64,7 @@ class _TvHistoryTitle extends StatelessWidget {
   }
 }
 
-class _TvWatchHistoryResults extends StatelessWidget {
+class _TvWatchHistoryResults extends StatefulWidget {
   const _TvWatchHistoryResults({
     required this.server,
     required this.series,
@@ -86,12 +80,37 @@ class _TvWatchHistoryResults extends StatelessWidget {
   final ValueChanged<MediaItem> onOpen;
 
   @override
+  State<_TvWatchHistoryResults> createState() => _TvWatchHistoryResultsState();
+}
+
+class _TvWatchHistoryResultsState extends State<_TvWatchHistoryResults> {
+  final _episodeFocus = FocusNode(canRequestFocus: false);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.series) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      final firstEpisode = _episodeFocus.traversalDescendants.firstOrNull;
+      if (firstEpisode != null) FocusScope.of(context).autofocus(firstEpisode);
+    });
+  }
+
+  @override
+  void dispose() {
+    _episodeFocus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scale = _historyScale(context);
     final gap = 40 * scale;
-    final items = pager.items;
+    final items = widget.pager.items;
+    final series = widget.series;
     return CustomScrollView(
-      controller: scroll,
+      controller: widget.scroll,
       scrollCacheExtent: const ScrollCacheExtent.viewport(.75),
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
@@ -126,12 +145,10 @@ class _TvWatchHistoryResults extends StatelessWidget {
                       if (column > 0) SizedBox(width: gap),
                       SizedBox(
                         width: cardWidth,
-                        child: FittedBox(
-                          fit: BoxFit.fitWidth,
-                          child: SizedBox(
-                            width: cardWidth / magnification,
-                            child: _card(items[row * columns + column]),
-                          ),
+                        child: _historyCard(
+                          items[row * columns + column],
+                          width: cardWidth / magnification,
+                          first: series && row == 0 && column == 0,
                         ),
                       ),
                     ],
@@ -141,20 +158,33 @@ class _TvWatchHistoryResults extends StatelessWidget {
             },
           ),
         ),
-        SliverToBoxAdapter(child: PagerFooter(pager: pager)),
+        SliverToBoxAdapter(child: PagerFooter(pager: widget.pager)),
         SliverToBoxAdapter(child: SizedBox(height: 24 * scale)),
       ],
     );
   }
 
-  Widget _card(MediaItem item) => MediaCard(
-    key: ValueKey(item.id),
-    server: server,
-    item: item,
-    horizontal: series,
-    landscape: series && item.isEpisode,
-    showEpisodeSeason: true,
-    badgesBelowArtwork: true,
-    onTap: () => onOpen(item),
-  );
+  Widget _historyCard(
+    MediaItem item, {
+    required double width,
+    required bool first,
+  }) {
+    final card = FittedBox(
+      fit: BoxFit.fitWidth,
+      child: SizedBox(
+        width: width,
+        child: MediaCard(
+          key: ValueKey(item.id),
+          server: widget.server,
+          item: item,
+          horizontal: widget.series,
+          landscape: widget.series && item.isEpisode,
+          showEpisodeSeason: true,
+          badgesBelowArtwork: true,
+          onTap: () => widget.onOpen(item),
+        ),
+      ),
+    );
+    return first ? Focus(focusNode: _episodeFocus, child: card) : card;
+  }
 }

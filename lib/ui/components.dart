@@ -786,10 +786,11 @@ class GlassActionButton extends StatelessWidget {
               foregroundColor: glassControlForeground(theme.colorScheme),
               minimumSize: const Size(0, GlassNavigationButton.diameter),
             ).copyWith(
-              side: TvMode.of(context)
+              overlayColor: TvMode.of(context)
                   ? WidgetStateProperty.resolveWith(
                       (states) => states.contains(WidgetState.focused)
-                          ? BorderSide(color: tvFocusColor(theme), width: 2)
+                          ? glassControlForeground(theme.colorScheme)
+                                .withValues(alpha: .24)
                           : null,
                     )
                   : null,
@@ -803,20 +804,16 @@ class GlassActionButton extends StatelessWidget {
 }
 
 class GlassBackButton extends StatelessWidget {
-  final bool autofocus;
-  const GlassBackButton({super.key, this.autofocus = false});
+  const GlassBackButton({super.key});
+
+  static bool forRoute(BuildContext context) =>
+      !TvMode.isTelevision(context) &&
+      ModalRoute.of(context)?.impliesAppBarDismissal == true;
 
   @override
-  Widget build(BuildContext context) => GlassNavigationButton(
-    child: autofocus
-        ? IconButton(
-            autofocus: true,
-            icon: const BackButtonIcon(),
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            onPressed: () => Navigator.maybePop(context),
-          )
-        : const BackButton(),
-  );
+  Widget build(BuildContext context) => TvMode.isTelevision(context)
+      ? const SizedBox.shrink()
+      : const GlassNavigationButton(child: BackButton());
 }
 
 class GlassHeaderTitle extends StatelessWidget {
@@ -851,6 +848,7 @@ class GlassHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showBack = GlassBackButton.forRoute(context);
     return Padding(
       padding: _padding,
       child: liquid.GlassBackdropGroup(
@@ -858,10 +856,10 @@ class GlassHeader extends StatelessWidget {
             !TvMode.usesLightweightRendering(context) &&
             Theme.of(context).platform == TargetPlatform.android &&
             actions.isNotEmpty &&
-            ModalRoute.of(context)?.impliesAppBarDismissal == true,
+            showBack,
         child: Row(
           children: [
-            if (ModalRoute.of(context)?.impliesAppBarDismissal == true) ...[
+            if (showBack) ...[
               if (reserveBackButtonSpace)
                 const SizedBox.square(dimension: GlassNavigationButton.diameter)
               else
@@ -948,20 +946,16 @@ class GlassRoutePage extends StatelessWidget {
   final String? _title;
   final Widget child;
   final bool settingsBackground;
-  final bool _autofocusBack;
   const GlassRoutePage({
     super.key,
     required String this._title,
     required this.child,
     this.settingsBackground = false,
-  }) : _autofocusBack = false;
+  });
 
-  const GlassRoutePage.withPinnedBackButton({
-    super.key,
-    required this.child,
-    this._autofocusBack = false,
-  }) : _title = null,
-       settingsBackground = false;
+  const GlassRoutePage.withPinnedBackButton({super.key, required this.child})
+    : _title = null,
+      settingsBackground = false;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -983,8 +977,7 @@ class GlassRoutePage extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       child,
-                      if (ModalRoute.of(context)?.impliesAppBarDismissal ==
-                          true)
+                      if (GlassBackButton.forRoute(context))
                         PositionedDirectional(
                           start: GlassHeader._padding.left,
                           top: GlassHeader._padding.top,
@@ -993,7 +986,7 @@ class GlassRoutePage extends StatelessWidget {
                                 !TvMode.usesLightweightRendering(context) &&
                                 Theme.of(context).platform ==
                                     TargetPlatform.android,
-                            child: GlassBackButton(autofocus: _autofocusBack),
+                            child: const GlassBackButton(),
                           ),
                         ),
                     ],
@@ -1621,17 +1614,19 @@ class PressableCard extends StatelessWidget {
   final Widget child;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final bool showTvFocus;
   const PressableCard({
     super.key,
     required this.child,
     required this.onTap,
     this.onLongPress,
+    this.showTvFocus = true,
   });
 
   @override
   Widget build(BuildContext context) {
     if (TvMode.of(context)) {
-      return TvAction(onPressed: onTap, child: child);
+      return TvAction(onPressed: onTap, showFocus: showTvFocus, child: child);
     }
     return CupertinoButton(
       padding: EdgeInsets.zero,
@@ -1838,6 +1833,7 @@ class MediaCard extends StatelessWidget {
       child: PressableCard(
         onTap: onTap,
         onLongPress: onLongPress,
+        showTvFocus: horizontal,
         child: horizontal
             ? LayoutBuilder(
                 builder: (context, constraints) {
@@ -1867,7 +1863,11 @@ class MediaCard extends StatelessWidget {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
-                children: [image, const SizedBox(height: 9), label],
+                children: [
+                  TvFocusArtwork(radius: 18, child: image),
+                  const SizedBox(height: 9),
+                  label,
+                ],
               ),
       ),
     );
