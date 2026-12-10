@@ -462,23 +462,10 @@ class AppleTvPlayer extends PlatformPlayer {
   Widget video(BoxFit fit) {
     final id = _localId;
     if (id != null) {
-      return ClipRect(
-        child: FittedBox(
-          fit: fit,
-          child: SizedBox(
-            width: (state.width ?? 0) > 0 ? state.width!.toDouble() : 1920,
-            height: (state.height ?? 0) > 0 ? state.height!.toDouble() : 1080,
-            child: IgnorePointer(
-              child: UiKitView(
-                key: ValueKey(id),
-                viewType: 'app.altriayu.jellume/mpv-view',
-                creationParams: id,
-                creationParamsCodec: const StandardMessageCodec(),
-              ),
-            ),
-          ),
-        ),
-      );
+      // A UIKit platform view is laid out in logical points. Giving it the
+      // video's pixel dimensions before scaling it creates an 8K Metal surface
+      // for a 4K movie on a 2x Apple TV. Let mpv fit the picture to the viewport.
+      return _LocalVideoView(key: ValueKey(id), playerId: id, fit: fit);
     }
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
@@ -549,4 +536,49 @@ class AppleTvPlayer extends PlatformPlayer {
       await super.dispose();
     }
   }
+}
+
+class _LocalVideoView extends StatefulWidget {
+  const _LocalVideoView({super.key, required this.playerId, required this.fit});
+
+  final int playerId;
+  final BoxFit fit;
+
+  @override
+  State<_LocalVideoView> createState() => _LocalVideoViewState();
+}
+
+class _LocalVideoViewState extends State<_LocalVideoView> {
+  bool _created = false;
+
+  void _setFit() {
+    unawaited(
+      AppleTvPlayer._mpv.invokeMethod<void>('panscan', {
+        'id': widget.playerId,
+        'value': widget.fit == BoxFit.cover ? '1' : '0',
+      }),
+    );
+  }
+
+  @override
+  void didUpdateWidget(_LocalVideoView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_created && oldWidget.fit != widget.fit) _setFit();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.expand(
+    child: IgnorePointer(
+      child: UiKitView(
+        viewType: 'app.altriayu.jellume/mpv-view',
+        creationParams: widget.playerId,
+        onPlatformViewCreated: (_) {
+          if (!mounted) return;
+          _created = true;
+          _setFit();
+        },
+        creationParamsCodec: const StandardMessageCodec(),
+      ),
+    ),
+  );
 }

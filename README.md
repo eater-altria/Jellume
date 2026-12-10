@@ -120,6 +120,10 @@ Apple TV 沿用电视端的方向键、确认和返回操作，保留玻璃材�
 
 Apple TV 使用 AVPlayer 播放兼容的 MP4、M4V 和 MOV。遇到 MKV、不兼容的音轨，或 AVPlayer 无法解码的原片时，客户端会改用内置的 MPVKit 1.0.0 解封装和解码。启用硬件加速时，libmpv 会优先使用 VideoToolbox。切换后端时，会恢复媒体版本、播放进度、音轨和已加载的文本字幕。网络和鉴权错误会直接提示。4K 高码率、HDR10 的实际 HDMI 输出、Dolby Vision Profile 7 以及持续播放性能，仍需在真机上验证。[MPVKit 项目](https://github.com/mpvkit/MPVKit/tree/1.0.0)
 
+1.9.1 修复了 Apple TV 播放部分 4K MKV 时画面只占左上角、按遥控器上键打开控制栏时可能退出的问题。旧版把 3840×2160 的视频像素当成布局尺寸，在 2 倍显示比例下创建了 7680×4320 的 Metal 渲染缓冲。新版改为按播放器窗口布局，由 mpv 负责画面的适应和裁切。在第 3 代 Apple TV 4K 真机上，73.1 Mbps 的 4K HEVC Main 10 HDR10 合成 MKV 画面已从左上四分之一恢复为全屏。用系统遥控器连续按三轮上、右和返回键，控制栏可以开关，视频持续播放。Dolby Vision Profile 7 原片和实际 HDMI HDR 输出仍待单独验证。
+
+1.9.2 修复了 Apple TV 本地播放 MKV 时，简体中文 SubRip 字幕显示为方块的问题。tvOS 播放器现在随包附带 Noto Sans SC 字体和 SIL Open Font License 1.1，用于在设备上绘制字幕。已在第 3 代 Apple TV 4K 上用合成样片验证了内嵌字幕、切换到外挂 SRT 和关闭字幕。[字体来源](https://github.com/notofonts/noto-cjk/tree/Sans2.004/Sans/SubsetOTF/SC)
+
 **如何复核 tvOS 播放**
 
 运行 `flutter test test/tvos_playback_test.dart test/tvos_playback_session_test.dart` 可以检查原画与固定码率协商、音轨选择、字幕恢复、会话清理和取消。原生测试使用 FFmpeg、ffprobe、Node.js 和专用的 tvOS 模拟器。先在一个终端里运行以下命令：

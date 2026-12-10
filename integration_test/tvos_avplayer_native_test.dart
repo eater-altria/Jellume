@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,18 @@ import 'package:media_kit/media_kit.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  test('tvOS bundle contains the OpenType subtitle font used by libass', () async {
+    final app = File(Platform.resolvedExecutable).parent;
+    final font = File(
+      '${app.path}/SubtitleResources/Fonts/NotoSansSC-Regular.otf',
+    );
+    // Check the installed resource, including that it is not a Git LFS pointer.
+    expect(
+      await font.openRead(0, 4).expand((bytes) => bytes).toList(),
+      ascii.encode('OTTO'),
+    );
+  });
 
   testWidgets(
     'AVPlayer diagnoses item failures and plays compatible fMP4 HLS',
@@ -87,12 +100,20 @@ void main() {
     );
     expect(player.localAudioTracks.keys, containsAll([1, 2]));
     await player.setAudioTrack(player.localAudioTracks[1]!);
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: player.video(BoxFit.contain),
-      ),
-    );
+    // A platform view uses logical screen coordinates, independent of the
+    // file's pixel size and of whether mpv letterboxes or crops the picture.
+    const viewport = Size(640, 400);
+    for (final fit in [BoxFit.contain, BoxFit.cover, BoxFit.contain]) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox.fromSize(size: viewport, child: player.video(fit)),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(UiKitView)), viewport);
+    }
     await player.play();
     final deadline = DateTime.now().add(const Duration(seconds: 12));
     while (player.state.position < const Duration(seconds: 3) &&

@@ -34,13 +34,21 @@ private final class LocalDecoder {
     guard mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &wid) >= 0 else {
       throw LocalPlaybackError()
     }
-    let options = [
+    var options = [
       "vo": "gpu-next", "gpu-api": "vulkan", "gpu-context": "moltenvk",
       "hwdec": args["hardware"] as? Bool == false ? "no" : "videotoolbox",
       "tls-verify": "yes", "load-unsafe-playlists": "no", "autoload-files": "no",
       "target-colorspace-hint": "yes", "pause": "yes", "keep-open": "yes",
+      "swapchain-depth": "2", "demuxer-max-bytes": "48MiB", "demuxer-max-back-bytes": "8MiB",
       "sid": "no", "start": String(args["start"] as? Double ?? 0),
     ]
+    // libass needs a font file it can load with FreeType on tvOS. Naming
+    // the system CJK font alone can still produce missing-glyph boxes.
+    if let font = Bundle.main.url(forResource: "NotoSansSC-Regular", withExtension: "otf",
+                                  subdirectory: "SubtitleResources/Fonts") {
+      options["sub-fonts-dir"] = font.deletingLastPathComponent().path
+      options["sub-font"] = "Noto Sans SC"
+    }
     for (key, value) in options {
       guard mpv_set_option_string(mpv, key, value) >= 0 else { throw LocalPlaybackError() }
     }
@@ -101,7 +109,7 @@ private final class LocalDecoder {
                 "language": string("\(path)/lang") ?? "", "codec": string("\(path)/codec") ?? "",
                 "ffIndex": Int(number("\(path)/ff-index"))]
       }
-    case "pause", "speed", "volume", "aid", "sid":
+    case "pause", "speed", "volume", "aid", "sid", "panscan":
       guard let value = value as? String, mpv_set_property_string(handle, method, value) >= 0 else {
         throw LocalPlaybackError()
       }
