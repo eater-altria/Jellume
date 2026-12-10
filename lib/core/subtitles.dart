@@ -1,3 +1,61 @@
+/// Bitmap subtitle formats that libmpv renders natively when playing the
+/// source container directly.
+const embeddedBitmapSubtitleFormats = <String>[
+  'pgssub',
+  'pgs',
+  'dvdsub',
+  'dvbsub',
+  'vobsub',
+  'xsub',
+];
+
+const _bitmapSubtitleCodecs = <String>{
+  'hdmv_pgs_subtitle',
+  'pgssub',
+  'pgs',
+  'dvd_subtitle',
+  'dvdsub',
+  'vobsub',
+  'dvb_subtitle',
+  'dvbsub',
+  'xsub',
+  'dvb_teletext',
+};
+
+/// Returns true when [codec] is a bitmap/image subtitle format that produces no
+/// mpv `sub-text` and must be rendered natively by mpv (`sub-visibility=yes`).
+bool isBitmapSubtitleCodec(String? codec) {
+  if (codec == null) return false;
+  return _bitmapSubtitleCodecs.contains(codec.trim().toLowerCase());
+}
+
+/// DeviceProfile subtitle rules for mobile/Android TV libmpv playback.
+///
+/// Embedded bitmap subtitles are advertised only when direct play is allowed,
+/// so the server avoids unnecessary burn-in transcoding while HLS transcode /
+/// remux routes do not assume PGS/VobSub can be carried inside HLS segments.
+List<Map<String, String>> mobileSubtitleProfiles({required bool directPlay}) =>
+    [
+      for (final format in const ['srt', 'ass', 'ssa', 'vtt'])
+        {'Format': format, 'Method': 'External'},
+      if (directPlay)
+        for (final format in embeddedBitmapSubtitleFormats)
+          {'Format': format, 'Method': 'Embed'},
+    ];
+
+bool matchesSubtitleLanguage(String label, String preference) {
+  final text = label.toLowerCase();
+  return switch (preference) {
+    'zh-Hans' => RegExp(
+      r'简|简体|简中|chs|hans|simplified|(?<![a-z])sc\b',
+    ).hasMatch(text),
+    'zh-Hant' => RegExp(
+      r'繁|繁体|繁中|cht|hant|traditional|(?<![a-z])tc\b',
+    ).hasMatch(text),
+    _ => text.contains(preference.toLowerCase()),
+  };
+}
+
 /// A server subtitle keeps its stream index separate from mpv's track IDs.
 class ServerSubtitle {
   final int? index;

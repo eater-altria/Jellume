@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/core/subtitles.dart';
+import 'package:jellume/player/native_subtitle.dart';
 import 'support/fixture_api.dart';
 
 void main() {
@@ -213,6 +214,151 @@ void main() {
         await external.close(force: true);
         HttpOverrides.global = overrides;
       }
+    },
+  );
+
+  test(
+    'bitmap subtitle detection, PlaybackInfo profiles and language matching',
+    () {
+      for (final codec in [
+        'hdmv_pgs_subtitle',
+        'PGSSUB',
+        'pgs',
+        'dvd_subtitle',
+        'dvdsub',
+        'vobsub',
+        'dvb_subtitle',
+        'dvbsub',
+        'xsub',
+        'dvb_teletext',
+      ]) {
+        expect(isBitmapSubtitleCodec(codec), isTrue, reason: codec);
+      }
+      for (final codec in [
+        null,
+        '',
+        'subrip',
+        'srt',
+        'ass',
+        'ssa',
+        'webvtt',
+        'mov_text',
+      ]) {
+        expect(isBitmapSubtitleCodec(codec), isFalse, reason: '$codec');
+      }
+
+      final direct = mobileSubtitleProfiles(directPlay: true);
+      expect(
+        direct.any((p) => p['Format'] == 'pgssub' && p['Method'] == 'Embed'),
+        isTrue,
+      );
+      expect(
+        direct.any((p) => p['Format'] == 'srt' && p['Method'] == 'External'),
+        isTrue,
+      );
+      final transcoded = mobileSubtitleProfiles(directPlay: false);
+      expect(transcoded.any((p) => p['Format'] == 'pgssub'), isFalse);
+      expect(transcoded.every((p) => p['Method'] == 'External'), isTrue);
+
+      expect(
+        matchesSubtitleLanguage(
+          'chi Chinese Simplified (默认 PGSSUB) Chinese Simplified',
+          'zh-Hans',
+        ),
+        isTrue,
+      );
+      expect(matchesSubtitleLanguage('chi [SC]', 'zh-Hans'), isTrue);
+      expect(matchesSubtitleLanguage('eng misc disc', 'zh-Hans'), isFalse);
+      expect(
+        matchesSubtitleLanguage('chi Chinese Traditional (PGSSUB)', 'zh-Hant'),
+        isTrue,
+      );
+      expect(matchesSubtitleLanguage('chi [TC]', 'zh-Hant'), isTrue);
+    },
+  );
+
+  test(
+    'native subtitle visibility toggles for bitmap tracks, coalesces updates and stops cleanly',
+    () async {
+      var activeCodec = '';
+      final writes = <String>[];
+      final observed = <String, Future<void> Function(String)>{};
+      final unobserved = <String>[];
+      var failNextWrite = false;
+      Completer<String>? slowRead;
+
+      final controller = NativeSubtitleVisibility(
+        readProperty: (name) async {
+          expect(name, 'current-tracks/sub/codec');
+          if (slowRead != null) {
+            final pending = slowRead!;
+            slowRead = null;
+            return pending.future;
+          }
+          return activeCodec;
+        },
+        writeProperty: (name, value) async {
+          expect(name, 'sub-visibility');
+          if (failNextWrite) {
+            failNextWrite = false;
+            throw StateError('transient mpv write failure');
+          }
+          writes.add(value);
+        },
+        observeProperty: (name, listener) async {
+          expect(observed.containsKey(name), isFalse);
+          observed[name] = listener;
+        },
+        unobserveProperty: (name) async {
+          unobserved.add(name);
+          observed.remove(name);
+        },
+      );
+
+      await controller.prepare();
+      expect(observed.keys, containsAll(['sid', 'current-tracks/sub/codec']));
+      expect(writes, ['no']);
+      expect(controller.visible, isFalse);
+
+      // Re-preparing on media reopen must not double-observe properties.
+      await controller.prepare();
+      expect(writes, ['no']);
+
+      // mpv auto-selects embedded PGS track: transient write failure retries cleanly.
+      activeCodec = 'hdmv_pgs_subtitle';
+      failNextWrite = true;
+      await controller.sync();
+      expect(controller.visible, isFalse);
+      await observed['current-tracks/sub/codec']!('hdmv_pgs_subtitle');
+      await controller.sync();
+      expect(writes, ['no', 'yes']);
+      expect(controller.visible, isTrue);
+
+      // Switching to text subtitle hides native rendering before switching.
+      await controller.hide();
+      activeCodec = 'subrip';
+      await controller.sync();
+      expect(writes, ['no', 'yes', 'no']);
+      expect(controller.visible, isFalse);
+
+      // Concurrent syncs coalesce without overlapping writes; stop waits for in-flight read.
+      activeCodec = 'dvd_subtitle';
+      final readGate = Completer<String>();
+      slowRead = readGate;
+      final first = controller.sync();
+      final second = controller.sync();
+      expect(identical(first, second), isTrue);
+      final stopping = controller.stop();
+      readGate.complete('dvd_subtitle');
+      await Future.wait([first, stopping]);
+      expect(writes, ['no', 'yes', 'no']);
+      expect(unobserved, containsAll(['sid', 'current-tracks/sub/codec']));
+
+      // Late callbacks after stop must be ignored.
+      activeCodec = 'hdmv_pgs_subtitle';
+      await controller.sync();
+      await controller.hide();
+      expect(writes, ['no', 'yes', 'no']);
     },
   );
 }

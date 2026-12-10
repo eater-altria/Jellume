@@ -15,6 +15,7 @@ import '../core/truehd_audio.dart';
 import 'apple_tv_player.dart';
 import 'cache_speed.dart';
 import 'hardware_decoding.dart';
+import 'native_subtitle.dart';
 import 'player_cache.dart';
 
 class _DecoderFailure extends FormatException {
@@ -24,6 +25,7 @@ class _DecoderFailure extends FormatException {
 class PlaybackSession extends ChangeNotifier {
   final ValueNotifier<int> progress = ValueNotifier(0);
   late final CacheSpeedMonitor _cacheSpeedMonitor;
+  late final NativeSubtitleVisibility _subtitleVisibility;
   ValueListenable<int> get cacheSpeed => _cacheSpeedMonitor.bytesPerSecond;
   final AppStrings strings;
   final AppState app;
@@ -108,6 +110,7 @@ class PlaybackSession extends ChangeNotifier {
       );
     }
     _cacheSpeedMonitor = CacheSpeedMonitor.forPlayer(player);
+    _subtitleVisibility = NativeSubtitleVisibility.forPlayer(player);
     subscriptions.add(
       player.stream.position.listen((position) {
         if (closed) return;
@@ -150,7 +153,10 @@ class PlaybackSession extends ChangeNotifier {
     subscriptions.add(
       player.stream.tracks.listen((_) {
         if (closed) return;
-        if (ready) unawaited(applyTrackPreferences().catchError((Object _) {}));
+        if (ready) {
+          unawaited(applyTrackPreferences().catchError((Object _) {}));
+          unawaited(_subtitleVisibility.sync().catchError((Object _) {}));
+        }
         notifyListeners();
       }),
     );
@@ -312,10 +318,9 @@ class PlaybackSession extends ChangeNotifier {
                   'MaxAudioChannels': '6',
                 },
               ],
-              'SubtitleProfiles': [
-                for (final format in ['srt', 'ass', 'ssa', 'vtt'])
-                  {'Format': format, 'Method': 'External'},
-              ],
+              'SubtitleProfiles': mobileSubtitleProfiles(
+                directPlay: maxBitrate == null && audioConversion == null,
+              ),
             },
           },
           scope: scope,
@@ -382,6 +387,8 @@ class PlaybackSession extends ChangeNotifier {
       await player.setVolume(100);
       if (closed || generation != _generation) return;
       if (!await _configureCache(generation)) return;
+      await _subtitleVisibility.prepare();
+      if (closed || generation != _generation) return;
       _cacheSpeedMonitor.start();
       // Pin the track before loadfile. If mpv already ended the previous
       // item after the decoder failure, setting aid on that item is too late.
@@ -407,6 +414,8 @@ class PlaybackSession extends ChangeNotifier {
       _audioPending = audioConversion == null;
       _subtitlePending = true;
       await applyTrackPreferences();
+      if (closed || generation != _generation) return;
+      await _subtitleVisibility.sync();
       if (closed || generation != _generation) return;
       _reportStarted();
       notifyListeners();
@@ -875,7 +884,7 @@ class PlaybackSession extends ChangeNotifier {
               ? null
               : available
                     .where(
-                      (subtitle) => _matchesSubtitleLanguage(
+                      (subtitle) => matchesSubtitleLanguage(
                         '${subtitle.language} ${subtitle.title}',
                         language,
                       ),
@@ -922,10 +931,10 @@ class PlaybackSession extends ChangeNotifier {
           .firstOrNull;
       if (rememberedIndex != null && sub == null) return;
       _subtitlePending = false;
-      if (sub != null) await player.setSubtitleTrack(sub);
+      if (sub != null) await _applySubtitleTrack(sub);
     } else if (app.text('preferredSubtitleLanguage') == 'off') {
       _subtitlePending = false;
-      await player.setSubtitleTrack(SubtitleTrack.no());
+      await _applySubtitleTrack(SubtitleTrack.no());
     } else {
       _subtitlePending = false;
       final preference = app.text('preferredSubtitleLanguage');
@@ -933,23 +942,47 @@ class PlaybackSession extends ChangeNotifier {
           ? null
           : subs
                 .where(
-                  (track) => _matchesSubtitleLanguage(
-                    '${track.language} ${track.title}',
-                    preference,
-                  ),
+                  (track) =>
+                      track.id != 'auto' &&
+                      track.id != 'no' &&
+                      matchesSubtitleLanguage(
+                        _subtitleMatchLabel(track),
+                        preference,
+                      ),
                 )
                 .firstOrNull;
-      if (chosen != null) await player.setSubtitleTrack(chosen);
+      if (chosen != null) await _applySubtitleTrack(chosen);
     }
   }
 
-  bool _matchesSubtitleLanguage(String label, String preference) {
-    final text = label.toLowerCase();
-    return switch (preference) {
-      'zh-Hans' => RegExp(r'简|简体|简中|chs|hans|sc\b').hasMatch(text),
-      'zh-Hant' => RegExp(r'繁|繁体|繁中|cht|hant|tc\b').hasMatch(text),
-      _ => text.contains(preference.toLowerCase()),
-    };
+  String _subtitleMatchLabel(SubtitleTrack track) {
+    final embedded = embeddedSubtitleStream(track);
+    return [
+      track.language,
+      track.title,
+      embedded?['DisplayTitle'],
+      embedded?['DisplayLanguage'],
+      embedded?['Title'],
+      embedded?['Language'],
+    ].whereType<String>().join(' ');
+  }
+
+  bool _isKnownNonBitmapTrack(SubtitleTrack track) {
+    if (track.id == 'no' || track.uri || track.data) return true;
+    if (track.codec != null && track.codec!.trim().isNotEmpty) {
+      return !isBitmapSubtitleCodec(track.codec);
+    }
+    return false;
+  }
+
+  Future<void> _applySubtitleTrack(SubtitleTrack track) async {
+    if (_isKnownNonBitmapTrack(track)) {
+      await _subtitleVisibility.hide();
+      if (closed) return;
+    }
+    await player.setSubtitleTrack(track);
+    if (closed) return;
+    await _subtitleVisibility.sync();
   }
 
   // A remux or transcode may omit tracks that exist in the original file.
@@ -1087,7 +1120,13 @@ class PlaybackSession extends ChangeNotifier {
     _subtitlePending = false;
     _subtitleScope?.cancel();
     final generation = ++_subtitleGeneration;
+    if (_isKnownNonBitmapTrack(track)) {
+      await _subtitleVisibility.hide();
+      if (closed || generation != _subtitleGeneration) return;
+    }
     await player.setSubtitleTrack(track);
+    if (closed || generation != _subtitleGeneration) return;
+    await _subtitleVisibility.sync();
     if (closed || generation != _subtitleGeneration) return;
     _tvPendingSubtitle = null;
     selectedServerSubtitle = serverSubtitleIndices[track.id];
@@ -1143,6 +1182,8 @@ class PlaybackSession extends ChangeNotifier {
       final title = subtitle.title.isEmpty
           ? 'Subtitle ${subtitle.index ?? ''}'
           : subtitle.title;
+      await _subtitleVisibility.hide();
+      if (!current()) return;
       await player.setSubtitleTrack(
         SubtitleTrack.uri(
           file.uri.toString(),
@@ -1150,6 +1191,8 @@ class PlaybackSession extends ChangeNotifier {
           language: subtitle.language,
         ),
       );
+      if (!current()) return;
+      await _subtitleVisibility.sync();
       // media_kit logs a failed mpv sub-add without throwing. Confirm that mpv
       // really added a track before persisting or dismissing the picker.
       for (var attempt = 0; attempt < 30 && current(); attempt++) {
@@ -1301,6 +1344,7 @@ class PlaybackSession extends ChangeNotifier {
       }
       await _opening;
       await _cacheSpeedMonitor.stop();
+      await _subtitleVisibility.stop();
       if (appleTvPlayer != null) await _retireTvRoute();
       await player.dispose();
     } finally {
