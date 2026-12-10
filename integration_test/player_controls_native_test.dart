@@ -29,10 +29,15 @@ void main() {
       await Glass.initialize();
       final app = AppState(await SharedPreferences.getInstance());
       const accent = Color(0xff007aff);
+      const fixturePort = int.fromEnvironment(
+        'JELLUME_FIXTURE_PORT',
+        defaultValue: 5277,
+      );
+      const fixtureOrigin = 'http://127.0.0.1:$fixturePort';
       const server = Server(
         id: 'player-fixture',
         name: '合成播放器测试',
-        address: 'http://127.0.0.1:5277/proxy',
+        address: '$fixtureOrigin/proxy',
         protocol: 'jellyfin',
         userId: 'fixture-user',
         userName: 'fixture',
@@ -64,7 +69,7 @@ void main() {
           .listen(brightnessChanges.add);
       await nativeBrightness.set(.4);
       final entryBrightness = await nativeBrightness.read();
-      final base = Uri.parse('http://127.0.0.1:5277');
+      final base = Uri.parse(fixtureOrigin);
       Future<void> control(Map<String, dynamic> values) async {
         await http.post(
           base.resolve('/fixture/control'),
@@ -214,6 +219,51 @@ void main() {
       );
       await wait(() => first.player.state.buffer > first.player.state.position);
       expectBufferedTrack();
+
+      final gestureArea = tester.getRect(find.byType(PlaybackGestureSurface));
+      await first.player.setRate(1.25);
+      await first.player.play();
+      await wait(() => first.player.state.playing);
+      for (final (fraction, rate, label) in [
+        (.75, 2.0, '2.0x'),
+        (.25, .5, '0.5x'),
+      ]) {
+        final indicator = find.text(label);
+        expect(indicator, findsNothing);
+        final pointer = await tester.startGesture(
+          Offset(
+            gestureArea.left + gestureArea.width * fraction,
+            gestureArea.center.dy,
+          ),
+        );
+        await wait(
+          () =>
+              first.player.state.rate == rate &&
+              indicator.evaluate().isNotEmpty,
+        );
+        expect(
+          tester.getCenter(indicator).dx,
+          closeTo(gestureArea.center.dx, 1),
+        );
+        expect(tester.getCenter(indicator).dy, lessThan(gestureArea.center.dy));
+        await capture('hold-speed-$label');
+        if (fraction > .5) {
+          await pointer.up();
+        } else {
+          await pointer.cancel();
+        }
+        await wait(
+          () => first.player.state.rate == 1.25 && indicator.evaluate().isEmpty,
+        );
+        expect(first.player.state.playing, true);
+      }
+      await first.player.pause();
+      await first.player.setRate(1);
+      await first.seek(const Duration(seconds: 20));
+      await wait(
+        () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
+      );
+
       expect(tester.widget<IconButton>(button('播放')).style, isNull);
       expect(
         find.ancestor(
@@ -335,10 +385,15 @@ void main() {
       await wait(
         () => (first.player.state.position.inMilliseconds - 20000).abs() < 600,
       );
+      app.settings['showSkipButtons'] = true;
+      page().update();
+      await tester.pump();
       await tester.tap(button('快退 5 秒'));
       await wait(() => (first.player.state.position.inMilliseconds - 15000).abs() < 600);
       await tester.tap(button('快进 20 秒'));
       await wait(() => (first.player.state.position.inMilliseconds - 35000).abs() < 600);
+      app.settings['showSkipButtons'] = false;
+      page().update();
       await first.seek(const Duration(seconds: 20));
       await wait(() => (first.player.state.position.inMilliseconds - 20000).abs() < 600);
       final landscapePointer = await tester.startGesture(

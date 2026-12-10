@@ -344,6 +344,7 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
                 multiplePointers = true;
                 cancelSeek();
                 cancelLevel();
+                widget.onLongPressCancel();
               }
             },
             onPointerUp: (event) {
@@ -354,6 +355,8 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
               pointers.remove(event.pointer);
               cancelSeek();
               cancelLevel();
+              // The recognizer only reports cancellation before acceptance.
+              widget.onLongPressCancel();
               if (pointers.isEmpty) multiplePointers = false;
             },
             child: GestureDetector(
@@ -371,7 +374,9 @@ class _PlaybackGestureSurfaceState extends State<PlaybackGestureSurface>
               behavior: HitTestBehavior.translucent,
               onTap: widget.onTap,
               onDoubleTap: widget.onDoubleTap,
-              onLongPressStart: widget.onLongPressStart,
+              onLongPressStart: (details) {
+                if (!multiplePointers) widget.onLongPressStart(details);
+              },
               onLongPressEnd: widget.onLongPressEnd,
               onLongPressCancel: widget.onLongPressCancel,
               onVerticalDragStart: (details) =>

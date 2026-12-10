@@ -76,7 +76,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _tv = false, _appleTv = false;
   bool _dlnaCastingEnabled = false;
   bool controls = true, menuOpen = false, fill = false, exiting = false;
-  double? drag, previousRate;
+  double? drag;
+  double? _heldRate, _rateBeforeHold;
   DanmakuService danmakuService = DanmakuService();
   RequestScope danmakuScope = RequestScope();
   List<DanmakuComment> comments = [];
@@ -194,7 +195,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         !exiting;
     if (s != null && !s.closed && playbackWindow.shouldPause) {
       if (s.player.state.playing) s.player.pause();
-      releaseRate();
+    }
+    if (!active || playbackWindow.compact || playbackWindow.shouldPause) {
+      unawaited(releaseRate());
     }
     playbackWindow.configure(
       active: active,
@@ -215,6 +218,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return;
     }
     final account = current.app.activeId;
+    unawaited(releaseRate());
     hide?.cancel();
     setState(() => menuOpen = true);
     try {
@@ -290,7 +294,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     armHide();
   }
 
-  bool get _canControlTvPlayback =>
+  bool get _canControlPlayback =>
       session != null &&
       session!.ready &&
       !session!.closed &&
@@ -328,7 +332,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (event is KeyDownEvent) more(node.context);
       return KeyEventResult.handled;
     }
-    if (!_canControlTvPlayback || (!mediaKey && !surfaceKey)) {
+    if (!_canControlPlayback || (!mediaKey && !surfaceKey)) {
       return KeyEventResult.ignored;
     }
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -355,7 +359,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } else if (event is KeyDownEvent) {
       setState(() => controls = true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && controls && _canControlTvPlayback) {
+        if (mounted && controls && _canControlPlayback) {
           _tvTransportFocus.requestFocus();
         }
       });
@@ -390,11 +394,37 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> fullscreen() => _fullscreen.toggle();
 
+  Future<void> _holdRate(PlaybackSession s, double rate) async {
+    if (!_canControlPlayback ||
+        !identical(session, s) ||
+        menuOpen ||
+        playbackWindow.compact ||
+        playbackWindow.shouldPause ||
+        _rateBeforeHold != null) {
+      return;
+    }
+    _rateBeforeHold = s.player.state.rate;
+    setState(() => _heldRate = rate);
+    try {
+      await s.player.setRate(rate);
+    } catch (_) {
+      if (!mounted || _heldRate == null || !identical(session, s)) return;
+      unawaited(releaseRate());
+      toast(context, context.tr('调节失败，请重试'));
+    }
+  }
+
   Future<void> releaseRate() async {
-    final rate = previousRate;
-    previousRate = null;
-    if (rate != null && session?.closed == false) {
-      await session!.player.setRate(rate);
+    final s = session;
+    final rate = _rateBeforeHold;
+    if (_heldRate == null || rate == null) return;
+    setState(() => _heldRate = null);
+    try {
+      if (s != null && !s.closed) await s.player.setRate(rate);
+    } catch (error) {
+      debugPrint('Failed to restore playback rate: ${error.runtimeType}');
+    } finally {
+      _rateBeforeHold = null;
     }
   }
 
@@ -416,6 +446,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     BuildContext? trigger, {
     double bottomSpacing = 16,
   }) async {
+    unawaited(releaseRate());
     setState(() {
       openMenus++;
       menuOpen = true;
@@ -645,7 +676,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Future<void> _switchTo(MediaItem target) async {
     final old = session;
     if (target.id == item.id || old == null || switching || exiting) return;
-    final rate = previousRate ?? old.player.state.rate;
+    final rate = _rateBeforeHold ?? old.player.state.rate;
     setState(() {
       switching = true;
       controls = true;
@@ -683,7 +714,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       setState(() {
         item = targetItem;
         drag = null;
-        previousRate = null;
         gestureDragging = false;
         comments = [];
         choices = [];
@@ -995,12 +1025,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final state = s?.player.state;
     final compact = playbackWindow.compact;
     final localControls = !compact && casting == null;
+    final touchControls =
+        localControls && !_tv && !TvMode.isTelevision(context);
     final fit = !compact && fill ? BoxFit.cover : BoxFit.contain;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
-        if (_tv && controls && _canControlTvPlayback) {
+        if (_tv && controls && _canControlPlayback) {
           _hideTvControls();
         } else {
           unawaited(exit());
@@ -1051,7 +1083,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         opacity: s.app.value('danmakuOpacity'),
                       ),
                     ),
-                  if (localControls && !_tv)
+                  if (touchControls)
                     IgnorePointer(
                       ignoring: switching || exiting,
                       child: PlaybackGestureSurface(
@@ -1100,15 +1132,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                           if (controls) armHide();
                         },
                         onDoubleTap: () => s.player.playOrPause(),
-                        onLongPressStart: (details) {
-                          previousRate = state!.rate;
-                          s.player.setRate(
-                            details.localPosition.dx <
-                                    MediaQuery.sizeOf(context).width / 2
-                                ? s.app.value('longPressLeftRate')
-                                : s.app.value('longPressRightRate'),
-                          );
-                        },
+                        onLongPressStart: (details) => _holdRate(
+                          s,
+                          details.localPosition.dx <
+                                  MediaQuery.sizeOf(context).width / 2
+                              ? s.app.value('longPressLeftRate')
+                              : s.app.value('longPressRightRate'),
+                        ),
                         onLongPressEnd: (_) => releaseRate(),
                         onLongPressCancel: releaseRate,
                       ),
@@ -1117,6 +1147,34 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       (switching || s.loading || (state?.buffering ?? false)))
                     Center(
                       child: PlaybackLoadingIndicator(cacheSpeed: s.cacheSpeed),
+                    ),
+                  if (_heldRate case final double rate when touchControls)
+                    IgnorePointer(
+                      child: SafeArea(
+                        left: false,
+                        right: false,
+                        child: Align(
+                          alignment: const Alignment(0, -.32),
+                          child: PlaybackGlass.controls(
+                            radius: 20,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 8,
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                '${rate}x',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   if (localControls && s.error != null)
                     SafeArea(
