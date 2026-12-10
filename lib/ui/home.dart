@@ -11,6 +11,7 @@ import '../core/pagination.dart';
 import '../core/home_controller.dart';
 import '../core/top_shelf.dart';
 import 'page_visibility.dart';
+import 'page_control.dart';
 import 'library_cover_collage.dart';
 import 'media_artwork_frame.dart';
 import 'browse.dart';
@@ -190,7 +191,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
             if (heroes.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, tv ? 12 : 24),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   child: HeroCarousel(
                     server: server,
                     items: heroes,
@@ -348,6 +349,7 @@ class HeroCarousel extends StatefulWidget {
 class _HeroCarouselState extends State<HeroCarousel> {
   int index = 0;
   bool focusedOnTv = false;
+  bool interactingWithDots = false;
   final pages = PageController();
   Timer? timer;
   @override
@@ -357,6 +359,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
       if (mounted &&
           widget.active &&
           !focusedOnTv &&
+          !interactingWithDots &&
           pages.hasClients &&
           widget.items.length > 1 &&
           !TvMode.usesLightweightRendering(context) &&
@@ -369,6 +372,23 @@ class _HeroCarouselState extends State<HeroCarousel> {
         );
       }
     });
+  }
+
+  void _goToPage(int target, {required bool animated}) {
+    if (!pages.hasClients || target < 0 || target >= widget.items.length) {
+      return;
+    }
+    if (!animated ||
+        TvMode.usesLightweightRendering(context) ||
+        MediaQuery.disableAnimationsOf(context)) {
+      pages.jumpToPage(target);
+    } else {
+      pages.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 300),
+        curve: const Cubic(0.32, 0.72, 0, 1),
+      );
+    }
   }
 
   @override
@@ -402,16 +422,7 @@ class _HeroCarouselState extends State<HeroCarousel> {
         !pages.hasClients) {
       return KeyEventResult.ignored;
     }
-    if (TvMode.usesLightweightRendering(context) ||
-        MediaQuery.disableAnimationsOf(context)) {
-      pages.jumpToPage(target);
-    } else {
-      pages.animateToPage(
-        target,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
-    }
+    _goToPage(target, animated: true);
     return KeyEventResult.handled;
   }
 
@@ -436,37 +447,22 @@ class _HeroCarouselState extends State<HeroCarousel> {
       if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
     ].where((s) => s.isNotEmpty).join('  ');
     final radius = tv ? 18.0 : 30.0;
-    final dotColor = tv
-        ? Colors.white
-        : Theme.of(context).colorScheme.onSurface;
-    final inactiveDotColor = dotColor.withValues(
-      alpha: MediaQuery.highContrastOf(context) ? .65 : .42,
-    );
-    final dots = Semantics(
-      container: true,
-      label: MaterialLocalizations.of(context)
-          .tabLabel(tabIndex: index + 1, tabCount: widget.items.length),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (var i = 0; i < widget.items.length; i++)
-            SizedBox(
-              width: 15,
-              height: 12,
-              child: Center(
-                child: Container(
-                  width: i == index ? 8 : 6,
-                  height: i == index ? 8 : 6,
-                  decoration: BoxDecoration(
-                    color: i == index ? dotColor : inactiveDotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+    final dots = CarouselPageControl(
+      count: widget.items.length,
+      currentPage: index,
+      controller: pages,
+      backgroundStyle: tv
+          ? PageControlBackgroundStyle.minimal
+          : PageControlBackgroundStyle.automatic,
+      interactive: !tv,
+      activeColor: tv ? Colors.white : null,
+      dotSize: tv ? 8.0 : 7.5,
+      inactiveDotSize: 6.0,
+      dotPitch: tv ? 15.0 : 16.0,
+      onPageSelected: tv ? null : _goToPage,
+      onInteractionChanged: tv
+          ? null
+          : (active) => interactingWithDots = active,
     );
     final previews = app.flag('showPreviewImage');
     final images = PageView.builder(
@@ -599,7 +595,11 @@ class _HeroCarouselState extends State<HeroCarousel> {
           )
         else
           card,
-        if (!tv) Padding(padding: const EdgeInsets.only(top: 10), child: dots),
+        if (!tv)
+          Padding(
+            padding: EdgeInsets.only(top: compact ? 2 : 4),
+            child: Center(child: dots),
+          ),
       ],
     );
   }
