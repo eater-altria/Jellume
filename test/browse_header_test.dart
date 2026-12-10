@@ -1,11 +1,34 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/detail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fixture_api.dart';
+
+class _SeriesDetailFixtureApi extends FixtureApi {
+  _SeriesDetailFixtureApi(this.series, this.seasonList, this.episodeList);
+  final MediaItem series;
+  final List<MediaItem> seasonList;
+  final List<MediaItem> episodeList;
+
+  @override
+  Future<MediaItem> item(String id, RequestScope scope) async => series;
+
+  @override
+  Future<MediaPage> seasons(String id, RequestScope scope) async =>
+      MediaPage(seasonList, seasonList.length);
+
+  @override
+  Future<MediaPage> episodes(
+    String id,
+    String? season,
+    RequestScope scope,
+  ) async => MediaPage(episodeList, episodeList.length);
+}
 
 void main() {
   testWidgets(
@@ -56,6 +79,161 @@ void main() {
   testCollapsingHeader('最新电影', latest: true);
   testCollapsingHeader('类似作品', itemCount: 18);
   testCollapsingHeader('继续观看', itemCount: 4);
+
+  for (final useContainer in [false, true]) {
+    testWidgets(
+      'mobile season episode browse uses single-column landscape rows (container=$useContainer)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        SharedPreferences.setMockInitialValues({});
+        final episodes = List.generate(
+          6,
+          (i) => MediaItem({
+            'Id': 'ep-$i',
+            'Name': '第 ${i + 1} 集标题',
+            'Type': 'Episode',
+            'SeriesId': 'series-1',
+            'SeriesName': '合成剧集',
+            'ParentIndexNumber': 1,
+            'IndexNumber': i + 1,
+            'RunTimeTicks': 23 * 60 * 10000000,
+            'ImageTags': {'Primary': 'still-$i'},
+            'ParentBackdropItemId': 'series-1',
+            'UserData': {'Played': i == 0},
+          }),
+        );
+        final api = FixtureApi()
+          ..onQuery = (_, _) async => MediaPage(episodes, episodes.length);
+        final app = FixtureApp(await SharedPreferences.getInstance(), api);
+        addTearDown(app.dispose);
+        final season = MediaItem({
+          'Id': 'season-1',
+          'Name': '第 1 季',
+          'Type': 'Season',
+        });
+        await tester.pumpWidget(
+          AppScope(
+            state: app,
+            child: MaterialApp(
+              home: BrowsePage(
+                server: fixtureServer,
+                title: '合成剧集 · 第 1 季',
+                container: useContainer ? season : null,
+                fetch: useContainer ? null : (_, scope) => api.query({}, scope),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final cards = find.byType(MediaCard);
+        expect(cards, findsAtLeastNWidgets(2));
+        final first = tester.widget<MediaCard>(cards.at(0));
+        final second = tester.widget<MediaCard>(cards.at(1));
+        expect(first.horizontal, isTrue);
+        expect(first.landscape, isTrue);
+        expect(first.showEpisodeSeason, isTrue);
+        expect(second.horizontal, isTrue);
+        expect(second.landscape, isTrue);
+        expect(second.showEpisodeSeason, isTrue);
+
+        final firstRect = tester.getRect(cards.at(0));
+        final secondRect = tester.getRect(cards.at(1));
+        expect(secondRect.left, closeTo(firstRect.left, .01));
+        expect(secondRect.right, closeTo(firstRect.right, .01));
+        expect(secondRect.top, greaterThan(firstRect.bottom));
+        expect(firstRect.width, closeTo(390 - 36, .01));
+
+        final aspect = tester.widget<AspectRatio>(
+          find.descendant(of: cards.at(0), matching: find.byType(AspectRatio)),
+        );
+        expect(aspect.aspectRatio, closeTo(16 / 9, .001));
+        expect(find.text('第 1 集标题'), findsOneWidget);
+        expect(find.text('合成剧集 · 第1季第1集 · 23 分钟'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'series detail and full season list use the same episode still cover',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final series = MediaItem({
+        'Id': 'series-1',
+        'Name': '合成剧集',
+        'Type': 'Series',
+        'BackdropImageTags': ['series-backdrop'],
+      });
+      final seasons = [
+        MediaItem({'Id': 'season-1', 'Name': '第 1 季', 'Type': 'Season'}),
+      ];
+      final episodes = [
+        MediaItem({
+          'Id': 'ep-1',
+          'Name': '第一集',
+          'Type': 'Episode',
+          'SeriesId': 'series-1',
+          'SeriesName': '合成剧集',
+          'ParentIndexNumber': 1,
+          'IndexNumber': 1,
+          'ImageTags': {'Primary': 'still-1'},
+          'ParentBackdropItemId': 'series-1',
+        }),
+        MediaItem({
+          'Id': 'ep-2',
+          'Name': '第二集',
+          'Type': 'Episode',
+          'SeriesId': 'series-1',
+          'SeriesName': '合成剧集',
+          'ParentIndexNumber': 1,
+          'IndexNumber': 2,
+          'ImageTags': {'Primary': 'still-2'},
+          'ParentBackdropItemId': 'series-1',
+        }),
+      ];
+      final api = _SeriesDetailFixtureApi(series, seasons, episodes);
+      final app = FixtureApp(await SharedPreferences.getInstance(), api)
+        ..settings['showPreviewImage'] = true;
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: MaterialApp(
+            home: DetailPage(server: fixtureServer, initial: series),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      String? cardArtworkUrl(String episodeId) {
+        final card = find.byWidgetPredicate(
+          (w) => w is MediaCard && w.item.id == episodeId,
+        );
+        final art = tester.widget<Artwork>(
+          find.descendant(of: card, matching: find.byType(Artwork)).first,
+        );
+        return art.url;
+      }
+
+      final outerEp1 = cardArtworkUrl('ep-1');
+      final outerEp2 = cardArtworkUrl('ep-2');
+      expect(outerEp1, api.image('ep-1', 'Primary', tag: 'still-1'));
+      expect(outerEp2, api.image('ep-2', 'Primary', tag: 'still-2'));
+
+      await tester.tap(find.text('查看全部'));
+      await tester.pumpAndSettle();
+
+      expect(cardArtworkUrl('ep-1'), outerEp1);
+      expect(cardArtworkUrl('ep-2'), outerEp2);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 void testCollapsingHeader(

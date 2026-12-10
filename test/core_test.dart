@@ -158,6 +158,66 @@ void main() {
     expect(api.artwork(MediaItem({'Id': 'movie'}), 'Logo'), isNull);
   });
 
+  test('landscape episode artwork prefers episode still over series backdrop', () {
+    final api = MediaApi(server);
+    addTearDown(api.close);
+    final baseEpisode = {
+      'Id': 'episode-1',
+      'Type': 'Episode',
+      'SeriesId': 'series-1',
+      'ParentBackdropItemId': 'series-1',
+      'SeriesPrimaryImageTag': 'series-poster',
+    };
+    expect(
+      api.artwork(
+        MediaItem({
+          ...baseEpisode,
+          'ImageTags': {'Thumb': 'ep-thumb', 'Primary': 'ep-still'},
+        }),
+        'Thumb',
+      ),
+      api.image('episode-1', 'Thumb', tag: 'ep-thumb'),
+    );
+    expect(
+      api.artwork(
+        MediaItem({
+          ...baseEpisode,
+          'ImageTags': {'Primary': 'ep-still'},
+        }),
+        'Thumb',
+      ),
+      api.image('episode-1', 'Primary', tag: 'ep-still'),
+    );
+    expect(
+      api.artwork(MediaItem(baseEpisode), 'Thumb'),
+      api.image('series-1', 'Backdrop', index: 0),
+    );
+    expect(
+      api.artwork(
+        MediaItem({
+          'Id': 'episode-1',
+          'Type': 'Episode',
+          'SeriesId': 'series-1',
+          'SeriesPrimaryImageTag': 'series-poster',
+        }),
+        'Thumb',
+      ),
+      api.image('series-1', 'Primary', tag: 'series-poster'),
+    );
+    expect(
+      api.artwork(
+        MediaItem({
+          'Id': 'movie-1',
+          'Type': 'Movie',
+          'ImageTags': {'Primary': 'movie-poster'},
+          'BackdropImageTags': ['movie-backdrop'],
+        }),
+        'Thumb',
+      ),
+      api.image('movie-1', 'Backdrop', tag: 'movie-backdrop', index: 0),
+    );
+  });
+
   test(
     'proxy prefixes, advertised aliases and external credential isolation',
     () {

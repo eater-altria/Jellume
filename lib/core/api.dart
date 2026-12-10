@@ -524,6 +524,12 @@ class MediaApi {
       }
     }
     if (type == 'Thumb') {
+      if (item.isEpisode) {
+        final primary = string(tags['Primary']);
+        if (primary.isNotEmpty) {
+          return image(item.id, 'Primary', tag: primary, width: width);
+        }
+      }
       return artwork(item, 'Backdrop', width) ??
           artwork(item, 'Primary', width);
     }

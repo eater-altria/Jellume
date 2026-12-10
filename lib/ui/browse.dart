@@ -541,7 +541,15 @@ class _BrowsePageState extends State<BrowsePage>
   Widget build(BuildContext context) {
     AppScope.select(context, (s) => favorites ? s.favoriteRevision : 0);
     final page = pager, items = pager?.items ?? <MediaItem>[];
-    final hinge = !facetMode && items.isNotEmpty
+    // Season endpoints and homogeneous episode collections share the row view.
+    // Use the opening batch so later pagination cannot move the focused card.
+    final episodeRows =
+        widget.container?.type == 'Season' ||
+        (widget.fetch != null &&
+            !widget.isLatest &&
+            items.isNotEmpty &&
+            items.take(widget.pageSize).every((item) => item.isEpisode));
+    final hinge = !facetMode && !episodeRows && items.isNotEmpty
         ? _verticalDuoHinge(context)
         : null;
     if (_displayHinge != hinge) {
@@ -809,15 +817,6 @@ class _BrowsePageState extends State<BrowsePage>
         ],
       ),
     );
-    // Season endpoints and homogeneous episode collections share the row view.
-    // Use the opening batch so later pagination cannot move the focused card.
-    final episodeRows =
-        tv &&
-        (widget.container?.type == 'Season' ||
-            (widget.fetch != null &&
-                !widget.isLatest &&
-                items.isNotEmpty &&
-                items.take(widget.pageSize).every((item) => item.isEpisode)));
     Widget buildCard(BuildContext context, int i) => MediaCard(
       key: ValueKey('$view/$filters/${items[i].id}'),
       server: widget.server,
