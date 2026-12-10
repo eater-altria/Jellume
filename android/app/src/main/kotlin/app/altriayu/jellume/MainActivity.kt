@@ -14,6 +14,8 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.graphics.Rect
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
@@ -55,6 +57,28 @@ class MainActivity : FlutterActivity() {
 
     private fun supportsPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun isTelevision(): Boolean {
+        val type = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        return type == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+
+    private fun activePlaybackTransport(): String? {
+        if (isTelevision()) return null
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return null
+        val network = manager.activeNetwork ?: return null
+        val capabilities = manager.getNetworkCapabilities(network) ?: return null
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return null
+        val wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        val cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        return when {
+            wifi && !cellular -> "wifi"
+            cellular && !wifi -> "cellular"
+            else -> null
+        }
+    }
 
     private fun state() = mapOf(
         "sequence" to sequence,
@@ -105,11 +129,17 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.altriayu.jellume/device")
             .setMethodCallHandler { call, result ->
                 if (call.method == "isTelevision") {
-                    val type = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
-                    result.success(type == Configuration.UI_MODE_TYPE_TELEVISION ||
-                        packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
+                    result.success(isTelevision())
                 } else if (call.method == "getModel") {
                     result.success(Build.MODEL)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.altriayu.jellume/playback_network")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "activeTransport") {
+                    result.success(activePlaybackTransport())
                 } else {
                     result.notImplemented()
                 }

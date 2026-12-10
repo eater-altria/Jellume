@@ -4,6 +4,9 @@ import '../l10n/strings.dart';
 
 typedef Json = Map<String, dynamic>;
 
+const defaultWifiBitrateSetting = 'defaultWifiBitrate';
+const defaultCellularBitrateSetting = 'defaultCellularBitrate';
+
 const defaultAppSettings = <String, dynamic>{
   'accentColor': 0xffffffff,
   'themeMode': 'system',
@@ -26,6 +29,8 @@ const defaultAppSettings = <String, dynamic>{
   'rewindSeconds': 15,
   'forwardSeconds': 15,
   'playerCacheSizeMB': 150,
+  defaultWifiBitrateSetting: 0,
+  defaultCellularBitrateSetting: 0,
   'autoHideControlsSeconds': 3,
   'autoFullscreenOnPlay': false,
   'showSkipButtons': false,

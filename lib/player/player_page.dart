@@ -11,6 +11,7 @@ import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/state.dart';
 import '../core/models.dart';
+import '../core/playback_quality.dart';
 import '../ui/components.dart';
 import '../ui/playback_glass.dart';
 import '../ui/detail.dart';
@@ -151,7 +152,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             appleTv: _appleTv,
           )
           ..addListener(update)
-          ..open();
+          ..open(
+            useBitratePreset: supportsDefaultPlaybackBitrate(
+              television: TvMode.isTelevision(context),
+            ),
+          );
     if (app.flag('autoFullscreenOnPlay')) {
       unawaited(_fullscreen.toggle(enter: true));
     } else {
@@ -316,6 +321,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             key == LogicalKeyboardKey.arrowRight ||
             key == LogicalKeyboardKey.arrowUp ||
             key == LogicalKeyboardKey.arrowDown);
+    if (session?.error is FormatException &&
+        node.hasPrimaryFocus &&
+        select &&
+        !menuOpen) {
+      if (event is KeyDownEvent) more(node.context);
+      return KeyEventResult.handled;
+    }
     if (!_canControlTvPlayback || (!mediaKey && !surfaceKey)) {
       return KeyEventResult.ignored;
     }
@@ -691,7 +703,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (!mounted || exiting) return;
       setState(() => switching = false);
       queue!.select(item);
-      replacement.open();
+      replacement.open(
+        useBitratePreset: supportsDefaultPlaybackBitrate(
+          television: TvMode.isTelevision(context),
+        ),
+      );
       if (app.flag('danmakuEnabled')) loadDanmaku();
       armHide();
     } catch (e) {
@@ -1108,7 +1124,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         effect: GlassEffect.playback,
                         title: context.tr('播放失败'),
                         message: readableError(s.error!, context.strings),
-                        retry: s.retry,
+                        retry: s.error is FormatException ? null : s.retry,
+                        actionLabel: s.error is FormatException
+                            ? context.tr('播放设置')
+                            : null,
+                        onAction: s.error is FormatException ? more : null,
                       ),
                     ),
                   if (localControls &&

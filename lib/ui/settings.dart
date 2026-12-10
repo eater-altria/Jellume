@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
 import '../core/client_identity.dart';
+import '../core/models.dart';
+import '../core/playback_quality.dart';
 import '../core/state.dart';
 import '../player/playback_fullscreen.dart';
 import 'components.dart';
@@ -441,6 +443,25 @@ class _SettingsDetailState extends State<SettingsDetail> {
     child: Text(text, style: descriptionStyle),
   );
 
+  _SettingSection _defaultBitrates(AppState app) {
+    final options = [
+      context.tr('原画'),
+      for (final rate in fixedPlaybackBitrates) '${rate ~/ 1000000} Mbps',
+    ];
+    const values = [0, ...fixedPlaybackBitrates];
+    return _SettingSection(context.tr('默认码率'), [
+      choices(app, defaultWifiBitrateSetting, 'Wi-Fi', options, values: values),
+      choices(
+        app,
+        defaultCellularBitrateSetting,
+        context.tr('蜂窝流量'),
+        options,
+        values: values,
+      ),
+      note(context.tr('打开视频时使用当前网络的默认码率。服务器允许当前账号进行视频转码时，固定码率才会生效。')),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.settings)!;
@@ -654,6 +675,10 @@ class _SettingsDetailState extends State<SettingsDetail> {
             unit: context.tr(' 秒'),
           ),
         ]),
+        if (supportsDefaultPlaybackBitrate(
+          television: TvMode.isTelevision(context),
+        ))
+          _defaultBitrates(app),
         if (!appleTv)
           _SettingSection(context.tr('缓存'), [
             Padding(

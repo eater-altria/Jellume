@@ -47,7 +47,7 @@ Jellume 是免费的 iOS 和 Android 客户端，用 Flutter 开发，通过 med
 
 在 iOS 27.1 的 iPhone Duo 模拟器上，已经验证了合上、半折和完全展开三种状态。半折时，进度条和媒体库海报会避开折痕，播放设置和媒体库排序面板会在触发按钮所在的那一侧打开。开合后，搜索词、滚动位置和当前播放会话都会保留。Duo 真机还没有验收。
 
-Android 和 iPhone/iPad 用 mpv 在本地解码 Dolby TrueHD 音轨，按输出设备的声道播放 PCM。即使音轨标有 Atmos，这种播放方式也不代表设备会渲染 Atmos 对象，或向功放直通原始码流。如果 TrueHD 解码器无法初始化，自动选轨会优先尝试同语言的兼容音轨。如果是手动选中的 TrueHD，或者没有兼容音轨，客户端会请求服务器只把音频转为 AAC。这需要服务器允许音频转码，并支持复制原视频流。Apple TV 的播放策略见下文。
+Android、Android TV 和 iPhone/iPad 使用 mpv 在本地解码原片，TrueHD 音轨可以解码为 PCM。自动选轨时，如果 TrueHD 解码失败，播放器会尝试同语言的兼容音轨。如果手动选择的音轨无法解码，播放器会提示更换音轨，或手动选择固定码率。PCM 输出的声道数取决于设备，Atmos 对象渲染和原始码流直通需要单独验证。
 
 ### DLNA 投屏
 
@@ -82,6 +82,8 @@ Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环�
 
 桌面版的功能和界面仍在逐项适配。本地文件播放、网络链接播放、IPTV、iOS 画中画和备用线路同步尚未实现。连接请求沿用 `SenPlayer/6.2.2` 标识。播放器缓存与会话切换、字幕匹配和记忆、弹幕边界处理以及部分设置还需要完善。真实服务器兼容性、真机解码、HDR、性能以及原生环境的 WebDAV 完整流程需要单独验证，Web 播放尚未验收。
 
+在 Android 手机和平板、iPhone 和 iPad 的「设置 → 播放 → 默认码率」中，可以分别为 Wi-Fi 和蜂窝流量选择原画或 80、40、20、10、5、2 Mbps，两项默认都是原画。每次打开视频或切集时，客户端按当时的网络类型选择对应预设。只有当前服务器上当前账号的 `Policy.EnableVideoPlaybackTranscoding` 明确为 `true` 时，客户端才会自动应用固定码率预设。如果权限被拒绝、缺失、读取失败，或无法识别网络，则从原画起播。重试时会沿用本次打开视频时选定的网络预设，并重新检查权限；如果已在播放器内手动选择画质，重试会沿用手动选择。Android TV 和 Apple TV 上没有这项设置。
+
 ### 电视布局
 
 Android TV 和 Apple TV 的五个主标签固定在顶部。用遥控器左右选择标签，按确认键切换页面，向下进入内容区。首页按横排浏览媒体，搜索和观看记录使用独立的结果布局。详情页把操作区和主图分成两栏，设置首页使用分类网格。二级页面和播放器占满整屏。两个平台沿用现有的媒体请求、播放会话和设置存储。[查看 34 张电视布局参考图](design/tv/)
@@ -114,34 +116,23 @@ Apple TV 沿用电视端的方向键、确认和返回操作，保留玻璃材�
 
 **播放协商与画质**
 
-Apple TV 使用 AVPlayerLayer 显示视频。每次播放前，客户端会读取 VideoToolbox 的 HEVC 硬解能力，以及 AVPlayer 可用的 HDR10、HLG 和 Dolby Vision 输出模式，再结合 Jellyfin 或 Emby 返回的媒体流与播放地址选择播放路径。可以直接播放的原片只需打开一次。需要更换封装或音频时优先保留原视频，HEVC HLS 请求 fMP4。只有在用户指定码率、设备无法解码或前面的方式失败时，才请求视频转码。最终编码、是否色调映射以及首帧耗时还取决于服务器。
+原画模式只请求所选媒体版本的静态原片。电视端只有手动选择 80、40、20、10、5 或 2 Mbps 时，才会请求服务器转码；手机和平板还可以使用「默认码率」。切回原画时，客户端会结束之前的编码会话。手机 DLNA 投屏始终中转原片。
 
-| 输入与条件 | 播放策略 |
-| --- | --- |
-| MP4、M4V 或 MOV，视频和所选音轨兼容 | AVPlayer 直接播放 |
-| MKV 或不兼容封装，HEVC 可硬解 | 请求服务器重新封装，尽量复制原视频 |
-| Dolby Vision Profile 7，带 HDR10 基础层且设备支持 HDR10 | 请求 HDR10 基础层，核对 HLS 主清单的 PQ、HEVC 标记与媒体清单的 fMP4 初始化段引用。这种方式保留基础层画面，但会舍弃 Dolby Vision 动态效果和增强层的画质 |
-| 默认 TrueHD 或 DTS-HD MA | 优先使用同语言的兼容音轨，如 AC-3 或 E-AC-3。如果只有不兼容音轨，或用户明确选中该音轨，就请求服务器只转音频。转换后的 Atmos 或无损音质无法保证 |
-| SRT、WebVTT 与图形字幕 | 直接使用服务器提供的文本字幕。PGS 等图形字幕暂不支持选择，以免自动触发字幕烧录和视频转码 |
-
-回退到其他播放方式时，客户端会固定媒体版本和轨道索引，并恢复播放位置、暂停状态和已载入的字幕。播放报告会使用各次协商返回的 `PlaySessionId`，按顺序结束旧会话并清理 HLS 编码任务。鉴权或连接错误会直接提示。排障时，可以在 Apple「控制台」中按子系统 `app.altriayu.jellume`、类别 `AVPlayer` 过滤，对照 Dart 日志中的 `Jellume tvOS` 协商记录。可用字段包括 NSError 域和错误码链、CoreMedia 错误、实际音视频格式、HLS 变体、分片请求、吞吐、停顿与掉帧。首帧前失败时，轨道和 AccessLog 可能为空。
-
-**播放内核取舍**
-
-原生直接播放的启动和维护成本最低。重新封装需要服务器处理分片，音频转换会额外占用算力；两者都可以保留 HEVC 图像。服务器视频转码对客户端改动小，但会增加首帧等待、服务器负载和画质损失。tvOS 发行包使用系统播放器。第三方 libmpv 内核可以作为未来的备选方案，排在重新封装失败之后、视频转码之前；接入前需要验证 tvOS 二进制、VideoToolbox 硬解、HDR 输出、音轨映射以及与既有会话的交接。mpv 默认采用 GPL，可通过构建配置排除 GPL 专属代码；最终分发义务也取决于所链接的 FFmpeg 组件、源码和重链接安排。[mpv 许可证说明](https://github.com/mpv-player/mpv/blob/master/Copyright) · [FFmpeg 许可证说明](https://ffmpeg.org/legal.html)
-
-Profile 7 的处理依赖服务器识别增强层，并且需要服务器具备移除 Dolby Vision 元数据的位流过滤器。目前采用 HDR10 基础层；如果要生成 Profile 8.1，还必须实际转换 RPU 并移除增强层，只改标签无法完成。[Jellyfin 10.11 编码实现](https://github.com/jellyfin/jellyfin/blob/release-10.11.z/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs) · [Apple HLS 封装与 HDR 规范](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html)
+Apple TV 使用 AVPlayer 播放兼容的 MP4、M4V 和 MOV。遇到 MKV、不兼容的音轨，或 AVPlayer 无法解码的原片时，客户端会改用内置的 MPVKit 1.0.0 解封装和解码。启用硬件加速时，libmpv 会优先使用 VideoToolbox。切换后端时，会恢复媒体版本、播放进度、音轨和已加载的文本字幕。网络和鉴权错误会直接提示。4K 高码率、HDR10 的实际 HDMI 输出、Dolby Vision Profile 7 以及持续播放性能，仍需在真机上验证。[MPVKit 项目](https://github.com/mpvkit/MPVKit/tree/1.0.0)
 
 **如何复核 tvOS 播放**
 
-运行 `flutter test test/tvos_playback_test.dart test/tvos_playback_session_test.dart` 可以检查兼容性矩阵、清单核验、音轨选择、字幕恢复、会话上报顺序和中途取消。原生测试需要带 libx264、libx265 的 FFmpeg、ffprobe、Node.js 和专用 tvOS 模拟器。先在一个终端运行以下命令：
+运行 `flutter test test/tvos_playback_test.dart test/tvos_playback_session_test.dart` 可以检查原画与固定码率协商、音轨选择、字幕恢复、会话清理和取消。原生测试使用 FFmpeg、ffprobe、Node.js 和专用的 tvOS 模拟器。先在一个终端里运行以下命令：
 
 ```sh
 python3 tool/generate_tvos_fixture.py
+bash tool/generate_truehd_fixture.sh
 JELLUME_FIXTURE_PORT=5279 node tool/fixture_server.cjs
 ```
 
 在另一个终端运行 `flutter-tvos drive --driver=test_driver/integration_test.dart --target=integration_test/tvos_avplayer_native_test.dart -d <模拟器ID>`。这项测试会先触发一次 404 来检查原生错误传递，再打开当前设备支持的 fMP4 HLS，检查视频尺寸和续播后的进度。生成器会用 ffprobe 检查 PQ、BT.2020、Mastering Display 和 Content Light Level。加上 `--uhd` 可以额外生成 3840×2160、23.976 fps 的高码率 HDR10 测试片。真机测试时，使用合成媒体库所在的 Jellyfin 地址。
+
+这次在 tvOS 模拟器上，用同一份包含 H.264、TrueHD 和 AC-3 的合成 MKV 分别连接 Jellyfin 10.11.10 和 Emby 4.9.3.0，验证了从原画切到 5 Mbps 再切回原画。两端的播放报告依次是 `DirectPlay`、`Transcode`、`DirectPlay`，服务端编码日志出现在固定码率的 HLS 请求中。在独立的本地解码测试中，也验证了按流索引选轨、暂停和跳转。下面的服务端重封装和基础层数据来自旧版播放策略。
 
 在独立的 Jellyfin 10.11.10 实例上，用 256×144 的双层 Profile 7 MEL 测试流和合成音轨验证了两种情况。自动选择同语言 AC-3 5.1 时，音频原样保留；指定 TrueHD 时，服务器输出 AAC 5.1。两次输出都是 HEVC Main 10、PQ、BT.2020，并保留了 HDR10 静态元数据。259 帧的基础层图像数据和解码后的画面都逐帧吻合。输出里已经没有 Dolby Vision 配置记录和 RPU，但仍留有一部分增强层封装的 NAL 单元。这个结果不足以证明实际蓝光 FEL 在 Apple TV 上的播放效果。[测试码流来源](https://github.com/quietvoid/dovi_tool/tree/41dae646193c12de152333ff5dbc33579cb9ef4a/assets/hevc_tests)
 

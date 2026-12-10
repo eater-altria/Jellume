@@ -1,6 +1,6 @@
 import 'models.dart';
 
-enum TvPlaybackStage { direct, remux, transcode }
+enum TvPlaybackStage { direct, local, transcode }
 
 const _nativeContainers = {'mp4', 'mov', 'm4v'};
 const _nativeAudio = {'aac', 'ac3', 'eac3', 'mp3', 'alac'};
@@ -64,7 +64,7 @@ class TvMediaCompatibility {
       audio.where((s) => s['IsDefault'] == true).firstOrNull ??
       audio.firstOrNull;
   // AVPlayer's initial selection on a static file is independent of Jellyfin's
-  // per-user DefaultAudioStreamIndex. Pin alternate tracks in the HLS request.
+  // per-user DefaultAudioStreamIndex. The local backend can pin either track.
   late final containerAudio =
       audio.where((s) => s['IsDefault'] == true).firstOrNull ??
       audio.firstOrNull;
@@ -120,13 +120,6 @@ class TvMediaCompatibility {
     );
   }
 
-  bool expectsAudioConversion(List<String> codecs) =>
-      convertsAudio ||
-      (chosenAudio != null &&
-          codecs.isNotEmpty &&
-          !codecs.contains('copy') &&
-          !codecs.contains(_field(chosenAudio, 'Codec')));
-
   Json? _chooseAudio() {
     if (preferredIndex != null) {
       final selected = audio
@@ -151,20 +144,6 @@ class TvMediaCompatibility {
     ];
     return ordered.where(tvSupportsNativeAudio).firstOrNull ??
         ordered.firstOrNull;
-  }
-
-  int externalSubtitleIndex(int? selected) {
-    final subtitle = streams
-        .where((s) => s['Type'] == 'Subtitle' && _index(s) == selected)
-        .firstOrNull;
-    return const {
-          'srt',
-          'vtt',
-          'subrip',
-          'webvtt',
-        }.contains(_field(subtitle, 'Codec'))
-        ? selected ?? -1
-        : -1;
   }
 
   bool get playableVideo {
@@ -222,16 +201,16 @@ class TvMediaCompatibility {
   }
 
   TvPlaybackStage get minimumStage {
-    if (!playableVideo) return TvPlaybackStage.transcode;
+    if (!playableVideo) return TvPlaybackStage.local;
     // An hvc1 MP4 can present a single-layer P8 stream as ordinary HEVC.
-    // A Dolby-branded or unknown sample entry needs a compatible fMP4 remux.
+    // Let the local decoder inspect a Dolby-branded or unknown sample entry.
     if (profile7 ||
         baseLayerRange != null && _field(video, 'CodecTag') != 'hvc1' ||
         !_nativeContainers.contains(_field(raw, 'Container')) ||
         object(raw['RequiredHttpHeaders']).isNotEmpty ||
         convertsAudio ||
         audioIndex != _index(containerAudio)) {
-      return TvPlaybackStage.remux;
+      return TvPlaybackStage.local;
     }
     return TvPlaybackStage.direct;
   }
@@ -292,14 +271,11 @@ class TvMediaCompatibility {
 
 Json tvDeviceProfile(
   TvDecoderCapabilities caps,
-  TvPlaybackStage stage,
   int limit,
   TvMediaCompatibility? media,
 ) {
   final codecs = caps.hevc ? 'hevc,h264' : 'h264';
-  final target = stage == TvPlaybackStage.remux ? media?.videoCodec : null;
-  final output =
-      target ?? (caps.hevc && media?.videoCodec != 'h264' ? codecs : 'h264');
+  final output = caps.hevc && media?.videoCodec != 'h264' ? codecs : 'h264';
   Json condition(String property, String value, String comparison) => {
     'Condition': comparison,
     'Property': property,

@@ -1,4 +1,7 @@
 import 'dart:convert';
+
+import 'support/static_media.dart';
+
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -15,7 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('TrueHD direct playback, compatible track and indexed AAC retry', (
+  testWidgets('TrueHD direct playback, local track recovery without server encoding', (
     tester,
   ) async {
     MediaKit.ensureInitialized();
@@ -60,6 +63,8 @@ void main() {
             ],
           }),
         );
+      } else if (request.uri.path == '/Videos/test/stream') {
+        await serveStaticFixture(request, Uri.parse('$base/sample.mkv'));
       } else {
         await request.drain<void>();
         request.response.statusCode = 204;
@@ -80,6 +85,11 @@ void main() {
     app.settings = {...AppState.defaults, 'rememberAudioTrack': false};
     final session = PlaybackSession(
       app: app,
+      // Android test images without a working EGL surface still run the
+      // video decoder and PCM chain with mpv's null video output.
+      videoConfiguration: const bool.fromEnvironment('HEADLESS_AUDIO_TEST')
+          ? const VideoControllerConfiguration(vo: 'null')
+          : null,
       server: server,
       item: MediaItem({'Id': 'test', 'Type': 'Movie'}),
     );
@@ -139,18 +149,14 @@ void main() {
       (t) => t.codec == 'truehd',
     );
     await session.selectAudio(original);
-    await waitForCodec('aac');
-    expect(requests.last['AudioStreamIndex'], 3);
-    expect(requests.last['AllowVideoStreamCopy'], true);
-    expect(requests.last['AllowAudioStreamCopy'], false);
-    expect(session.reportBody()['AudioStreamIndex'], 3);
-    expect(session.audioTrackId, 'server:3');
-    expect(
-      session.lastPosition,
-      greaterThanOrEqualTo(const Duration(seconds: 3)),
-    );
+    for (var i = 0; i < 60 && session.error == null; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(session.error, isA<FormatException>());
+    expect(requests, hasLength(3));
+    expect(requests.every((r) => r['EnableTranscoding'] == false), true);
     await session.selectAudio(
-      session.audioTracks.singleWhere((t) => t.id == 'server:6'),
+      session.audioTracks.singleWhere((t) => t.codec == 'ac3'),
     );
     await waitForCodec('ac3');
     expect(session.transcode, false);

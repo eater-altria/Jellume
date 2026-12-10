@@ -5,6 +5,7 @@ import 'package:media_kit/media_kit.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/playback_quality.dart';
 import '../l10n/strings.dart';
 import '../ui/components.dart';
 import 'session.dart';
@@ -279,20 +280,12 @@ class PlaybackMenus {
             : null,
         onTap: () {
           final position = session.player.state.position;
-          session.open(sourceId: string(source['Id']), position: position);
+          session.selectSource(string(source['Id']), position);
           Navigator.pop(context);
         },
       ),
     const Divider(),
-    for (final rate in [
-      null,
-      80000000,
-      40000000,
-      20000000,
-      10000000,
-      5000000,
-      2000000,
-    ])
+    for (final rate in [null, ...fixedPlaybackBitrates])
       ListTile(
         title: Text(
           rate == null

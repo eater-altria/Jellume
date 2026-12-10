@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'support/static_media.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -97,6 +98,8 @@ void main() {
               'MediaSources': [source],
             }),
           );
+        } else if (route.endsWith('/stream')) {
+          await serveStaticFixture(request, Uri.parse(source['DirectStreamUrl'] as String));
         } else if (route.contains('/Subtitles/') ||
             route.contains('/captions/')) {
           requests.add(request);

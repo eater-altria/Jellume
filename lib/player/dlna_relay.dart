@@ -7,13 +7,13 @@ import '../core/api.dart';
 import '../core/models.dart';
 import 'dlna.dart';
 
-/// Serves only the selected media source to the selected renderer. The TV
-/// receives a temporary capability URL, never the media server credentials.
+/// Serves a single static media version to a loopback player or DLNA renderer.
+/// The consumer receives a temporary URL without media server credentials.
 class DlnaRelay {
   final MediaApi api;
   final Uri source;
   final String mime, extension;
-  final DlnaRenderer renderer;
+  final DlnaRenderer? renderer;
   final _path = const Uuid().v4();
   final _clients = <HttpClient>{};
   final void Function(String)? onDiagnostic;
@@ -26,36 +26,55 @@ class DlnaRelay {
   bool _closed = false;
 
   DlnaRelay(
-    this.api,
-    this.renderer,
+    MediaApi api,
+    DlnaRenderer renderer,
     String itemId,
     Json media, {
+    void Function(String)? onDiagnostic,
+  }) : this._(
+         api,
+         renderer,
+         api.url('/Videos/${Uri.encodeComponent(itemId)}/stream', {
+           'Static': true,
+           'MediaSourceId': media['Id'],
+         }),
+         media,
+         onDiagnostic,
+       );
+
+  DlnaRelay.local(MediaApi api, Uri source, Json media)
+    : this._(api, null, source, media, null);
+
+  DlnaRelay._(
+    this.api,
+    this.renderer,
+    this.source,
+    Json media,
     this.onDiagnostic,
-  }) : source = api.url('/Videos/${Uri.encodeComponent(itemId)}/stream', {
-         'Static': true,
-         'MediaSourceId': media['Id'],
-       }),
-       extension = string(media['Container']).split(',').first.toLowerCase(),
-       mime = switch (string(media['Container'])
-           .split(',')
-           .first
-           .toLowerCase()) {
-         'mp4' || 'm4v' => 'video/mp4',
-         'mkv' => 'video/x-matroska',
-         'ts' || 'm2ts' => 'video/mp2t',
-         'avi' => 'video/x-msvideo',
-         'mov' => 'video/quicktime',
-         'webm' => 'video/webm',
-         'wmv' => 'video/x-ms-wmv',
-         'mpeg' || 'mpg' => 'video/mpeg',
-         _ => 'application/octet-stream',
-       };
+  ) : extension = string(media['Container']).split(',').first.toLowerCase(),
+      mime = switch (string(media['Container'])
+          .split(',')
+          .first
+          .toLowerCase()) {
+        'mp4' || 'm4v' => 'video/mp4',
+        'mkv' => 'video/x-matroska',
+        'ts' || 'm2ts' => 'video/mp2t',
+        'avi' => 'video/x-msvideo',
+        'mov' => 'video/quicktime',
+        'webm' => 'video/webm',
+        'wmv' => 'video/x-ms-wmv',
+        'mpeg' || 'mpg' => 'video/mpeg',
+        _ => 'application/octet-stream',
+      };
 
   String get path =>
       '/$_path/video.${RegExp(r'^[a-z0-9]{1,5}$').hasMatch(extension) ? extension : 'bin'}';
 
   Future<Uri> open() async {
-    final server = await HttpServer.bind(renderer.localAddress, 0);
+    final server = await HttpServer.bind(
+      renderer?.localAddress ?? InternetAddress.loopbackIPv4,
+      0,
+    );
     if (_closed) {
       await server.close(force: true);
       throw const Cancelled();
@@ -76,7 +95,8 @@ class DlnaRelay {
     try {
       if (_closed ||
           incoming.connectionInfo?.remoteAddress.address !=
-              renderer.control.host ||
+              (renderer?.control.host ??
+                  InternetAddress.loopbackIPv4.address) ||
           incoming.uri.hasQuery ||
           !{'GET', 'HEAD'}.contains(incoming.method)) {
         if (!_closed && incoming.uri.path == path) _denied++;
@@ -111,7 +131,14 @@ class DlnaRelay {
       if (_gets + _heads <= 5 || response.statusCode >= 400) {
         onDiagnostic?.call('relay-response $diagnostic');
       }
-      if (!{200, 206, 416}.contains(response.statusCode)) {
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        out.statusCode = response.statusCode;
+        return;
+      }
+      final contentType = response.headers.contentType?.mimeType ?? '';
+      if (!{200, 206, 416}.contains(response.statusCode) ||
+          contentType.contains('mpegurl') ||
+          contentType == 'application/dash+xml') {
         out.statusCode = HttpStatus.badGateway;
         return;
       }
@@ -134,7 +161,9 @@ class DlnaRelay {
           out.headers.contentType?.mimeType == 'application/octet-stream') {
         out.headers.set('Content-Type', mime);
       }
-      out.headers.set('transferMode.dlna.org', 'Streaming');
+      if (renderer != null) {
+        out.headers.set('transferMode.dlna.org', 'Streaming');
+      }
       if (incoming.headers.value('getcontentfeatures.dlna.org') == '1') {
         out.headers.set(
           'contentFeatures.dlna.org',
@@ -181,34 +210,13 @@ class DlnaRelay {
     HttpClient client,
     HttpRequest incoming,
   ) async {
-    var target = source;
-    for (var hop = 0; ; hop++) {
-      final request = await client.openUrl(incoming.method, target);
-      request.followRedirects = false;
-      api.resourceHeaders(target).forEach(request.headers.set);
-      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-      final range = incoming.headers.value('range');
-      if (range != null) request.headers.set('Range', range);
-      final response = await request.close().timeout(
-        const Duration(seconds: 25),
-      );
-      if (!{301, 302, 303, 307, 308}.contains(response.statusCode)) {
-        return response;
-      }
-      final location = response.headers.value(HttpHeaders.locationHeader);
-      final next = location == null ? null : target.resolve(location);
-      // Never forward server credentials to a URL on another origin.
-      if (hop >= 3 ||
-          next == null ||
-          next.scheme != source.scheme ||
-          next.host != source.host ||
-          next.port != source.port ||
-          next.userInfo.isNotEmpty) {
-        return response;
-      }
-      await response.drain<void>().timeout(const Duration(seconds: 5));
-      target = next;
-    }
+    final request = await client.openUrl(incoming.method, source);
+    request.followRedirects = false;
+    api.resourceHeaders(source).forEach(request.headers.set);
+    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+    final range = incoming.headers.value('range');
+    if (range != null) request.headers.set('Range', range);
+    return request.close().timeout(const Duration(seconds: 25));
   }
 
   void close() {

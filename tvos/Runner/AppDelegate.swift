@@ -13,6 +13,7 @@ import video_player_tvos
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    LocalPlayback().register(engineBridge.applicationRegistrar)
     let messenger = engineBridge.applicationRegistrar.messenger()
     let videoPlugin = engineBridge.pluginRegistry.valuePublished(byPlugin: "VideoPlayerPlugin") as? VideoPlayerPlugin
     PlaybackDiagnostics(plugin: videoPlugin).register(with: messenger)

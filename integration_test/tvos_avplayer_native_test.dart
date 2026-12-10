@@ -68,6 +68,47 @@ void main() {
       );
       await player.pause();
       await tester.pumpWidget(const SizedBox.shrink());
+      await player.stop();
     },
+    semanticsEnabled: false,
   );
+  testWidgets('local libmpv opens MKV and selects an embedded TrueHD track', (
+    tester,
+  ) async {
+    final player = AppleTvPlayer(configuration: const PlayerConfiguration())
+      ..useLocalDecoder = true;
+    addTearDown(player.dispose);
+    await player.open(
+      Media(
+        'http://127.0.0.1:5279/fixture/truehd/sample.mkv',
+        start: const Duration(seconds: 2),
+      ),
+      play: false,
+    );
+    expect(player.localAudioTracks.keys, containsAll([1, 2]));
+    await player.setAudioTrack(player.localAudioTracks[1]!);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: player.video(BoxFit.contain),
+      ),
+    );
+    await player.play();
+    final deadline = DateTime.now().add(const Duration(seconds: 12));
+    while (player.state.position < const Duration(seconds: 3) &&
+        DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      player.state.position,
+      greaterThanOrEqualTo(const Duration(seconds: 3)),
+    );
+    expect(player.state.width, 160);
+    await player.pause();
+    await player.seek(const Duration(seconds: 10));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(player.state.position.inSeconds, greaterThanOrEqualTo(9));
+    expect(player.state.playing, false);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

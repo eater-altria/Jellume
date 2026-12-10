@@ -4,11 +4,9 @@ import 'tvos_media_compatibility.dart' show tvAudioLanguage;
 /// mpv numbers embedded audio tracks from 1. PlaybackInfo uses container-wide
 /// stream indices, which can include video, subtitles and attachments.
 class TrueHdRecovery {
-  final int serverIndex;
-  final String videoCodec;
   final String? alternateTrack;
 
-  const TrueHdRecovery(this.serverIndex, this.videoCodec, this.alternateTrack);
+  const TrueHdRecovery(this.alternateTrack);
 
   static TrueHdRecovery? forTrack(
     Json source,
@@ -50,45 +48,6 @@ class TrueHdRecovery {
                   caseSensitive: false,
                 ).hasMatch(title);
           });
-    final video = streams
-        .where((s) => s['Type'] == 'Video' && s['IsAttachedPic'] != true)
-        .firstOrNull;
-    return TrueHdRecovery(
-      selected['Index'] as int,
-      string(video?['Codec']).toLowerCase(),
-      alternate < 0 ? null : '${alternate + 1}',
-    );
-  }
-
-  // FFmpeg 6 can seek to EOF in fMP4 HLS when reopening at a nonzero
-  // position. Use MPEG-TS for AVC/HEVC, both of which can be copied into it.
-  String get segmentContainer =>
-      const {'h264', 'hevc'}.contains(videoCodec) ? 'ts' : 'mp4';
-
-  bool accepts(Uri uri) {
-    if (!uri.path.toLowerCase().endsWith('.m3u8') || videoCodec.isEmpty) {
-      return false;
-    }
-    final q = {
-      for (final pair in uri.queryParameters.entries)
-        pair.key.toLowerCase(): pair.value.toLowerCase(),
-    };
-    final video = q['videocodec'];
-    final reasons = (q['transcodereasons'] ?? '')
-        .split(',')
-        .where((s) => s.isNotEmpty);
-    return q['audiostreamindex'] == '$serverIndex' &&
-        q['audiocodec'] == 'aac' &&
-        (video == videoCodec || video == 'copy') &&
-        q['allowvideostreamcopy'] != 'false' &&
-        q['enableautostreamcopy'] != 'false' &&
-        !(q['subtitlemethod'] == 'encode' &&
-            (int.tryParse(q['subtitlestreamindex'] ?? '') ?? -1) >= 0) &&
-        reasons.every(
-          (s) =>
-              s.startsWith('audio') ||
-              s == 'containernotsupported' ||
-              (s == 'directplayerror' && q['allowaudiostreamcopy'] == 'false'),
-        );
+    return TrueHdRecovery(alternate < 0 ? null : '${alternate + 1}');
   }
 }

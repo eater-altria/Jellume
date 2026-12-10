@@ -537,6 +537,14 @@ const messageCatalog = <String, List<String>>{
   '封装': ['Container', '封裝', 'コンテナ'],
   '大小': ['Size', '大小', 'サイズ'],
   '码率': ['Bitrate', '位元率', 'ビットレート'],
+  '默认码率': ['Default bitrate', '預設位元率', 'デフォルトのビットレート'],
+  '原画': ['Original quality', '原始畫質', 'オリジナル画質'],
+  '蜂窝流量': ['Cellular data', '行動數據', 'モバイルデータ通信'],
+  '打开视频时使用当前网络的默认码率。服务器允许当前账号进行视频转码时，固定码率才会生效。': [
+    'When you open a video, the app uses the default bitrate for the active network. Fixed bitrates apply only when the server allows your account to transcode video.',
+    '開啟影片時使用目前網路的預設位元率。伺服器允許目前帳號進行影片轉碼時，固定位元率才會生效。',
+    '動画を開くと、使用中のネットワークのデフォルトのビットレートが適用されます。固定ビットレートは、サーバーが現在のアカウントに動画のトランスコードを許可している場合にのみ適用されます。',
+  ],
   '协议': ['Protocol', '協定', 'プロトコル'],
   '视频': ['Video', '影片', '映像'],
   '音频': ['Audio', '音訊', '音声'],
@@ -951,15 +959,20 @@ const messageCatalog = <String, List<String>>{
     '伺服器未傳回可用的媒體版本',
     'サーバーから再生可能なメディアバージョンが返されませんでした',
   ],
-  '服务器无法提供兼容的 Apple TV 播放流，请检查播放权限和 HLS 封装': [
-    'The server could not provide a compatible Apple TV stream. Check playback permissions and the HLS format.',
-    '伺服器無法提供相容的 Apple TV 播放串流，請檢查播放權限和 HLS 封裝',
-    'Apple TV 対応のストリームを取得できません。再生権限と HLS 形式を確認してください',
+  '服务器未提供可直接播放的原片，请更换媒体版本或手动选择固定码率': [
+    'The original file is unavailable. Choose another version or select a fixed bitrate.',
+    '伺服器未提供可直接播放的原片，請更換媒體版本或手動選擇固定位元率',
+    'オリジナルを取得できません。別のバージョンまたは固定ビットレートを選んでください。',
   ],
-  '服务器无法仅转换 TrueHD 音轨，请选择其他音轨': [
-    'The server cannot convert just the TrueHD audio. Choose another audio track.',
-    '伺服器無法單獨轉換 TrueHD 音軌，請選擇其他音軌',
-    'サーバーで TrueHD 音声のみを変換できません。別の音声トラックを選択してください',
+  '本机无法播放这个媒体版本，请更换版本或手动选择固定码率': [
+    'This device cannot play this version. Choose another version or select a fixed bitrate.',
+    '此裝置無法播放這個媒體版本，請更換版本或手動選擇固定位元率',
+    'この端末では再生できません。別のバージョンまたは固定ビットレートを選んでください。',
+  ],
+  '当前设备无法解码所选 TrueHD 音轨，请更换音轨或手动选择固定码率': [
+    'This device cannot decode the selected TrueHD track. Choose another track or select a fixed bitrate.',
+    '此裝置無法解碼所選 TrueHD 音軌，請更換音軌或手動選擇固定位元率',
+    '選択した TrueHD 音声をデコードできません。別の音声または固定ビットレートを選んでください。',
   ],
   '服务器无法提供所选码率，请检查转码权限': [
     'Server cannot provide this bitrate. Check transcoding permissions',

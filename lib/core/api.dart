@@ -204,6 +204,15 @@ class MediaApi {
     return result;
   }
 
+  Future<bool> allowsVideoTranscoding(RequestScope scope) async {
+    if (server.userId.isEmpty || server.token.isEmpty) return false;
+    final user = object(await get('/Users/$uid', scope: scope));
+    return identical(
+      object(user['Policy'])['EnableVideoPlaybackTranscoding'],
+      true,
+    );
+  }
+
   Future<MediaPage> views(RequestScope scope) async => MediaPage.parse(
     await get(
       '/Users/$uid/Views',

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'support/static_media.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -85,6 +86,8 @@ void main() {
             ],
           }),
         );
+      } else if (request.uri.path == '/Videos/pgs-item/stream') {
+        await serveStaticFixture(request, Uri.parse('$base/sample.mkv'));
       } else {
         await request.drain<void>();
         request.response.statusCode = 204;

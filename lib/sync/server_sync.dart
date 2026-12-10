@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/playback_quality.dart';
 
 const syncFormat = 'myjellyfinclient-servers';
 const syncLimit = 2 * 1024 * 1024;
@@ -52,7 +53,13 @@ Json validateSettings(Object? value) {
     if (!value.containsKey(entry.key)) continue;
     final raw = value[entry.key];
     final fallback = entry.value;
-    if (fallback is bool) {
+    if (entry.key == defaultWifiBitrateSetting ||
+        entry.key == defaultCellularBitrateSetting) {
+      if (raw is! int || (raw != 0 && !fixedPlaybackBitrates.contains(raw))) {
+        throw const FormatException('同步设置无效');
+      }
+      result[entry.key] = raw;
+    } else if (fallback is bool) {
       if (raw is! bool) throw const FormatException('同步设置无效');
       result[entry.key] = raw;
     } else if (fallback is String) {

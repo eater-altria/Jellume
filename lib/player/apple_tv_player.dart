@@ -13,6 +13,12 @@ import '../core/http_transport.dart';
 class AppleTvPlayer extends PlatformPlayer {
   AppleTvPlayer({required super.configuration});
 
+  bool useLocalDecoder = false, preferHardware = true;
+  static int _nextLocalId = 0;
+  static const _mpv = MethodChannel('app.altriayu.jellume/mpv');
+  int? _localId;
+  Timer? _localTimer;
+  final localAudioTracks = <int, AudioTrack>{};
   av.VideoPlayerController? _controller;
   static const _channel = MethodChannel('app.altriayu.jellume/tvos_playback');
   void Function(String)? onDiagnostic;
@@ -114,6 +120,7 @@ class AppleTvPlayer extends PlatformPlayer {
     if (playable is! Media) throw ArgumentError.value(playable);
     await stop();
     playbackRequested = play;
+    if (useLocalDecoder) return _openLocal(playable, play);
     final controller = av.VideoPlayerController.networkUrl(
       Uri.parse(playable.uri),
       viewType: av.VideoViewType.platformView,
@@ -156,6 +163,112 @@ class AppleTvPlayer extends PlatformPlayer {
     } finally {
       _cancelOpening = null;
     }
+  }
+
+  Future<void> _localControl(String method, Object value) => AppleTvPlayer._mpv
+      .invokeMethod<void>(method, {'id': _localId, 'value': '$value'});
+
+  Future<void> _openLocal(Media media, bool play) async {
+    final id = _localId = ++AppleTvPlayer._nextLocalId;
+    final cancel = _cancelOpening = Completer<void>();
+    Future<void> load() async {
+      await AppleTvPlayer._mpv.invokeMethod<void>('open', {
+        'id': id,
+        'uri': media.uri,
+        'hardware': preferHardware,
+        'start': (media.start ?? Duration.zero).inMicroseconds / 1e6,
+      });
+      while (_localId == id && !cancel.isCompleted) {
+        if (await _readLocalState(id)) break;
+        await Future<void>.delayed(const Duration(milliseconds: 75));
+      }
+      if (_localId != id || cancel.isCompleted) throw const Cancelled();
+      final raw = await AppleTvPlayer._mpv.invokeListMethod<dynamic>('tracks', {
+        'id': id,
+      });
+      if (_localId != id || cancel.isCompleted) throw const Cancelled();
+      final subs = [SubtitleTrack.no()];
+      for (final t in (raw ?? []).whereType<Map>()) {
+        final trackId = t['id'] as String;
+        final title = t['title'] as String?;
+        final language = t['language'] as String?;
+        if (t['type'] == 'audio') {
+          localAudioTracks[t['ffIndex'] as int] = AudioTrack(
+            trackId,
+            title,
+            language,
+          );
+        } else if (t['type'] == 'sub') {
+          subs.add(
+            SubtitleTrack(
+              trackId,
+              title,
+              language,
+              codec: t['codec'] as String?,
+            ),
+          );
+        }
+      }
+      state = state.copyWith(
+        tracks: Tracks(audio: localAudioTracks.values.toList(), subtitle: subs),
+      );
+      tracksController.add(state.tracks);
+      await _localControl('speed', _rate);
+      await _localControl('volume', _volume);
+      if (play) await this.play();
+      if (_localId != id || cancel.isCompleted) throw const Cancelled();
+      var polling = false;
+      _localTimer = Timer.periodic(const Duration(milliseconds: 250), (
+        timer,
+      ) async {
+        if (polling) return;
+        polling = true;
+        try {
+          await _readLocalState(id);
+        } catch (_) {
+          timer.cancel();
+          if (_localId == id) onTerminalError?.call(null);
+        } finally {
+          polling = false;
+        }
+      });
+    }
+
+    try {
+      await Future.any([
+        load().timeout(const Duration(seconds: 25)),
+        cancel.future.then<void>((_) => throw const Cancelled()),
+      ]);
+    } catch (_) {
+      await stop();
+      if (cancel.isCompleted) throw const Cancelled();
+      throw const FormatException('本机无法播放这个媒体版本，请更换版本或手动选择固定码率');
+    } finally {
+      _cancelOpening = null;
+    }
+  }
+
+  Future<bool> _readLocalState(int id) async {
+    final data = await AppleTvPlayer._mpv.invokeMapMethod<String, dynamic>(
+      'status',
+      {'id': id},
+    );
+    if (_localId != id || data == null || data['ready'] != true) return false;
+    Duration time(String key) =>
+        Duration(microseconds: ((data[key] as num) * 1e6).round());
+    final old = state;
+    state = state.copyWith(
+      position: time('position'),
+      duration: time('duration'),
+      playing: data['paused'] == false && data['completed'] != true,
+      completed: data['completed'] == true,
+      buffering: data['buffering'] == true,
+      buffer: time('buffer'),
+      width: (data['width'] as num).toInt(),
+      height: (data['height'] as num).toInt(),
+    );
+    _publishChanges(old);
+    return true;
   }
 
   Future<void> _loadAudioTracks(av.VideoPlayerController controller) async {
@@ -212,6 +325,10 @@ class AppleTvPlayer extends PlatformPlayer {
       width: value.size.width.round(),
       height: value.size.height.round(),
     );
+    _publishChanges(previous);
+  }
+
+  void _publishChanges(PlayerState previous) {
     if (state.position != previous.position) {
       positionController.add(state.position);
     }
@@ -233,12 +350,14 @@ class AppleTvPlayer extends PlatformPlayer {
   @override
   Future<void> play() async {
     playbackRequested = true;
+    if (_localId != null) return _localControl('pause', 'no');
     await _controller?.play();
   }
 
   @override
   Future<void> pause() async {
     playbackRequested = false;
+    if (_localId != null) return _localControl('pause', 'yes');
     await _controller?.pause();
   }
 
@@ -246,10 +365,16 @@ class AppleTvPlayer extends PlatformPlayer {
   Future<void> playOrPause() => state.playing ? pause() : play();
 
   @override
-  Future<void> seek(Duration duration) async => _controller?.seekTo(duration);
+  Future<void> seek(Duration duration) async {
+    if (_localId != null) {
+      return _localControl('seek', duration.inMicroseconds / 1e6);
+    }
+    await _controller?.seekTo(duration);
+  }
 
   @override
   Future<void> setRate(double rate) async {
+    if (_localId != null) await _localControl('speed', rate);
     await _controller?.setPlaybackSpeed(rate);
     _rate = rate;
     state = state.copyWith(rate: rate);
@@ -258,6 +383,7 @@ class AppleTvPlayer extends PlatformPlayer {
 
   @override
   Future<void> setVolume(double volume) async {
+    if (_localId != null) await _localControl('volume', volume);
     await _controller?.setVolume(volume / 100);
     _volume = volume;
     state = state.copyWith(volume: volume);
@@ -266,6 +392,12 @@ class AppleTvPlayer extends PlatformPlayer {
 
   @override
   Future<void> setAudioTrack(AudioTrack track) async {
+    if (_localId != null) {
+      await _localControl('aid', track.id);
+      state = state.copyWith(track: state.track.copyWith(audio: track));
+      trackController.add(state.track);
+      return;
+    }
     final controller = _controller;
     if (controller == null || !track.id.startsWith('av:')) return;
     await controller.selectAudioTrack(track.id.substring(3));
@@ -276,6 +408,26 @@ class AppleTvPlayer extends PlatformPlayer {
 
   @override
   Future<void> setSubtitleTrack(SubtitleTrack track) async {
+    if (_localId != null) {
+      if (track.uri) {
+        await _localControl('subtitle', File.fromUri(Uri.parse(track.id)).path);
+      } else {
+        await _localControl('sid', track.id);
+      }
+      state = state.copyWith(
+        track: state.track.copyWith(subtitle: track),
+        tracks: Tracks(
+          audio: state.tracks.audio,
+          subtitle: [
+            ...state.tracks.subtitle,
+            if (track.uri && !state.tracks.subtitle.contains(track)) track,
+          ],
+        ),
+      );
+      tracksController.add(state.tracks);
+      trackController.add(state.track);
+      return;
+    }
     final controller = _controller;
     if (controller == null) return;
     av.ClosedCaptionFile? captions;
@@ -308,6 +460,26 @@ class AppleTvPlayer extends PlatformPlayer {
   }
 
   Widget video(BoxFit fit) {
+    final id = _localId;
+    if (id != null) {
+      return ClipRect(
+        child: FittedBox(
+          fit: fit,
+          child: SizedBox(
+            width: (state.width ?? 0) > 0 ? state.width!.toDouble() : 1920,
+            height: (state.height ?? 0) > 0 ? state.height!.toDouble() : 1080,
+            child: IgnorePointer(
+              child: UiKitView(
+                key: ValueKey(id),
+                viewType: 'app.altriayu.jellume/mpv-view',
+                creationParams: id,
+                creationParamsCodec: const StandardMessageCodec(),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
       return const SizedBox.shrink();
@@ -346,6 +518,14 @@ class AppleTvPlayer extends PlatformPlayer {
 
   @override
   Future<void> stop() async {
+    final localId = _localId;
+    if (localId != null) {
+      _localId = null;
+      _localTimer?.cancel();
+      localAudioTracks.clear();
+      state = PlayerState(rate: _rate, volume: _volume);
+      await _mpv.invokeMethod<void>('close', {'id': localId});
+    }
     final controller = _controller;
     if (controller == null) return;
     _controller = null;

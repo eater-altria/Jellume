@@ -108,6 +108,10 @@ class _Player extends AppleTvPlayer {
     final media = playable as Media;
     starts.add((position: media.start, play: play));
     if (failOpen) throw const FormatException('decode failed');
+    localAudioTracks.addAll({
+      2: AudioTrack('1', 'English', 'eng'),
+      7: AudioTrack('2', 'Japanese', 'jpn'),
+    });
     playbackRequested = play;
     state = PlayerState(
       duration: const Duration(minutes: 10),
@@ -181,7 +185,7 @@ void main() {
     await drain();
     expect(session.ready, isTrue);
     expect(session.error, isNull);
-    expect(session.reportBody()['PlayMethod'], 'DirectStream');
+    expect(session.reportBody()['PlayMethod'], 'DirectPlay');
     expect(player.starts.last, (
       position: const Duration(seconds: 37),
       play: false,
@@ -200,11 +204,8 @@ void main() {
     ]);
     expect(reports.last.values['PositionTicks'], 370000000);
     await session.stop();
-    expect(api.events.last.path, '/Videos/ActiveEncodings');
-    expect(api.events.last.values, {
-      'DeviceId': fixtureServer.deviceId,
-      'PlaySessionId': 's2',
-    });
+    expect(api.events.last.path, '/Sessions/Playing/Stopped');
+    expect(api.events.any((e) => e.path == '/Videos/ActiveEncodings'), false);
     expect(await File.fromUri(Uri.parse(local)).exists(), isFalse);
   });
 
@@ -215,13 +216,9 @@ void main() {
       await session.open();
       expect(session.ready, isFalse);
       expect(session.error, isA<FormatException>());
-      expect(player.starts, hasLength(3));
+      expect(player.starts, hasLength(2));
       await session.stop();
-      expect(
-        api.events.map((e) => e.path),
-        List.filled(2, '/Videos/ActiveEncodings'),
-      );
-      expect(api.events.map((e) => e.values['PlaySessionId']), ['s2', 's3']);
+      expect(api.events, isEmpty);
     },
   );
 
@@ -269,34 +266,53 @@ void main() {
     await drain();
     expect(session.ready, true);
     expect(session.reportBody()['AudioStreamIndex'], 7);
-    expect(session.reportBody()['PlayMethod'], 'DirectStream');
+    expect(session.reportBody()['PlayMethod'], 'DirectPlay');
   });
 
-  test('server-indexed audio survives remux and encoder fallback', () async {
-    final streams = api.source['MediaStreams'] as List;
-    streams.add({
-      'Index': 7,
-      'Type': 'Audio',
-      'Codec': 'truehd',
-      'Language': 'jpn',
-      'Channels': 8,
-    });
-    await session.open();
-    expect(session.ready, isTrue);
-    final choice = session.audioTracks.singleWhere((t) => t.id == 'server:7');
-    await session.selectAudio(choice);
-    expect(session.audioTrackId, 'server:7');
-    expect(session.reportBody()['AudioStreamIndex'], 7);
-    expect(session.reportBody()['PlayMethod'], 'Transcode');
-    await session.seek(const Duration(seconds: 103));
-    player.onTerminalError!(null);
-    await drain();
-    expect(session.ready, isTrue);
-    expect(session.audioTrackId, 'server:7');
-    expect(session.reportBody()['AudioStreamIndex'], 7);
-    expect(session.reportBody()['PositionTicks'], 1030000000);
-    expect(player.starts.last.position, const Duration(seconds: 103));
-  });
+  test(
+    'local decoder failure terminates with the selected audio and position',
+    () async {
+      final streams = api.source['MediaStreams'] as List;
+      streams.add({
+        'Index': 7,
+        'Type': 'Audio',
+        'Codec': 'truehd',
+        'Language': 'jpn',
+        'Channels': 8,
+      });
+      await session.open();
+      expect(session.ready, isTrue);
+      final choice = session.audioTracks.singleWhere((t) => t.id == 'server:7');
+      await session.selectAudio(choice);
+      expect(session.audioTrackId, 'server:7');
+      expect(session.reportBody()['AudioStreamIndex'], 7);
+      expect(session.reportBody()['PlayMethod'], 'DirectPlay');
+      await session.seek(const Duration(seconds: 103));
+      player.onTerminalError!(null);
+      await drain();
+      expect(session.ready, false);
+      expect(session.error, isA<FormatException>());
+      expect(api.negotiations, 2);
+      expect(session.lastPosition, const Duration(seconds: 103));
+    },
+  );
+
+  test(
+    'switching from a fixed bitrate to original retires the encoder once',
+    () async {
+      await session.open(maxBitrate: 5000000);
+      expect(session.reportBody()['PlayMethod'], 'Transcode');
+      await session.open();
+      expect(session.reportBody()['PlayMethod'], 'DirectPlay');
+      await session.stop();
+      expect(
+        api.events
+            .where((e) => e.path.endsWith('ActiveEncodings'))
+            .map((e) => e.values['PlaySessionId']),
+        ['s1'],
+      );
+    },
+  );
 
   test(
     'network and authorization failures stop at the current route',

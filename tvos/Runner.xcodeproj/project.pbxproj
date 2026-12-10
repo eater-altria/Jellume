@@ -7,7 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BB0022001100000000000001 /* MPVKit in Frameworks */ = {isa = PBXBuildFile; productRef = BB0022001100000000000002 /* MPVKit */; };
 		7D4056E2928AA34CC442C973 /* AVKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7D4056E2928AA34CC442C972 /* AVKit.framework */; };
+		CDA699003AFE00110000C971 /* LocalPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDA699003AFE00110000C970 /* LocalPlayback.swift */; };
 		7D4056E2928AA34CC442C971 /* PlaybackDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D4056E2928AA34CC442C970 /* PlaybackDiagnostics.swift */; };
 		14015DB72488A44A5EF1E13F /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1AA9B58F428A3ED92DDABBF /* Pods_Runner.framework */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
@@ -51,6 +53,7 @@
 
 /* Begin PBXFileReference section */
 		7D4056E2928AA34CC442C972 /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
+		CDA699003AFE00110000C970 /* LocalPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPlayback.swift; sourceTree = "<group>"; };
 		7D4056E2928AA34CC442C970 /* PlaybackDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackDiagnostics.swift; sourceTree = "<group>"; };
 		1177849EDE8D8890BFD06D03 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
@@ -94,6 +97,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BB0022001100000000000001 /* MPVKit in Frameworks */,
 				AAF20000000000000000F00D /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
 				7D4056E2928AA34CC442C973 /* AVKit.framework in Frameworks */,
 				14015DB72488A44A5EF1E13F /* Pods_Runner.framework in Frameworks */,
@@ -151,6 +155,7 @@
 			isa = PBXGroup;
 			children = (
 				97C146FA1CF9000082B4168C /* AppDelegate.swift */,
+				CDA699003AFE00110000C970 /* LocalPlayback.swift */,
 				7D4056E2928AA34CC442C970 /* PlaybackDiagnostics.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				AAA000000000000000000003 /* Runner-Bridging-Header.h */,
@@ -237,6 +242,7 @@
 			);
 			name = Runner;
 			packageProductDependencies = (
+				BB0022001100000000000002 /* MPVKit */,
 				AAF30000000000000000F00D /* FlutterGeneratedPluginSwiftPackage */,
 			);
 			productName = Runner;
@@ -286,6 +292,7 @@
 			);
 			mainGroup = 97C146E51CF9000082B4168C;
 			packageReferences = (
+				BB0022001100000000000003 /* MPVKit */,
 				AAF40000000000000000F00D /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */,
 			);
 			productRefGroup = 97C146EF1CF9000082B41690 /* Products */;
@@ -442,6 +449,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				97C146FB1CF9000082B4168C /* AppDelegate.swift in Sources */,
+				CDA699003AFE00110000C971 /* LocalPlayback.swift in Sources */,
 				7D4056E2928AA34CC442C971 /* PlaybackDiagnostics.swift in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
@@ -820,7 +828,12 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		BB0022001100000000000003 /* MPVKit */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/mpvkit/MPVKit.git"; requirement = {kind = exactVersion; version = 1.0.0; }; };
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		BB0022001100000000000002 /* MPVKit */ = {isa = XCSwiftPackageProductDependency; package = BB0022001100000000000003 /* MPVKit */; productName = MPVKit; };
 		AAF30000000000000000F00D /* FlutterGeneratedPluginSwiftPackage */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = FlutterGeneratedPluginSwiftPackage;

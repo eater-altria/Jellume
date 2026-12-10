@@ -211,18 +211,14 @@ void main() {
     expect(request.uri.queryParameters['MediaSourceId'], 'source-2');
     expect(request.headers.value('x-emby-token'), 'fixture-secret');
     expect(request.headers.value('range'), 'bytes=1-2');
-    redirect = '/same-origin-media';
-    expect((await http.get(url, headers: {'Range': 'bytes=1-2'})).bodyBytes, [
-      1,
-      2,
-    ]);
-    expect(seen.last.headers.value('x-emby-token'), 'fixture-secret');
-    expect(seen.last.headers.value('range'), 'bytes=1-2');
+    redirect = '/Videos/movie/master.m3u8';
+    expect((await http.get(url)).statusCode, 502);
+    expect(seen.last.uri.path, '/proxy/Videos/movie/stream');
     redirect = 'http://other.invalid/never-forward';
     final rejected = await http.get(url);
     expect(rejected.statusCode, 502);
     expect(rejected.headers['location'], isNull);
-    expect(seen.length, 5);
+    expect(seen.length, 4);
     relay.close();
     await expectLater(http.get(url), throwsA(isA<http.ClientException>()));
   });

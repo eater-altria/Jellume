@@ -1,14 +1,17 @@
 import Flutter
+import Network
 import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
   private var exportResult: FlutterResult?
   private var batteryStreamHandler: BatteryStreamHandler?
+  private let playbackNetworkMonitor = NWPathMonitor()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    playbackNetworkMonitor.start(queue: DispatchQueue(label: "app.altriayu.jellume.playback_network"))
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -34,6 +37,14 @@ import UIKit
                                             binaryMessenger: engineBridge.applicationRegistrar.messenger())
     cloudChannel.setMethodCallHandler { call, result in
       Task { @MainActor in CloudBackup.handle(call, result: result) }
+    }
+    let networkChannel = FlutterMethodChannel(
+      name: "app.altriayu.jellume/playback_network",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    networkChannel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "activeTransport" else { result(FlutterMethodNotImplemented); return }
+      result(self?.activePlaybackTransport())
     }
     let storageChannel = FlutterMethodChannel(name: "app.altriayu.jellume/storage",
                                               binaryMessenger: engineBridge.applicationRegistrar.messenger())
@@ -76,6 +87,18 @@ import UIKit
       }
     }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+  }
+
+  private func activePlaybackTransport() -> String? {
+    let path = playbackNetworkMonitor.currentPath
+    guard path.status == .satisfied,
+          !path.usesInterfaceType(.wiredEthernet),
+          !path.usesInterfaceType(.other) else { return nil }
+    let wifi = path.usesInterfaceType(.wifi)
+    let cellular = path.usesInterfaceType(.cellular)
+    if wifi && !cellular { return "wifi" }
+    if cellular && !wifi { return "cellular" }
+    return nil
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {

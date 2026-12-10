@@ -35,39 +35,13 @@ void main() {
     () {
       final route = TrueHdRecovery.forTrack(source, 'auto', explicit: false)!;
       expect(route.alternateTrack, '4');
-      expect(route.serverIndex, 2);
       expect(TrueHdRecovery.forTrack(source, 'no', explicit: true), isNull);
       expect(TrueHdRecovery.forTrack(source, '2', explicit: true), isNull);
     },
   );
 
-  test('explicit TrueHD selection only accepts compatible indexed AAC HLS', () {
+  test('explicit TrueHD selection never substitutes another track', () {
     final route = TrueHdRecovery.forTrack(source, '1', explicit: true)!;
     expect(route.alternateTrack, isNull);
-    const base =
-        'https://example.test/media/master.m3u8?AudioStreamIndex=2&AudioCodec=aac&VideoCodec=hevc';
-    expect(
-      route.accepts(Uri.parse('$base&TranscodeReasons=AudioCodecNotSupported')),
-      isTrue,
-    );
-    // Jellyfin 10.11 uses DirectPlayError when direct play is disabled.
-    expect(
-      route.accepts(
-        Uri.parse(
-          '$base&TranscodeReasons=DirectPlayError&allowAudioStreamCopy=false',
-        ),
-      ),
-      isTrue,
-    );
-    for (final url in [
-      base.replaceFirst('Index=2', 'Index=1'),
-      base.replaceFirst('aac', 'copy'),
-      base.replaceFirst('hevc', 'h264'),
-      '$base&AllowVideoStreamCopy=false',
-      '$base&SubtitleStreamIndex=3&SubtitleMethod=Encode',
-      '$base&TranscodeReasons=VideoProfileNotSupported',
-    ]) {
-      expect(route.accepts(Uri.parse(url)), isFalse, reason: url);
-    }
   });
 }
