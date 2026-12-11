@@ -69,8 +69,8 @@ class MainActivity : FlutterActivity() {
         val manager = getSystemService(ConnectivityManager::class.java) ?: return null
         val network = manager.activeNetwork ?: return null
         val capabilities = manager.getNetworkCapabilities(network) ?: return null
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return null
+        // Android can report the underlying Wi-Fi or cellular transport alongside VPN.
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return null
         val wifi = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
         val cellular = capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
         return when {

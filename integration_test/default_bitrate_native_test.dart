@@ -137,7 +137,7 @@ void main() {
       ..settings = {
         ...AppState.defaults,
         defaultWifiBitrateSetting: 40000000,
-        defaultCellularBitrateSetting: 2000000,
+        defaultCellularBitrateSetting: 5000000,
         'autoHideControlsSeconds': 0,
         'language': 'zh-Hans',
       };
@@ -215,6 +215,7 @@ void main() {
       );
       expect(attempt.body['EnableTranscoding'], bitrate != null);
       expect(session().bitrate, bitrate);
+      expect(session().transcode, bitrate != null);
       if (bitrate == null) {
         for (var i = 0; i < 60 && !staticItems.contains(id); i++) {
           await tester.pump(const Duration(milliseconds: 100));
@@ -240,7 +241,7 @@ void main() {
       await start(account('allow'), item('native-network'));
       await expectQuality(
         'native-network',
-        expectedTransport == 'cellular' ? 2000000 : 40000000,
+        expectedTransport == 'cellular' ? 5000000 : 40000000,
       );
       expect(users, ['/proxy/Users/allow']);
       return;
@@ -250,7 +251,7 @@ void main() {
     final next = item('next');
     await start(account('allow'), first, queue: [first, next]);
     expect(attempts, hasLength(1));
-    await expectQuality('first', 2000000);
+    await expectQuality('first', 5000000);
     expect(users, ['/proxy/Users/allow']);
     expect(policyTokens, ['token-allow']);
     expect(snapshots, 1);
@@ -265,7 +266,7 @@ void main() {
       find.ancestor(of: find.text(text), matching: find.byType(ListTile)).first,
     );
     expect(
-      (qualityRow('2 Mbps · 服务器转码').trailing as Icon).icon,
+      (qualityRow('5 Mbps · 服务器转码').trailing as Icon).icon,
       CupertinoIcons.checkmark,
     );
     expect(qualityRow('原画 · 直接播放').trailing, isNull);
@@ -302,9 +303,9 @@ void main() {
     await expectQuality('next', 40000000);
     expect(snapshots, 2);
 
-    await session().open(maxBitrate: 5000000);
+    await session().open(maxBitrate: 2000000);
     await waitReady();
-    await expectQuality('next', 5000000);
+    await expectQuality('next', 2000000);
     await session().open();
     await waitReady();
     await expectQuality('next', null);
@@ -323,8 +324,8 @@ void main() {
       expect(policyTokens.last, 'token-$user');
     }
     await start(account('allow', emby: true), item('emby-allowed'));
-    await expectQuality('emby-allowed', 2000000);
-    expect(attempts.last.embyBitrate, '2000000');
+    await expectQuality('emby-allowed', 5000000);
+    expect(attempts.last.embyBitrate, '5000000');
     expect(users.last, '/proxy/emby/Users/allow');
 
     network = null;
