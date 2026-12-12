@@ -173,6 +173,25 @@ void main() {
     app.dispose();
   });
 
+  test(
+    'tvOS local decoder uses independent cache limits on each open',
+    () async {
+      api.source['Container'] = 'mkv';
+      app.settings[tvForwardCacheSetting] = 91;
+      app.settings[tvBackCacheSetting] = 12;
+      await session.open();
+      expect(player.useLocalDecoder, isTrue);
+      expect(player.forwardCacheMiB, 91);
+      expect(player.backCacheMiB, 12);
+      app.settings[tvForwardCacheSetting] = 8192;
+      app.settings[tvBackCacheSetting] = 8192;
+      await session.open();
+      expect(session.error, isNull);
+      expect(player.forwardCacheMiB, 192);
+      expect(player.backCacheMiB, 64);
+    },
+  );
+
   test('runtime fallback restores paused checkpoint and subtitle without a preference', () async {
     await session.open();
     expect(session.error, isNull);

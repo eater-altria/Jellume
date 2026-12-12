@@ -19,6 +19,7 @@ import 'dlna_relay.dart';
 import 'hardware_decoding.dart';
 import 'native_subtitle.dart';
 import 'player_cache.dart';
+import 'tv_disk_cache.dart';
 
 part 'session_mobile.dart';
 part 'session_tv.dart';
@@ -209,9 +210,14 @@ class PlaybackSession extends ChangeNotifier {
 
   void _notifyPlaybackChanged() => notifyListeners();
 
-  Future<Uri> _serveOriginal(Uri uri, Json media) {
+  Future<Uri> _serveOriginal(Uri uri, Json media, {TvDiskCache? cache}) {
     _originalRelay?.close();
-    final relay = _originalRelay = DlnaRelay.local(app.api(server), uri, media);
+    final relay = _originalRelay = DlnaRelay.local(
+      app.api(server),
+      uri,
+      media,
+      cache: cache,
+    );
     return relay.open();
   }
 

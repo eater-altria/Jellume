@@ -34,12 +34,16 @@ private final class LocalDecoder {
     guard mpv_set_option(mpv, "wid", MPV_FORMAT_INT64, &wid) >= 0 else {
       throw LocalPlaybackError()
     }
+    // Large windows live in the loopback relay. Never allocate them in libmpv.
+    let forward = min(192, max(1, args["forwardMiB"] as? Int ?? 128))
+    let back = min(64, max(1, args["backMiB"] as? Int ?? 32))
     var options = [
       "vo": "gpu-next", "gpu-api": "vulkan", "gpu-context": "moltenvk",
       "hwdec": args["hardware"] as? Bool == false ? "no" : "videotoolbox",
       "tls-verify": "yes", "load-unsafe-playlists": "no", "autoload-files": "no",
       "target-colorspace-hint": "yes", "pause": "yes", "keep-open": "yes",
-      "swapchain-depth": "2", "demuxer-max-bytes": "48MiB", "demuxer-max-back-bytes": "8MiB",
+      "swapchain-depth": "2", "cache": "yes", "cache-on-disk": "no",
+      "demuxer-max-bytes": "\(forward)MiB", "demuxer-max-back-bytes": "\(back)MiB",
       "sid": "no", "start": String(args["start"] as? Double ?? 0),
     ]
     // libass needs a font file it can load with FreeType on tvOS. Naming

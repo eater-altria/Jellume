@@ -74,6 +74,7 @@ Future<FixtureApp> _openTvPage(
   Widget page, {
   FixtureApi? api,
   List<Server>? servers,
+  bool appleTv = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(960, 540);
@@ -90,6 +91,7 @@ Future<FixtureApp> _openTvPage(
       state: app,
       child: TvMode(
         enabled: true,
+        appleTv: appleTv,
         child: MaterialApp(
           scrollBehavior: const TvScrollBehavior(),
           home: page,
@@ -704,6 +706,38 @@ void main() {
       expect(app.value('playerCacheSizeMB'), 8192);
     },
   );
+
+  testWidgets('Apple TV remote edits and restores both MPV cache fields', (
+    tester,
+  ) async {
+    final app = await _openTvPage(
+      tester,
+      const SettingsDetail(group: 'playback'),
+      appleTv: true,
+    );
+    expect(app.value(tvForwardCacheSetting), 128);
+    expect(app.value(tvBackCacheSetting), 32);
+    await _focusControl(tester, find.byType(Slider).last);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_hasFocus(_tvField('预读缓存上限')), isTrue);
+    await _editWithRemote(tester, '预读缓存上限', '9999');
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_hasFocus(_tvField('回退缓存上限')), isTrue);
+    await _editWithRemote(tester, '回退缓存上限', '0');
+    await _key(tester, LogicalKeyboardKey.arrowUp);
+    expect(_hasFocus(_tvField('预读缓存上限')), isTrue);
+    expect(app.value(tvForwardCacheSetting), 8192);
+    expect(app.value(tvBackCacheSetting), 1);
+    expect(app.value('playerCacheSizeMB'), 150);
+    expect(
+      app.preferences.getString('settings'),
+      contains('"tvBackCacheMiB":1'),
+    );
+    await app.resetSettings();
+    await tester.pumpAndSettle();
+    expect(find.text('128'), findsOneWidget);
+    expect(find.text('32'), findsOneWidget);
+  });
 
   testWidgets('TV danmaku settings can move from the URL to the slider', (
     tester,

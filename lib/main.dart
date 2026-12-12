@@ -21,6 +21,7 @@ import 'core/top_shelf.dart';
 import 'l10n/strings.dart';
 import 'player/hardware_decoding.dart';
 import 'player/player_cache.dart';
+import 'player/tv_disk_cache.dart';
 import 'ui/components.dart';
 import 'ui/distribution_gate.dart';
 import 'ui/duo_route_geometry.dart';
@@ -41,6 +42,8 @@ Future<void> main() async {
   if (!isAppleTv) {
     MediaKit.ensureInitialized();
     unawaited(PlayerCacheStorage.instance.cleanupStale());
+  } else {
+    unawaited(TvDiskCache.storage.cleanupStale());
   }
   if (!androidTv) await Glass.initialize();
   final app = AppState(

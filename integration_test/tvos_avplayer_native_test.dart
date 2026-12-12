@@ -4,7 +4,11 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:jellume/core/api.dart';
+import 'package:jellume/core/models.dart';
 import 'package:jellume/player/apple_tv_player.dart';
+import 'package:jellume/player/dlna_relay.dart';
+import 'package:jellume/player/tv_disk_cache.dart';
 import 'package:media_kit/media_kit.dart';
 
 void main() {
@@ -88,16 +92,34 @@ void main() {
   testWidgets('local libmpv opens MKV and selects an embedded TrueHD track', (
     tester,
   ) async {
+    const address = 'http://127.0.0.1:5279';
+    final api = MediaApi(
+      Server.fromJson({
+        'id': 'fixture',
+        'userId': 'fixture',
+        'address': address,
+      }),
+    );
+    final cache = await TvDiskCache.prepare(512, 96);
+    expect(cache, isNotNull);
+    final relay = DlnaRelay.local(
+      api,
+      Uri.parse('$address/fixture/truehd/sample.mkv'),
+      {'Container': 'mkv'},
+      cache: cache,
+    );
+    addTearDown(relay.close);
+    final url = await relay.open();
     final player = AppleTvPlayer(configuration: const PlayerConfiguration())
-      ..useLocalDecoder = true;
+      ..useLocalDecoder = true
+      ..forwardCacheMiB = TvDiskCache.ramForward
+      ..backCacheMiB = TvDiskCache.ramBack;
     addTearDown(player.dispose);
     await player.open(
-      Media(
-        'http://127.0.0.1:5279/fixture/truehd/sample.mkv',
-        start: const Duration(seconds: 2),
-      ),
+      Media(url.toString(), start: const Duration(seconds: 2)),
       play: false,
     );
+    expect(cache!.storedBytes, greaterThan(0));
     expect(player.localAudioTracks.keys, containsAll([1, 2]));
     await player.setAudioTrack(player.localAudioTracks[1]!);
     // A platform view uses logical screen coordinates, independent of the

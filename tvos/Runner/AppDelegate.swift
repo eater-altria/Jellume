@@ -13,6 +13,14 @@ import video_player_tvos
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let storage = FlutterMethodChannel(name: "app.altriayu.jellume/storage",
+                                       binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    storage.setMethodCallHandler { call, result in
+      guard call.method == "availableBytes" else { result(FlutterMethodNotImplemented); return }
+      let directory = FileManager.default.temporaryDirectory
+      let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+      result(values?.volumeAvailableCapacity)
+    }
     LocalPlayback().register(engineBridge.applicationRegistrar)
     let messenger = engineBridge.applicationRegistrar.messenger()
     let videoPlugin = engineBridge.pluginRegistry.valuePublished(byPlugin: "VideoPlayerPlugin") as? VideoPlayerPlugin

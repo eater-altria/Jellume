@@ -623,7 +623,34 @@ class _SettingsDetailState extends State<SettingsDetail> {
           television: TvMode.isTelevision(context),
         ))
           _defaultBitrates(app),
-        if (!appleTv)
+        if (appleTv)
+          _SettingSection(context.tr('缓存'), [
+            for (final (key, label) in [
+              (tvForwardCacheSetting, context.tr('预读缓存上限')),
+              (tvBackCacheSetting, context.tr('回退缓存上限')),
+            ])
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: _SettingField(
+                  value: '${app.value(key).round()}',
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: label,
+                    suffixText: 'MiB',
+                    helperText: '1–8192 MiB',
+                  ),
+                  normalize: (v) =>
+                      '${(int.tryParse(v) ?? app.value(key).round()).clamp(1, 8192)}',
+                  onCommit: (v) => app.setSetting(key, int.parse(v)),
+                ),
+              ),
+            note(
+              context.tr(
+                '仅用于 MPV，下次播放生效。预读超过 192 MiB 或回退超过 64 MiB 时使用临时磁盘缓存，空间不足时自动缩小。',
+              ),
+            ),
+          ])
+        else
           _SettingSection(context.tr('缓存'), [
             Padding(
               padding: const EdgeInsets.all(16),

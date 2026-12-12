@@ -603,6 +603,12 @@ const messageCatalog = <String, List<String>>{
   ' 秒': [' s', ' 秒', ' 秒'],
   '前进间隔': ['Forward interval', '前進間隔', '早送り間隔'],
   '缓存': ['Cache', '快取', 'キャッシュ'],
+  '回退缓存上限': ['Back cache limit', '回退快取上限', '巻き戻しキャッシュ上限'],
+  '仅用于 MPV，下次播放生效。预读超过 192 MiB 或回退超过 64 MiB 时使用临时磁盘缓存，空间不足时自动缩小。': [
+    'MPV only, starting next playback. Read-ahead above 192 MiB or back cache above 64 MiB uses temporary disk space. Limits shrink if space is low.',
+    '僅用於 MPV，下次播放生效。預讀超過 192 MiB 或回退超過 64 MiB 時使用暫存磁碟空間，空間不足時自動縮小。',
+    '次回の MPV 再生から適用。先読みが 192 MiB または巻き戻しが 64 MiB を超えると一時ディスクキャッシュを使用し、空き容量に応じて縮小します。',
+  ],
   '预读缓存上限': ['Read-ahead cache limit', '預讀快取上限', '先読みキャッシュ上限'],
   '1–8192 MB，下次播放时生效；超过 256 MB 自动改用磁盘缓存（预留 1 GB 存储空间），关闭播放后清理': [
     '1–8192 MB; applies on next playback. Values over 256 MB use disk cache (keeping 1 GB free) and clear when playback ends',

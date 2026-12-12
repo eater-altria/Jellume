@@ -7,6 +7,11 @@ typedef Json = Map<String, dynamic>;
 const defaultWifiBitrateSetting = 'defaultWifiBitrate';
 const defaultCellularBitrateSetting = 'defaultCellularBitrate';
 
+const tvForwardCacheSetting = 'tvForwardCacheMiB';
+const tvBackCacheSetting = 'tvBackCacheMiB';
+const tvForwardCacheDefault = 128;
+const tvBackCacheDefault = 32;
+
 const defaultAppSettings = <String, dynamic>{
   'accentColor': 0xffffffff,
   'themeMode': 'system',
@@ -29,6 +34,8 @@ const defaultAppSettings = <String, dynamic>{
   'rewindSeconds': 15,
   'forwardSeconds': 15,
   'playerCacheSizeMB': 150,
+  tvForwardCacheSetting: tvForwardCacheDefault,
+  tvBackCacheSetting: tvBackCacheDefault,
   defaultWifiBitrateSetting: 0,
   defaultCellularBitrateSetting: 0,
   'autoHideControlsSeconds': 3,

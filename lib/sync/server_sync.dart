@@ -14,7 +14,13 @@ const syncLimit = 2 * 1024 * 1024;
 final _aad = utf8.encode('$syncFormat:1');
 final _controlChars = RegExp(r'[\x00-\x1f\x7f]');
 const _forbiddenKeys = {'__proto__', 'constructor', 'prototype'};
-const _intSettings = {'accentColor', 'defaultModule', 'playerCacheSizeMB'};
+const _intSettings = {
+  'accentColor',
+  'defaultModule',
+  'playerCacheSizeMB',
+  tvForwardCacheSetting,
+  tvBackCacheSetting,
+};
 const _settingRanges = <String, (num, num)>{
   'accentColor': (0, 0xffffffff),
   'defaultModule': (0, 4),
@@ -22,6 +28,8 @@ const _settingRanges = <String, (num, num)>{
   'rewindSeconds': (1, 3600),
   'forwardSeconds': (1, 3600),
   'playerCacheSizeMB': (1, 8192),
+  tvForwardCacheSetting: (1, 8192),
+  tvBackCacheSetting: (1, 8192),
   'autoHideControlsSeconds': (0, 3600),
   'swipeSeekSecondsPerScreen': (1, 3600),
   'longPressLeftRate': (0.1, 10.0),

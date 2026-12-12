@@ -6,10 +6,12 @@ import 'package:uuid/uuid.dart';
 import '../core/api.dart';
 import '../core/models.dart';
 import 'dlna.dart';
+import 'tv_disk_cache.dart';
 
 /// Serves a single static media version to a loopback player or DLNA renderer.
 /// The consumer receives a temporary URL without media server credentials.
 class DlnaRelay {
+  final TvDiskCache? _cache;
   final MediaApi api;
   final Uri source;
   final String mime, extension;
@@ -40,10 +42,11 @@ class DlnaRelay {
          }),
          media,
          onDiagnostic,
+         null,
        );
 
-  DlnaRelay.local(MediaApi api, Uri source, Json media)
-    : this._(api, null, source, media, null);
+  DlnaRelay.local(MediaApi api, Uri source, Json media, {TvDiskCache? cache})
+    : this._(api, null, source, media, null, cache);
 
   DlnaRelay._(
     this.api,
@@ -51,6 +54,7 @@ class DlnaRelay {
     this.source,
     Json media,
     this.onDiagnostic,
+    this._cache,
   ) : extension = string(media['Container']).split(',').first.toLowerCase(),
       mime = switch (string(media['Container'])
           .split(',')
@@ -126,6 +130,32 @@ class DlnaRelay {
             .then<void>((_) {}, onError: (Object _) {})
             .whenComplete(() => client.close(force: true)),
       );
+      if (_cache != null && incoming.method == 'GET') {
+        final served = await _cache.serve(
+          incoming,
+          (connection, range) => _openMedia(connection, incoming, range),
+          mime,
+        );
+        if (served != null) {
+          if (served.cursor < served.stop) {
+            // Disk eviction during playback: resume from the first unsent byte.
+            final rest = await _openMedia(
+              client,
+              incoming,
+              'bytes=${served.cursor}-${served.stop - 1}',
+            );
+            if (rest.statusCode != 206 ||
+                !(rest.headers.value('content-range') ?? '').startsWith(
+                  'bytes ${served.cursor}-${served.stop - 1}/',
+                )) {
+              throw const HttpException('Invalid continuation');
+            }
+            await out.addStream(rest.timeout(const Duration(seconds: 30)));
+          }
+          if (!firstRead.isCompleted) firstRead.complete();
+          return;
+        }
+      }
       final response = await _openMedia(client, incoming);
       _upstream = 'HTTP-${response.statusCode}';
       if (_gets + _heads <= 5 || response.statusCode >= 400) {
@@ -208,19 +238,21 @@ class DlnaRelay {
 
   Future<HttpClientResponse> _openMedia(
     HttpClient client,
-    HttpRequest incoming,
-  ) async {
+    HttpRequest incoming, [
+    String? requestedRange,
+  ]) async {
     final request = await client.openUrl(incoming.method, source);
     request.followRedirects = false;
     api.resourceHeaders(source).forEach(request.headers.set);
     request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-    final range = incoming.headers.value('range');
+    final range = requestedRange ?? incoming.headers.value('range');
     if (range != null) request.headers.set('Range', range);
     return request.close().timeout(const Duration(seconds: 25));
   }
 
   void close() {
     _closed = true;
+    unawaited(_cache?.close());
     for (final client in _clients) {
       client.close(force: true);
     }

@@ -8,11 +8,14 @@ import 'package:media_kit/media_kit.dart';
 import 'package:video_player/video_player.dart' as av;
 
 import '../core/http_transport.dart';
+import '../core/models.dart';
 
 /// Lets the shared playback session use AVPlayer on tvOS.
 class AppleTvPlayer extends PlatformPlayer {
   AppleTvPlayer({required super.configuration});
 
+  int forwardCacheMiB = tvForwardCacheDefault;
+  int backCacheMiB = tvBackCacheDefault;
   bool useLocalDecoder = false, preferHardware = true;
   static int _nextLocalId = 0;
   static const _mpv = MethodChannel('app.altriayu.jellume/mpv');
@@ -176,6 +179,8 @@ class AppleTvPlayer extends PlatformPlayer {
         'id': id,
         'uri': media.uri,
         'hardware': preferHardware,
+        'forwardMiB': forwardCacheMiB,
+        'backMiB': backCacheMiB,
         'start': (media.start ?? Duration.zero).inMicroseconds / 1e6,
       });
       while (_localId == id && !cancel.isCompleted) {

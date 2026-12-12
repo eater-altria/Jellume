@@ -170,13 +170,29 @@ extension _TvPlayback on PlaybackSession {
     final local = plan.stage == TvPlaybackStage.local;
     appleTvPlayer!.useLocalDecoder = local;
     appleTvPlayer!.preferHardware = app.flag('preferHwDecode');
+    TvDiskCache? cache;
+    if (local) {
+      final forward = PlayerCachePolicy.clampMB(
+        app.value(tvForwardCacheSetting).round(),
+      );
+      final back = PlayerCachePolicy.clampMB(
+        app.value(tvBackCacheSetting).round(),
+      );
+      appleTvPlayer!.forwardCacheMiB = forward.clamp(1, TvDiskCache.ramForward);
+      appleTvPlayer!.backCacheMiB = back.clamp(1, TvDiskCache.ramBack);
+      cache = await TvDiskCache.prepare(forward, back);
+      if (!current()) {
+        await cache?.close();
+        return;
+      }
+    }
     final directAudio =
         local || (plan.stage == TvPlaybackStage.direct && streams.length > 1)
         ? plan.audioIndex
         : null;
     final url = plan.requiresEncodingCleanup
         ? plan.uri
-        : await _serveOriginal(plan.uri, plan.source);
+        : await _serveOriginal(plan.uri, plan.source, cache: cache);
     if (!current()) return;
     await player.open(
       Media(url.toString(), start: resume),

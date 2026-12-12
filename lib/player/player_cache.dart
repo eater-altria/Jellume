@@ -150,6 +150,12 @@ class PlayerCacheLease {
   }
 }
 
+typedef DiskWindowLease = ({
+  Directory directory,
+  int bytes,
+  Future<void> Function() release,
+});
+
 /// Manages session-scoped libmpv disk cache directories and stale cleanup.
 class PlayerCacheStorage {
   static final PlayerCacheStorage instance = PlayerCacheStorage();
@@ -197,6 +203,31 @@ class PlayerCacheStorage {
       );
     }
 
+    final session = await _createSession();
+    final sessionDir = session?.directory;
+    final plan = PlayerCachePolicy.resolve(
+      requestedMB: requestedMB,
+      cacheDirectory: sessionDir?.path,
+      availableDiskBytes: session?.freeBytes,
+    );
+
+    if (!plan.onDisk || sessionDir == null) {
+      if (sessionDir != null) await _release(sessionDir);
+      return PlayerCacheLease(
+        plan: plan,
+        directory: null,
+        onRelease: () async {},
+      );
+    }
+
+    return PlayerCacheLease(
+      plan: plan,
+      directory: sessionDir,
+      onRelease: () => _release(sessionDir),
+    );
+  }
+
+  Future<({Directory directory, int? freeBytes})?> _createSession() async {
     Directory? sessionDir;
     try {
       final root = await _rootDirectory();
@@ -211,11 +242,7 @@ class PlayerCacheStorage {
         _activePaths.remove(sessionDir.path);
         await _deleteQuietly(sessionDir);
       }
-      return PlayerCacheLease(
-        plan: PlayerCachePolicy.resolve(requestedMB: requestedMB),
-        directory: null,
-        onRelease: () async {},
-      );
+      return null;
     }
 
     int? freeBytes;
@@ -225,30 +252,31 @@ class PlayerCacheStorage {
       freeBytes = null;
     }
 
-    final plan = PlayerCachePolicy.resolve(
-      requestedMB: requestedMB,
-      cacheDirectory: sessionDir.path,
-      availableDiskBytes: freeBytes,
+    return (directory: sessionDir, freeBytes: freeBytes);
+  }
+
+  Future<void> _release(Directory directory) async {
+    _activePaths.remove(directory.path);
+    await _deleteQuietly(directory);
+  }
+
+  Future<DiskWindowLease?> prepareDiskWindow(int requestedMiB) async {
+    final session = await _createSession();
+    if (session == null) return null;
+    final available =
+        (session.freeBytes ?? 0) - PlayerCachePolicy.diskFreeReserveBytes;
+    final bytes = math.min(
+      requestedMiB * PlayerCachePolicy.bytesPerMB,
+      available,
     );
-
-    if (!plan.onDisk) {
-      _activePaths.remove(sessionDir.path);
-      await _deleteQuietly(sessionDir);
-      return PlayerCacheLease(
-        plan: plan,
-        directory: null,
-        onRelease: () async {},
-      );
+    if (bytes < PlayerCachePolicy.bytesPerMB) {
+      await _release(session.directory);
+      return null;
     }
-
-    final ownedDir = sessionDir;
-    return PlayerCacheLease(
-      plan: plan,
-      directory: ownedDir,
-      onRelease: () async {
-        _activePaths.remove(ownedDir.path);
-        await _deleteQuietly(ownedDir);
-      },
+    return (
+      directory: session.directory,
+      bytes: bytes,
+      release: () => _release(session.directory),
     );
   }
 
