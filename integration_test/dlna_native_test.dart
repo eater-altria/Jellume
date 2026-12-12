@@ -91,16 +91,28 @@ void main() {
       );
     }
 
+    // Native seeks can land just before a whole second in the 24 fps fixture.
+    const fps = 24;
+    const ticksPerSecond = 10000000;
+    bool atNativePosition(int seconds) =>
+        (session.player.state.position - Duration(seconds: seconds))
+            .abs()
+            .inMicroseconds <=
+        Duration.microsecondsPerSecond ~/ fps;
+
     Future<void> waitForReturn(int seconds) async {
       await wait(
         () =>
             button('DLNA 投屏').evaluate().isNotEmpty &&
-            session.player.state.position.inSeconds == seconds,
+            atNativePosition(seconds),
         stage: 'Return from TV at ${seconds}s',
       );
       expect(button('DLNA 投屏'), findsOneWidget);
       expect(session.player.state.playing, isFalse);
-      expect(session.reportBody()['PositionTicks'], seconds * 10000000);
+      expect(
+        session.reportBody()['PositionTicks'],
+        closeTo(seconds * ticksPerSecond, ticksPerSecond ~/ fps),
+      );
       expect(session.reportBody()['IsPaused'], true);
     }
 
@@ -159,7 +171,7 @@ void main() {
     // isn't prepared yet. The controller must verify and retry the jump.
     await session.player.pause();
     await session.seek(const Duration(seconds: 18));
-    await wait(() => session.player.state.position.inSeconds == 18);
+    await wait(() => atNativePosition(18), stage: 'Native seek to 18s');
     tv.rejectPlay = false;
     await tester.tap(button('DLNA 投屏'));
     await wait(() => visible('Fixture TV') && visible('重新搜索'));
