@@ -11,7 +11,7 @@ class DlnaRelay extends MediaRelay {
     DlnaRenderer renderer,
     String itemId,
     Json media, {
-    void Function(String)? onDiagnostic,
+    super.onDiagnostic,
   }) : super.forPeer(
          api,
          api.url('/Videos/${Uri.encodeComponent(itemId)}/stream', {
@@ -21,7 +21,6 @@ class DlnaRelay extends MediaRelay {
          media,
          bindAddress: renderer.localAddress,
          peer: renderer.control.host,
-         onDiagnostic: onDiagnostic,
        );
 
   @override
