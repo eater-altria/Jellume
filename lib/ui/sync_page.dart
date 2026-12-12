@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/state.dart';
 import '../sync/server_sync.dart';
 import '../sync/cloud_backup.dart';
+import '../sync/backup_coordinator.dart';
 import 'components.dart';
 import 'servers.dart';
 import 'settings_material.dart';
@@ -130,10 +132,7 @@ class _SyncPageState extends State<SyncPage> {
     if (busy) return;
     final app = AppScope.of(context);
     BackupStore? operation;
-    final revision = app.revision;
-    final settingsRevision = app.settingsRevision;
-    final local = [...app.servers];
-    final localSettings = exportSettings(app.settings);
+    final secret = passphrase.text;
     setState(() {
       busy = true;
       uploading = upload;
@@ -142,11 +141,12 @@ class _SyncPageState extends State<SyncPage> {
       failures = {};
     });
     try {
-      if (passphrase.text.length < 10) {
+      if (secret.length < 10) {
         throw const FormatException('加密口令至少 10 个字符');
       }
       final work = openStore(upload);
       operation = client = work;
+      final coordinator = BackupCoordinator(app, work);
       if (provider == BackupProvider.webDav) {
         await app.preferences.setString(
           'webdav/directory',
@@ -154,18 +154,8 @@ class _SyncPageState extends State<SyncPage> {
         );
         await app.preferences.setString('webdav/user', user.text);
       }
-      work.check();
-      final remote = await work.read();
-      work.check();
-      final incoming = remote == null
-          ? const SyncSnapshot(servers: [])
-          : await decryptSnapshot(remote, passphrase.text);
+      final preview = await coordinator.preview(upload, secret);
       if (!mounted || work.closed) return;
-      final plan = planImport(local, incoming.servers);
-      final settingsPlan = planSettingsImport(localSettings, incoming.settings);
-      if (!upload && remote == null) {
-        throw const FormatException('云端尚无同步文件，请先从其他客户端上传');
-      }
       setState(() => status = (StatusKind.info, '配置已读取，请确认预览'));
       final confirm = await showDialog<bool>(
         context: context,
@@ -180,36 +170,39 @@ class _SyncPageState extends State<SyncPage> {
               Text([providerName(provider), ?work.account].join(' · ')),
               const SizedBox(height: 10),
               Text(
-                upload && provider == BackupProvider.googleDrive
-                    ? context.tr('将新增一份备份，包含 {0} 个连接。', [local.length])
-                    : upload
+                preview is UploadPreview &&
+                        provider == BackupProvider.googleDrive
+                    ? context.tr('将新增一份备份，包含 {0} 个连接。', [
+                        preview.servers.length,
+                      ])
+                    : preview is UploadPreview
                     ? context.tr('将使用本机 {0} 个连接覆盖云端 {1} 个连接。', [
-                        local.length,
-                        incoming.servers.length,
+                        preview.servers.length,
+                        preview.remoteCount,
                       ])
                     : context.tr('新增 {0} 个，更新 {1} 个，保留本机 {2} 个连接。', [
-                        plan.added,
-                        plan.updated,
-                        plan.retained,
+                        (preview as RestorePreview).plan.added,
+                        preview.plan.updated,
+                        preview.plan.retained,
                       ]),
               ),
               const SizedBox(height: 6),
               Text(
-                upload
-                    ? context.tr('同时备份全部 {0} 项应用设置。', [localSettings.length])
-                    : !settingsPlan.included
+                preview is UploadPreview
+                    ? context.tr('同时备份全部 {0} 项应用设置。', [preview.settings.length])
+                    : !(preview as RestorePreview).settings.included
                     ? context.tr('此备份不含应用设置，将保留本机设置。')
-                    : settingsPlan.changed == 0
+                    : preview.settings.changed == 0
                     ? context.tr('备份包含全部 {0} 项应用设置，与本机一致。', [
-                        settingsPlan.total,
+                        preview.settings.total,
                       ])
                     : context.tr('将恢复全部 {0} 项应用设置（其中 {1} 项与本机不同）。', [
-                        settingsPlan.total,
-                        settingsPlan.changed,
+                        preview.settings.total,
+                        preview.settings.changed,
                       ]),
               ),
               const SizedBox(height: 14),
-              ...((upload ? local : plan.servers).map(
+              ...(preview.servers.map(
                 (s) => Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
@@ -244,49 +237,17 @@ class _SyncPageState extends State<SyncPage> {
         }
         return;
       }
-      if (revision != app.revision) {
-        throw const FormatException('本机服务器列表已改变，请重新预览');
-      }
-      if ((upload || settingsPlan.included) &&
-          settingsRevision != app.settingsRevision) {
-        throw const FormatException('本机设置已改变，请重新预览');
-      }
-      if (upload) {
+      void beginSaving() => setState(() => saving = true);
+      if (preview is UploadPreview) {
         setState(() => status = (StatusKind.loading, '正在加密并上传…'));
-        final encrypted = await encryptSnapshot(
-          local,
-          passphrase.text,
-          settings: localSettings,
-        );
-        if (!mounted || work.closed) return;
-        if (revision != app.revision) {
-          throw const FormatException('本机服务器列表已改变，请重新预览');
-        }
-        if (settingsRevision != app.settingsRevision) {
-          throw const FormatException('本机设置已改变，请重新预览');
-        }
-        setState(() => saving = true);
-        await work.write(encrypted);
+        await coordinator.upload(preview, secret, beginSaving);
       } else {
         setState(() => status = (StatusKind.loading, '正在验证媒体库登录…'));
         final scope = checks = RequestScope();
-        final results = await checkRestoredSessions(
-          plan.servers.take(plan.added + plan.updated),
+        final results = await coordinator.restore(
+          preview as RestorePreview,
           scope,
-        );
-        if (!mounted || work.closed) return;
-        if (revision != app.revision) {
-          throw const FormatException('本机服务器列表已改变，请重新预览');
-        }
-        if (settingsPlan.included && settingsRevision != app.settingsRevision) {
-          throw const FormatException('本机设置已改变，请重新预览');
-        }
-        setState(() => saving = true);
-        await app.restoreBackup(
-          plan.servers,
-          nextSettings: settingsPlan.included ? settingsPlan.settings : null,
-          expectedRevision: revision,
-          expectedSettingsRevision: settingsRevision,
+          beginSaving,
         );
         if (!mounted || work.closed) return;
         failures = results;
@@ -297,7 +258,7 @@ class _SyncPageState extends State<SyncPage> {
             failures.isEmpty ? StatusKind.success : StatusKind.info,
             upload
                 ? '加密配置已上传'
-                : settingsPlan.included
+                : preview is RestorePreview && preview.settings.included
                 ? '服务器连接和设置已恢复'
                 : '服务器连接已恢复',
           ),
@@ -309,7 +270,9 @@ class _SyncPageState extends State<SyncPage> {
       }
     } catch (e) {
       if (mounted && identical(client, operation)) {
-        setState(() => error = e);
+        setState(
+          () => error = e is PersistenceError ? FormatException(e.message) : e,
+        );
       }
     } finally {
       operation?.close();

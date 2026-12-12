@@ -57,42 +57,47 @@ Json validateSettings(Object? value) {
     }
   }
   final result = <String, dynamic>{};
-  for (final entry in defaultAppSettings.entries) {
-    if (!value.containsKey(entry.key)) continue;
-    final raw = value[entry.key];
-    final fallback = entry.value;
-    if (entry.key == defaultWifiBitrateSetting ||
-        entry.key == defaultCellularBitrateSetting) {
-      if (raw is! int || (raw != 0 && !fixedPlaybackBitrates.contains(raw))) {
-        throw const FormatException('同步设置无效');
-      }
-      result[entry.key] = raw;
-    } else if (fallback is bool) {
-      if (raw is! bool) throw const FormatException('同步设置无效');
-      result[entry.key] = raw;
-    } else if (fallback is String) {
-      final max = entry.key == 'danmakuApiUrl' ? 8192 : 128;
-      if (raw is! String || raw.length > max || _controlChars.hasMatch(raw)) {
-        throw const FormatException('同步设置无效');
-      }
-      result[entry.key] = raw;
-    } else if (fallback is num) {
-      if (raw is! num || !raw.isFinite) {
-        throw const FormatException('同步设置无效');
-      }
-      final range = _settingRanges[entry.key];
-      if (range != null && (raw < range.$1 || raw > range.$2)) {
-        throw const FormatException('同步设置无效');
-      }
-      if (_intSettings.contains(entry.key)) {
-        if (raw != raw.truncate()) throw const FormatException('同步设置无效');
-        result[entry.key] = raw.toInt();
-      } else {
-        result[entry.key] = fallback is double ? raw.toDouble() : raw;
-      }
+  for (final key in value.keys.cast<String>()) {
+    if (defaultAppSettings.containsKey(key)) {
+      result[key] = _validateSetting(key, value[key]);
     }
   }
   return result;
+}
+
+Object _validateSetting(String key, Object? raw) {
+  final fallback = defaultAppSettings[key];
+  if (key == defaultWifiBitrateSetting ||
+      key == defaultCellularBitrateSetting) {
+    if (raw is! int || (raw != 0 && !fixedPlaybackBitrates.contains(raw))) {
+      throw const FormatException('同步设置无效');
+    }
+    return raw;
+  } else if (fallback is bool) {
+    if (raw is! bool) throw const FormatException('同步设置无效');
+    return raw;
+  } else if (fallback is String) {
+    final max = key == 'danmakuApiUrl' ? 8192 : 128;
+    if (raw is! String || raw.length > max || _controlChars.hasMatch(raw)) {
+      throw const FormatException('同步设置无效');
+    }
+    return raw;
+  } else if (fallback is num) {
+    if (raw is! num || !raw.isFinite) {
+      throw const FormatException('同步设置无效');
+    }
+    final range = _settingRanges[key];
+    if (range != null && (raw < range.$1 || raw > range.$2)) {
+      throw const FormatException('同步设置无效');
+    }
+    if (_intSettings.contains(key)) {
+      if (raw != raw.truncate()) throw const FormatException('同步设置无效');
+      return raw.toInt();
+    } else {
+      return fallback is double ? raw.toDouble() : raw;
+    }
+  }
+  throw const FormatException('同步设置无效');
 }
 
 Json exportSettings(Json current) {
@@ -100,8 +105,7 @@ Json exportSettings(Json current) {
   for (final key in defaultAppSettings.keys) {
     if (!current.containsKey(key)) continue;
     try {
-      final validated = validateSettings({key: current[key]});
-      if (validated.containsKey(key)) exported[key] = validated[key];
+      exported[key] = _validateSetting(key, current[key]);
     } on FormatException {
       // Fall back to default for damaged local values instead of blocking backup.
     }
@@ -109,10 +113,14 @@ Json exportSettings(Json current) {
   return exported;
 }
 
-({Json settings, int total, int changed, bool included}) planSettingsImport(
-  Json local,
-  Json? incoming,
-) {
+typedef SettingsImportPlan = ({
+  Json settings,
+  int total,
+  int changed,
+  bool included,
+});
+
+SettingsImportPlan planSettingsImport(Json local, Json? incoming) {
   final base = exportSettings(local);
   if (incoming == null) {
     return (settings: base, total: 0, changed: 0, included: false);
@@ -213,7 +221,9 @@ Future<String> _encryptSnapshot(
   Json? settings,
 }) async {
   validateServers(servers.map((s) => s.toJson()).toList());
-  final validatedSettings = settings == null ? null : validateSettings(settings);
+  final validatedSettings = settings == null
+      ? null
+      : validateSettings(settings);
   final payload = utf8.encode(
     jsonEncode({
       'format': syncFormat,
@@ -290,28 +300,38 @@ Future<SyncSnapshot> _decryptSnapshot(String input, String passphrase) async {
   return SyncSnapshot(servers: servers, settings: settings);
 }
 
-({List<Server> servers, int added, int updated, int retained}) planImport(
-  List<Server> local,
-  List<Server> incoming,
-) {
+typedef ImportPlan = ({
+  List<Server> servers,
+  int added,
+  int updated,
+  int retained,
+});
+
+ImportPlan planImport(List<Server> local, List<Server> incoming) {
   (String, Uri, String) key(Server s) =>
       (s.protocol, normalizeAddress(s.address), s.userId);
+  final byId = <String, Server>{};
+  final byIdentity = <(String, Uri, String), Set<Server>>{};
+  for (final server in local) {
+    byId[server.id] = server;
+    (byIdentity[key(server)] ??= <Server>{}).add(server);
+  }
   final claimed = <String>{};
   var added = 0, updated = 0;
   final next = incoming.map((remote) {
-    final matches = local
-        .where((s) => key(s) == key(remote) && !claimed.contains(s.id))
-        .toList();
+    final identity = key(remote);
+    final matches = byIdentity[identity];
     final existing =
-        local.where((s) => s.id == remote.id).firstOrNull ??
-        (matches.length == 1 ? matches.single : null);
+        byId[remote.id] ?? (matches?.length == 1 ? matches!.single : null);
+    final previousIdentity = existing == null ? null : key(existing);
+    byIdentity[previousIdentity]?.remove(existing);
     final id = existing?.id ?? remote.id;
     if (!claimed.add(id)) throw const FormatException('同步配置身份冲突');
     existing == null ? added++ : updated++;
     final keepLocalSession =
         existing != null &&
         !existing.importedSession &&
-        key(existing) == key(remote) &&
+        previousIdentity == identity &&
         (existing.remoteServerId.isEmpty ||
             remote.remoteServerId.isEmpty ||
             existing.remoteServerId == remote.remoteServerId);

@@ -8,6 +8,10 @@ import 'package:uuid/uuid.dart';
 import 'api.dart';
 import 'models.dart';
 
+class PersistenceError extends StateError {
+  PersistenceError(super.message);
+}
+
 class AppState extends ChangeNotifier {
   final SharedPreferences preferences;
   final bool supportsDirectMediaCodec;
@@ -18,8 +22,12 @@ class AppState extends ChangeNotifier {
   int settingsRevision = 0;
   final Map<String, Json> userData = {};
   int cardSettingsRevision = 0, favoriteRevision = 0;
-  Future<void> _settingWrites = Future.value();
-  Future<void> _serverWrites = Future.value();
+  Future<void> _writes = Future.value();
+  static const _rollbackKey = 'backupRollback';
+  String? _pendingRollback;
+  bool _storageUnavailable = false;
+  bool _disposed = false;
+  PersistenceError? settingsWriteError;
   static const cardSettings = {
     'showFolderTime',
     'showMediaDuration',
@@ -61,6 +69,7 @@ class AppState extends ChangeNotifier {
       _apis.putIfAbsent(server, () => MediaApi(server));
   @override
   void dispose() {
+    _disposed = true;
     for (final api in _apis.values) {
       api.close();
     }
@@ -77,9 +86,30 @@ class AppState extends ChangeNotifier {
     _ => value,
   };
   Future<void> load() async {
-    final raw = preferences.get('settings');
-    if (raw != null) {
-      settings = {...defaults, ...object(_decode(raw))};
+    _storageUnavailable = false;
+    settingsWriteError = null;
+    Object? saved;
+    Json? loadedSettings;
+    try {
+      _pendingRollback = await secure.read(key: _rollbackKey);
+      await _recover();
+      saved = await secure.read(key: 'servers');
+      final raw = preferences.get('settings');
+      loadedSettings = raw == null ? null : object(_decode(raw));
+    } on PersistenceError catch (error) {
+      // Never combine a partially written value with the other store.
+      settingsWriteError = error;
+      final previous = object(_decode(_pendingRollback));
+      saved = previous['servers'];
+      loadedSettings = object(previous['settings']);
+    } catch (_) {
+      // With no trustworthy snapshot, do not overwrite either store.
+      _storageUnavailable = true;
+      settingsWriteError = PersistenceError('无法读取安全存储，请解锁设备后重启应用');
+      return;
+    }
+    if (loadedSettings != null) {
+      settings = {...defaults, ...loadedSettings};
       var migrated = settings.remove('audioBoost') != null;
       if (settings['accentColor'] == 0xffff9f0a) {
         settings['accentColor'] = defaults['accentColor'];
@@ -96,11 +126,14 @@ class AppState extends ChangeNotifier {
           migrated = true;
         }
       }
-      if (migrated) {
-        await preferences.setString('settings', jsonEncode(settings));
+      if (migrated && _pendingRollback == null) {
+        try {
+          await _writeSettings(settings);
+        } on PersistenceError catch (error) {
+          settingsWriteError = error;
+        }
       }
     }
-    final saved = await secure.read(key: 'servers');
     if (saved != null) {
       final list = _decode(saved);
       if (list is List) {
@@ -114,30 +147,78 @@ class AppState extends ChangeNotifier {
     activeId = savedActive is String ? savedActive : null;
   }
 
-  Future<void> setSetting(String key, Object value) async {
-    if (settings[key] == value) return;
-    if (cardSettings.contains(key)) cardSettingsRevision++;
-    settingsRevision++;
-    settings = {...settings, key: value};
-    notifyListeners();
-    await _persistSettings();
-  }
-
-  Future<void> resetSettings() async {
-    cardSettingsRevision++;
-    settingsRevision++;
-    settings = {...defaults};
-    notifyListeners();
-    await _persistSettings();
-  }
-
-  Future<void> _persistSettings() {
-    final snapshot = jsonEncode(settings);
-    final written = _settingWrites.then((_) async {
-      await preferences.setString('settings', snapshot);
+  // Evaluate edits inside the queue so edits made during restore are applied
+  // to the committed snapshot, including when an earlier write fails.
+  Future<void> _enqueue(Future<void> Function() action) {
+    final result = _writes.then((_) async {
+      try {
+        await _recover();
+        await action();
+      } on PersistenceError catch (error) {
+        settingsWriteError = error;
+        if (!_disposed) notifyListeners();
+        rethrow;
+      }
     });
-    _settingWrites = written.catchError((Object _) {});
-    return written;
+    // Keep the queue usable while returning the original error to the caller.
+    _writes = result.catchError((Object _) {});
+    return result;
+  }
+
+  Future<void> setSetting(String key, Object value) => _enqueue(() async {
+    if (settings[key] == value) return;
+    await _changeSettings({...settings, key: value});
+  });
+
+  Future<void> resetSettings() =>
+      _enqueue(() => _changeSettings({...defaults}));
+
+  Future<void> _changeSettings(Json next) async {
+    await _writeSettings(next);
+    _applySettings(next);
+    if (!_disposed) notifyListeners();
+  }
+
+  void _applySettings(Json next) {
+    settingsWriteError = null;
+    if (cardSettings.any((key) => settings[key] != next[key])) {
+      cardSettingsRevision++;
+    }
+    settings = next;
+    settingsRevision++;
+  }
+
+  Future<void> _writeSettings(Json next) async {
+    try {
+      if (await preferences.setString('settings', jsonEncode(next))) return;
+    } catch (_) {
+      // Storage exceptions may contain the serialized value.
+    }
+    // SharedPreferences updates its cache before the platform acknowledges.
+    try {
+      await preferences.reload();
+    } catch (_) {
+      throw PersistenceError('设置保存失败，无法重新读取本机设置');
+    }
+    throw PersistenceError('设置保存失败');
+  }
+
+  Future<void> _recover() async {
+    if (_storageUnavailable) {
+      throw PersistenceError('无法读取安全存储，请解锁设备后重启应用');
+    }
+    final pending = _pendingRollback;
+    if (pending == null) return;
+    try {
+      final previous = jsonDecode(pending) as Json;
+      await secure.write(key: 'servers', value: previous['servers'] as String);
+      await _writeSettings(previous['settings'] as Json);
+      await secure.delete(key: _rollbackKey);
+      _pendingRollback = null;
+      settingsWriteError = null;
+    } catch (_) {
+      throw PersistenceError('备份回滚未完成，将在下次写入或启动时重试');
+    }
   }
 
   Future<void> select(Server server) async {
@@ -149,14 +230,12 @@ class AppState extends ChangeNotifier {
   Future<void> saveServers(List<Server> next, {int? expectedRevision}) {
     final baseRevision = expectedRevision ?? revision;
     final snapshot = List<Server>.unmodifiable(next);
-    final written = _serverWrites.then((_) async {
+    return _enqueue(() async {
       if (revision != baseRevision) {
         throw const FormatException('本机服务器列表已改变，请重新预览');
       }
       await _persistServers(snapshot);
     });
-    _serverWrites = written.catchError((Object _) {});
-    return written;
   }
 
   Future<void> restoreBackup(
@@ -171,8 +250,7 @@ class AppState extends ChangeNotifier {
     final settingsSnapshot = nextSettings == null
         ? null
         : Map<String, dynamic>.unmodifiable({...defaults, ...nextSettings});
-    final pending = Future.wait([_serverWrites, _settingWrites]);
-    final written = pending.then((_) async {
+    return _enqueue(() async {
       if (revision != baseRevision) {
         throw const FormatException('本机服务器列表已改变，请重新预览');
       }
@@ -180,61 +258,55 @@ class AppState extends ChangeNotifier {
           settingsRevision != baseSettingsRevision) {
         throw const FormatException('本机设置已改变，请重新预览');
       }
-      final previousServers = servers;
-      final previousEncodedServers = jsonEncode(
-        previousServers.map((s) => s.toStorageJson()).toList(),
-      );
-      final nextEncodedServers = jsonEncode(
-        serverSnapshot.map((s) => s.toStorageJson()).toList(),
-      );
-      await secure.write(key: 'servers', value: nextEncodedServers);
-      if (settingsSnapshot != null) {
-        try {
-          final ok = await preferences.setString(
-            'settings',
-            jsonEncode(settingsSnapshot),
-          );
-          if (!ok) throw StateError('Failed to persist settings');
-        } catch (_) {
-          try {
-            await secure.write(key: 'servers', value: previousEncodedServers);
-          } catch (_) {}
-          rethrow;
-        }
+      if (settingsSnapshot == null) {
+        await _persistServers(serverSnapshot);
+        return;
       }
-      for (final old in previousServers) {
-        if (!serverSnapshot.any((s) => identical(s, old))) {
-          _apis.remove(old)?.close();
-        }
+      // Only secure storage may hold the previous account credentials.
+      // Removing the undo record commits both writes.
+      final undo = jsonEncode({
+        'servers': _encodeServers(servers),
+        'settings': settings,
+      });
+      try {
+        await secure.write(key: _rollbackKey, value: undo);
+        _pendingRollback = undo;
+        await secure.write(
+          key: 'servers',
+          value: _encodeServers(serverSnapshot),
+        );
+        await _writeSettings(settingsSnapshot);
+        await secure.delete(key: _rollbackKey);
+        _pendingRollback = null;
+      } catch (_) {
+        await _recover();
+        throw PersistenceError('备份保存失败');
       }
-      servers = serverSnapshot;
-      revision++;
-      if (settingsSnapshot != null) {
-        if (cardSettings.any((key) => settings[key] != settingsSnapshot[key])) {
-          cardSettingsRevision++;
-        }
-        settings = {...settingsSnapshot};
-        settingsRevision++;
-      }
-      notifyListeners();
+      _applySettings({...settingsSnapshot});
+      _applyServers(serverSnapshot);
     });
-    final settled = written.catchError((Object _) {});
-    _serverWrites = settled;
-    _settingWrites = settled;
-    return written;
   }
 
+  String _encodeServers(List<Server> items) =>
+      jsonEncode(items.map((s) => s.toStorageJson()).toList());
+
   Future<void> _persistServers(List<Server> next) async {
-    await secure.write(
-      key: 'servers',
-      value: jsonEncode(next.map((s) => s.toStorageJson()).toList()),
-    );
+    try {
+      await secure.write(key: 'servers', value: _encodeServers(next));
+    } catch (_) {
+      throw PersistenceError('服务器连接保存失败');
+    }
+    _applyServers(next);
+  }
+
+  void _applyServers(List<Server> next) {
+    final retained = Set<Server>.identity()..addAll(next);
     for (final old in servers) {
-      if (!next.any((s) => identical(s, old))) _apis.remove(old)?.close();
+      if (!retained.contains(old)) _apis.remove(old)?.close();
     }
     servers = next;
     revision++;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<Server> connect({

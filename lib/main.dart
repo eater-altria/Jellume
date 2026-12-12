@@ -73,6 +73,24 @@ class JellumeApp extends StatefulWidget {
 
 class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   final observer = BrowseRouteObserver();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  PersistenceError? _lastError;
+
+  void _reportWriteFailure() {
+    final error = app.settingsWriteError;
+    if (error == null || identical(error, _lastError)) return;
+    _lastError = error;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(error, _lastError)) return;
+      final messenger = _messenger.currentState;
+      if (messenger == null) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(messenger.context.tr(error.message))),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   final _tvTraversal = ReadingOrderTraversalPolicy(
     requestFocusCallback: tvRequestFocus,
   );
@@ -94,6 +112,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
     _themeMode = appThemeMode(app.text('themeMode'));
     _language = app.text('language');
     app.addListener(_updateTheme);
+    _reportWriteFailure();
   }
 
   @override
@@ -102,6 +121,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
     if (identical(oldWidget.app, app)) return;
     oldWidget.app.removeListener(_updateTheme);
     app.addListener(_updateTheme);
+    _reportWriteFailure();
     _refreshTheme();
   }
 
@@ -122,6 +142,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   }
 
   void _updateTheme() {
+    _reportWriteFailure();
     // AppScope still forwards every state notification to its dependents.
     // Rebuild MaterialApp only when the accent, appearance or language changes;
     // changing appearance alone keeps both cached themes.
@@ -149,6 +170,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
     final lightweight = widget.television;
     final television = lightweight || widget.appleTv;
     final material = MaterialApp(
+      scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
       navigatorObservers: [observer],
       scrollBehavior: television ? const TvScrollBehavior() : null,

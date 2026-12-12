@@ -1,0 +1,115 @@
+import '../core/api.dart';
+import '../core/models.dart';
+import '../core/state.dart';
+import 'cloud_backup.dart';
+import 'server_sync.dart';
+
+/// Captures the local revision and keeps the same store (and its ETag) from
+/// preview through confirmation. The passphrase is never stored on the object.
+class BackupCoordinator {
+  BackupCoordinator(this._app, this._store)
+    : _revision = _app.revision,
+      _settingsRevision = _app.settingsRevision,
+      _local = List.unmodifiable(_app.servers),
+      _settings = Map.unmodifiable(_app.settings);
+
+  final AppState _app;
+  final BackupStore _store;
+  final int _revision, _settingsRevision;
+  final List<Server> _local;
+  final Json _settings;
+
+  Future<BackupPreview> preview(bool upload, String passphrase) async {
+    _store.check();
+    final remote = await _store.read();
+    _store.check();
+    if (!upload && remote == null) {
+      throw const FormatException('云端尚无同步文件，请先从其他客户端上传');
+    }
+    final incoming = remote == null
+        ? const SyncSnapshot(servers: [])
+        : await decryptSnapshot(remote, passphrase);
+    _store.check();
+    if (upload) {
+      return UploadPreview(
+        _local,
+        exportSettings(_settings),
+        incoming.servers.length,
+      );
+    }
+    return RestorePreview(
+      planImport(_local, incoming.servers),
+      planSettingsImport(_settings, incoming.settings),
+    );
+  }
+
+  void _checkRevision(bool includesSettings) {
+    _store.check();
+    if (_revision != _app.revision) {
+      throw const FormatException('本机服务器列表已改变，请重新预览');
+    }
+    if (includesSettings && _settingsRevision != _app.settingsRevision) {
+      throw const FormatException('本机设置已改变，请重新预览');
+    }
+  }
+
+  Future<void> upload(
+    UploadPreview preview,
+    String passphrase,
+    void Function() saving,
+  ) async {
+    _checkRevision(true);
+    final encrypted = await encryptSnapshot(
+      preview.servers,
+      passphrase,
+      settings: preview.settings,
+    );
+    _checkRevision(true);
+    saving();
+    await _store.write(encrypted);
+  }
+
+  Future<Map<Server, Object>> restore(
+    RestorePreview preview,
+    RequestScope scope,
+    void Function() saving,
+  ) async {
+    final plan = preview.plan;
+    final settings = preview.settings;
+    _checkRevision(settings.included);
+    final failures = await checkRestoredSessions(
+      plan.servers.take(plan.added + plan.updated),
+      scope,
+    );
+    _checkRevision(settings.included);
+    scope.check();
+    saving();
+    await _app.restoreBackup(
+      plan.servers,
+      nextSettings: settings.included ? settings.settings : null,
+      expectedRevision: _revision,
+      expectedSettingsRevision: _settingsRevision,
+    );
+    return failures;
+  }
+}
+
+sealed class BackupPreview {
+  List<Server> get servers;
+}
+
+final class UploadPreview extends BackupPreview {
+  UploadPreview(this.servers, this.settings, this.remoteCount);
+  @override
+  final List<Server> servers;
+  final Json settings;
+  final int remoteCount;
+}
+
+final class RestorePreview extends BackupPreview {
+  RestorePreview(this.plan, this.settings);
+  final ImportPlan plan;
+  final SettingsImportPlan settings;
+  @override
+  List<Server> get servers => plan.servers;
+}
