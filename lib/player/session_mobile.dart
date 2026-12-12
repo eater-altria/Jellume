@@ -1,0 +1,299 @@
+part of 'session.dart';
+
+extension _MobilePlayback on PlaybackSession {
+  Future<void> _scheduleMobileOpen(
+    int? maxBitrate,
+    String? sourceId,
+    Duration? position, {
+    String? audioChoice,
+    bool play = true,
+    bool usePreset = false,
+  }) {
+    _mobileRequest = (
+      bitrate: maxBitrate,
+      sourceId: sourceId,
+      position: position,
+      usePreset: usePreset,
+    );
+    _mobileScope.cancel();
+    final work = _mobileScope = RequestScope();
+    final generation = ++_generation;
+    return _opening = _opening.then((_) async {
+      if (closed || generation != _generation) return;
+      await _open(
+        work,
+        generation,
+        maxBitrate,
+        sourceId,
+        position,
+        audioChoice,
+        play,
+        usePreset,
+      );
+    });
+  }
+
+  Future<void> _open(
+    RequestScope scope,
+    int generation,
+    int? requestedBitrate,
+    String? sourceId,
+    Duration? position,
+    String? audioChoice,
+    bool play,
+    bool usePreset,
+  ) async {
+    await _audioErrors?.cancel();
+    _audioErrors = null;
+    _errorTimer?.cancel();
+    reportTimer?.cancel();
+    _cacheSpeedMonitor.reset();
+    final previous = reportBody();
+    final started = ready, encoded = transcode;
+    _originalRelay?.close();
+    _originalRelay = null;
+    _mobileAudioChoice = audioChoice;
+    transcode = false;
+    playSessionId = null;
+    _subtitleScope?.cancel();
+    _subtitleGeneration++;
+    selectedServerSubtitle = null;
+    serverSubtitleIndices.clear();
+    loading = true;
+    error = null;
+    ready = false;
+    _notifyPlaybackChanged();
+    final api = app.api(server);
+    final candidate = sourceId ?? requestedSource;
+    final selectedId = candidate == null || candidate.isEmpty
+        ? null
+        : candidate;
+    try {
+      if (_mobileOpened || started || encoded) {
+        _mobileOpened = false;
+        try {
+          await player.stop();
+        } finally {
+          await _finishReport(previous, started, encoded);
+        }
+        if (closed || generation != _generation) return;
+      }
+      final maxBitrate = usePreset
+          ? await _allowedPresetBitrate(api, scope)
+          : requestedBitrate;
+      scope.check();
+      if (closed || generation != _generation) return;
+      if (bitrate != maxBitrate) {
+        bitrate = maxBitrate;
+        _notifyPlaybackChanged();
+      }
+      final options = <String, dynamic>{
+        ...playbackQualityOptions(maxBitrate),
+        'UserId': server.userId,
+        'MediaSourceId': ?selectedId,
+        'SubtitleStreamIndex': -1,
+      };
+      final result = object(
+        await api.post(
+          '/Items/${Uri.encodeComponent(item.id)}/PlaybackInfo',
+          params: server.protocol == 'emby' ? options : const {},
+          body: {
+            ...options,
+            'DeviceProfile': {
+              'Name': 'SenPlayer mpv Mobile',
+              'MaxStreamingBitrate': options['MaxStreamingBitrate'],
+              'MaxStaticBitrate': 2147483647,
+              'DirectPlayProfiles': originalPlayProfiles,
+              'TranscodingProfiles': [
+                if (maxBitrate != null)
+                  {
+                    'Container': 'ts',
+                    'Type': 'Video',
+                    'VideoCodec': 'h264',
+                    'AudioCodec': 'aac,mp3',
+                    'Protocol': 'hls',
+                    'Context': 'Streaming',
+                    'MaxAudioChannels': '6',
+                  },
+              ],
+              'SubtitleProfiles': mobileSubtitleProfiles(
+                directPlay: maxBitrate == null,
+              ),
+            },
+          },
+          scope: scope,
+        ),
+      );
+      scope.check();
+      if (closed || generation != _generation) return;
+      final sources = objects(result['MediaSources']);
+      final selected = sources
+          .where((s) => selectedId == null || s['Id'] == selectedId)
+          .firstOrNull;
+      if (selected == null) throw const FormatException('服务器没有返回可用的媒体版本');
+      if (maxBitrate != null &&
+          (selected['SupportsTranscoding'] != true ||
+              string(result['PlaySessionId']).isEmpty ||
+              string(selected['TranscodingUrl']).isEmpty)) {
+        throw const FormatException('服务器无法提供所选码率，请检查转码权限');
+      }
+      source = selected;
+      playSessionId = string(result['PlaySessionId']);
+      transcode = maxBitrate != null;
+      final mediaUri = transcode
+          ? api.resolveMedia(string(selected['TranscodingUrl']))
+          : originalPlaybackUri(api, item.id, selected, playSessionId!);
+      final resume =
+          position ??
+          (!restart && app.flag('resumeFromLastPosition')
+              ? Duration(
+                  microseconds: app.current(server, item).positionTicks ~/ 10,
+                )
+              : Duration.zero);
+      await player.setVolume(100);
+      if (closed || generation != _generation) return;
+      if (!await _configureCache(generation)) return;
+      await _subtitleVisibility.prepare();
+      if (closed || generation != _generation) return;
+      _cacheSpeedMonitor.start();
+      // Pin the track before loadfile. If mpv already ended the previous
+      // item after the decoder failure, setting aid on that item is too late.
+      if (audioChoice != null) {
+        await player.setAudioTrack(AudioTrack(audioChoice, null, null));
+        if (closed || generation != _generation) return;
+      }
+      if (_usesSourceTracks) {
+        _listenForTrueHdFailure(generation);
+      }
+      final url = transcode
+          ? mediaUri
+          : await _serveOriginal(mediaUri, selected);
+      if (closed || generation != _generation) return;
+      _mobileOpened = true;
+      await player.open(Media(url.toString(), start: resume), play: play);
+      lastPosition = resume;
+      if (closed || generation != _generation) {
+        return;
+      }
+      ready = true;
+      loading = false;
+      _audioPending = audioChoice == null;
+      _subtitlePending = true;
+      await applyTrackPreferences();
+      if (closed || generation != _generation) return;
+      await _subtitleVisibility.sync();
+      if (closed || generation != _generation) return;
+      _reportStarted();
+      _notifyPlaybackChanged();
+    } catch (e) {
+      if (!closed && !scope.cancelled && generation == _generation) {
+        _cacheSpeedMonitor.reset();
+        error = e;
+        loading = false;
+        _notifyPlaybackChanged();
+      }
+    }
+  }
+
+  Future<int?> _allowedPresetBitrate(MediaApi api, RequestScope scope) async {
+    if (item.data['MediaType'] == 'Audio') return null;
+    // Keep the same network choice for retries and version changes.
+    final preset = await (_presetBitrate ??= defaultPlaybackBitrate(
+      app.settings,
+    ));
+    scope.check();
+    if (preset == null) return null;
+    try {
+      final allowed = await api
+          .allowsVideoTranscoding(scope)
+          .timeout(const Duration(seconds: 4));
+      return allowed ? preset : null;
+    } catch (_) {
+      scope.check();
+      return null;
+    }
+  }
+
+  void _listenForTrueHdFailure(int generation) {
+    _audioErrors = player.stream.log.listen((event) {
+      // A corrupt individual packet or a transient audio-device error does
+      // not establish that the selected TrueHD decoder failed to initialize.
+      if (event.level != 'error' ||
+          event.prefix != 'ad' ||
+          !event.text.contains(
+            "Failed to initialize a decoder for codec 'truehd'",
+          )) {
+        return;
+      }
+      unawaited(_recoverTrueHd(generation, _audioChoiceRevision));
+    });
+  }
+
+  Future<void> _recoverTrueHd(int generation, int revision) async {
+    bool current() =>
+        !closed &&
+        ready &&
+        generation == _generation &&
+        revision == _audioChoiceRevision;
+    try {
+      await _opening;
+      if (!current()) return;
+      final choice = _mobileAudioChoice ?? player.state.track.audio.id;
+      final recovery = TrueHdRecovery.forTrack(
+        source!,
+        choice,
+        explicit: _mobileAudioChoice != null && _mobileAudioChoice != 'auto',
+      );
+      if (recovery == null) return;
+      final native = player.platform;
+      if (native is NativePlayer &&
+          (await native.getProperty('audio-out-params/samplerate'))
+              .isNotEmpty) {
+        return;
+      }
+      if (!current()) return;
+      _audioChoiceRevision++;
+      if (recovery.alternateTrack == null) {
+        throw const FormatException('当前设备无法解码所选 TrueHD 音轨，请更换音轨或手动选择固定码率');
+      }
+      await _scheduleMobileOpen(
+        null,
+        string(source!['Id']),
+        lastPosition,
+        audioChoice: recovery.alternateTrack,
+        play: player.state.playing,
+      );
+    } catch (failure) {
+      if (!closed && generation == _generation) {
+        error = failure;
+        _notifyPlaybackChanged();
+      }
+    }
+  }
+
+  Future<bool> _configureCache(int generation) async {
+    final current = _cacheLease;
+    final reusable =
+        current != null &&
+        (!current.plan.onDisk ||
+            (current.directory != null && await current.directory!.exists()));
+    if (closed || generation != _generation) return false;
+    PlayerCacheLease lease;
+    if (reusable) {
+      lease = current;
+    } else {
+      final prepared = await _cacheStorage.prepare(
+        requestedMB: _requestedCacheMB,
+      );
+      if (closed || generation != _generation) {
+        await prepared.release();
+        return false;
+      }
+      _cacheLease = prepared;
+      if (current != null) await current.release();
+      lease = prepared;
+    }
+    await applyPlayerCachePlan(player, lease.plan);
+    return !closed && generation == _generation;
+  }
+}

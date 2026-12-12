@@ -1,0 +1,557 @@
+part of 'components.dart';
+
+/// Reserve the same text rows for every card; nonlinear system text scaling
+/// must not squeeze text beneath a fixed-height poster grid.
+double mediaCardExtent(
+  BuildContext context,
+  double width, {
+  bool landscape = false,
+}) {
+  return width / (landscape ? 16 / 9 : 2 / 3) +
+      _captionExtent(MediaQuery.textScalerOf(context));
+}
+
+double _captionExtent(TextScaler scale) {
+  return 9 + scale.scale(15) * 1.35 * 2 + 4 + scale.scale(13) * 1.4 * 2 + 4;
+}
+
+/// Derive geometry during layout. Scrolling changes the sliver constraints,
+/// but only new posters entering the cache extent need a widget build.
+class MediaGridDelegate extends SliverGridDelegate {
+  static const _columnGap = 14.0;
+  static const _rowGap = 18.0;
+
+  final double captionExtent;
+  final double targetWidth;
+  final int maxColumns;
+  final ({double left, double right})? localHinge;
+
+  MediaGridDelegate(BuildContext context, {this.localHinge})
+    : captionExtent = _captionExtent(MediaQuery.textScalerOf(context)),
+      maxColumns = TvMode.isAppleTv(context) ? 5 : 6,
+      targetWidth = TvMode.isAppleTv(context)
+          ? 245
+          : TvMode.of(context)
+          ? 175
+          : 150;
+
+  int columnsFor(double width) =>
+      (width / targetWidth).floor().clamp(2, maxColumns);
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) {
+    final extent = constraints.crossAxisExtent;
+    final columns = columnsFor(extent);
+    final hinge = localHinge;
+    if (hinge != null && hinge.right > 0 && hinge.left < extent) {
+      return _hingeLayout(constraints, columns, hinge);
+    }
+    final width = (extent - (columns - 1) * _columnGap) / columns;
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      crossAxisSpacing: _columnGap,
+      mainAxisSpacing: _rowGap,
+      mainAxisExtent: width / (2 / 3) + captionExtent,
+    ).getLayout(constraints);
+  }
+
+  SliverGridLayout _hingeLayout(
+    SliverConstraints constraints,
+    int columns,
+    ({double left, double right}) hinge,
+  ) {
+    final extent = constraints.crossAxisExtent;
+    final leftWidth = math.max(0.0, hinge.left - _columnGap / 2);
+    final rightStart = math.min(extent, hinge.right + _columnGap / 2);
+    final rightWidth = extent - rightStart;
+    final useBoth = math.min(leftWidth, rightWidth) >= targetWidth / 2;
+    final leftColumns = useBoth
+        ? (columns *
+                  (leftWidth + _columnGap) /
+                  (leftWidth + rightWidth + 2 * _columnGap))
+              .round()
+              .clamp(1, columns - 1)
+        : leftWidth >= rightWidth
+        ? columnsFor(leftWidth)
+        : 0;
+    final rightColumns = useBoth
+        ? columns - leftColumns
+        : leftColumns == 0
+        ? columnsFor(rightWidth)
+        : 0;
+    final panes = [
+      if (leftColumns > 0) (start: 0.0, width: leftWidth, count: leftColumns),
+      if (rightColumns > 0)
+        (start: rightStart, width: rightWidth, count: rightColumns),
+    ];
+    // Use the same poster size and row pitch across both panes to keep one
+    // lazy grid, so cache ranges, item order and pagination still share a row.
+    final width = math.max(
+      0.0,
+      panes
+          .map(
+            (pane) => (pane.width - (pane.count - 1) * _columnGap) / pane.count,
+          )
+          .reduce(math.min),
+    );
+    final stride = width + _columnGap;
+    final offsets = <double>[
+      for (final pane in panes)
+        for (var column = 0; column < pane.count; column++)
+          pane.start +
+              (pane.width - (pane.count * stride - _columnGap)) / 2 +
+              column * stride,
+    ];
+    final height = width / (2 / 3) + captionExtent;
+    return _HingeGridLayout(
+      offsets: offsets,
+      mainAxisStride: height + _rowGap,
+      crossAxisStride: stride,
+      childMainAxisExtent: height,
+      childCrossAxisExtent: width,
+      reverseCrossAxis: axisDirectionIsReversed(constraints.crossAxisDirection),
+    );
+  }
+
+  @override
+  bool shouldRelayout(MediaGridDelegate oldDelegate) =>
+      captionExtent != oldDelegate.captionExtent ||
+      targetWidth != oldDelegate.targetWidth ||
+      maxColumns != oldDelegate.maxColumns ||
+      localHinge != oldDelegate.localHinge;
+}
+
+class _HingeGridLayout extends SliverGridRegularTileLayout {
+  const _HingeGridLayout({
+    required this.offsets,
+    required super.mainAxisStride,
+    required super.crossAxisStride,
+    required super.childMainAxisExtent,
+    required super.childCrossAxisExtent,
+    required super.reverseCrossAxis,
+  }) : super(crossAxisCount: offsets.length);
+
+  final List<double> offsets;
+
+  @override
+  SliverGridGeometry getGeometryForChildIndex(int index) {
+    final column = index % crossAxisCount;
+    return SliverGridGeometry(
+      scrollOffset: (index ~/ crossAxisCount) * mainAxisStride,
+      crossAxisOffset:
+          offsets[reverseCrossAxis ? crossAxisCount - 1 - column : column],
+      mainAxisExtent: childMainAxisExtent,
+      crossAxisExtent: childCrossAxisExtent,
+    );
+  }
+}
+
+class PressableCard extends StatelessWidget {
+  final Widget child;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool showTvFocus;
+  const PressableCard({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.onLongPress,
+    this.showTvFocus = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (TvMode.of(context)) {
+      return TvAction(onPressed: onTap, showFocus: showTvFocus, child: child);
+    }
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: Size.zero,
+      alignment: AlignmentDirectional.topStart,
+      pressedOpacity: .72,
+      onPressed: onTap,
+      onLongPress: onLongPress,
+      child: DefaultTextStyle(
+        style: DefaultTextStyle.of(context).style,
+        child: child,
+      ),
+    );
+  }
+}
+
+class MediaCard extends StatelessWidget {
+  final Server server;
+  final MediaItem item;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool landscape, horizontal, badgesBelowArtwork;
+  final bool showEpisodeSeason;
+  const MediaCard({
+    super.key,
+    required this.server,
+    required this.item,
+    required this.onTap,
+    this.onLongPress,
+    this.landscape = false,
+    this.horizontal = false,
+    this.badgesBelowArtwork = false,
+    this.showEpisodeSeason = false,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.select(
+      context,
+      (s) => (s.cardSettingsRevision, s.itemPatch(server, item)),
+    )!;
+    final media = app.current(server, item);
+    final previews = previewUrls(app.api(server), media, app, landscape);
+    final metadata = listMetadata(media, app, context.strings);
+    final historyProgress = media.localizedWatchHistoryProgress(
+      context.strings,
+    );
+    final captionStyle = TextStyle(
+      fontSize: 13,
+      color: secondaryText(context),
+      height: 1.4,
+    );
+    final caption = [
+      if (media.isEpisode)
+        media.localizedEpisodeSummary(
+          context.strings,
+          includeSeason: showEpisodeSeason,
+        )
+      else if (media.year > 0)
+        '${media.year}',
+      ...metadata,
+    ].where((part) => part.isNotEmpty).join(' · ');
+    final hdr = app.flag('showHdrBadge') ? hdrLabel(videoStream(media)) : '';
+    final isNew = app.flag('showNewBadge') && isNewMedia(media);
+    final showBadgesBelow = horizontal || badgesBelowArtwork;
+    final image = AspectRatio(
+      aspectRatio: landscape
+          ? 16 / 9
+          : horizontal && media.type == 'MusicAlbum'
+          ? 1
+          : 2 / 3,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x14516a8b),
+              blurRadius: 12,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            MediaArtworkFrame(
+              radius: 18,
+              child: Artwork(
+                url: previews.primary,
+                fallback: previews.fallback == null
+                    ? null
+                    : Artwork(url: previews.fallback),
+                fit: app.flag('thumbnailFill') ? BoxFit.cover : BoxFit.contain,
+              ),
+            ),
+            if (!showBadgesBelow && media.favorite)
+              const Positioned(
+                left: 7,
+                top: 7,
+                child: _Badge(icon: CupertinoIcons.star_fill),
+              ),
+            if (!showBadgesBelow && media.played)
+              const Positioned(
+                right: 7,
+                bottom: 7,
+                child: _Badge(icon: CupertinoIcons.checkmark),
+              ),
+            if (!showBadgesBelow && isNew)
+              Positioned(
+                left: media.favorite ? 36 : 7,
+                top: 7,
+                child: _Badge(text: context.tr('新')),
+              ),
+            if (!showBadgesBelow && hdr.isNotEmpty)
+              Positioned(left: 7, bottom: 7, child: _Badge(text: hdr)),
+            if (app.flag('showPlayProgress') && media.progress > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: LinearProgressIndicator(
+                  value: media.progress,
+                  minHeight: 3,
+                  backgroundColor: Colors.white30,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    final label = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          landscape && !horizontal && media.seriesName.isNotEmpty
+              ? media.seriesName
+              : media.localizedName(context.strings),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            height: 1.35,
+          ),
+        ),
+        if (caption.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              caption,
+              maxLines: media.isEpisode && showEpisodeSeason ? null : 2,
+              overflow: TextOverflow.ellipsis,
+              style: captionStyle,
+            ),
+          ),
+        if (historyProgress.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: DefaultTextStyle(
+              style: DefaultTextStyle.of(context).style.merge(captionStyle),
+              child: Text(historyProgress),
+            ),
+          ),
+        if (showBadgesBelow &&
+            (hdr.isNotEmpty || media.favorite || media.played || isNew))
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: IconTheme(
+              data: IconThemeData(size: 15, color: secondaryText(context)),
+              child: DefaultTextStyle(
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: secondaryText(context),
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (hdr.isNotEmpty) Text(hdr),
+                    if (media.favorite)
+                      Icon(
+                        CupertinoIcons.star_fill,
+                        semanticLabel: context.tr('收藏'),
+                      ),
+                    if (media.played)
+                      Icon(
+                        CupertinoIcons.checkmark_circle,
+                        semanticLabel: context.tr('已观看'),
+                      ),
+                    if (isNew) Text(context.tr('新')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    return Semantics(
+      button: true,
+      label: media.localizedDisplayTitle(context.strings),
+      child: PressableCard(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        showTvFocus: horizontal,
+        child: horizontal
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final artworkWidth = (constraints.maxWidth * .30).clamp(
+                    0.0,
+                    112.0,
+                  );
+                  return Row(
+                    children: [
+                      SizedBox(
+                        width: artworkWidth,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: artworkWidth * 1.25,
+                            ),
+                            child: image,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: label),
+                    ],
+                  );
+                },
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TvFocusArtwork(radius: 18, child: image),
+                  const SizedBox(height: 9),
+                  label,
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  final IconData? icon;
+  final String? text;
+  const _Badge({this.icon, this.text});
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(5),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xc8394c62), Color(0xe5182434)],
+      ),
+      border: Border.all(color: Colors.white38, width: .7),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: icon != null
+        ? Icon(icon, color: Colors.white, size: 12)
+        : Text(
+            text!,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 9,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+  );
+}
+
+Future<void> mediaActions(
+  BuildContext context,
+  Server server,
+  MediaItem item, {
+  VoidCallback? onRestart,
+}) async {
+  final app = AppScope.of(context);
+  await sheet(
+    context,
+    SingleChildScrollView(
+      child: _MediaActions(
+        app: app,
+        server: server,
+        item: item,
+        onRestart: onRestart,
+      ),
+    ),
+  );
+}
+
+class _MediaActions extends StatefulWidget {
+  final AppState app;
+  final Server server;
+  final MediaItem item;
+  final VoidCallback? onRestart;
+  const _MediaActions({
+    required this.app,
+    required this.server,
+    required this.item,
+    this.onRestart,
+  });
+  @override
+  State<_MediaActions> createState() => _MediaActionsState();
+}
+
+class _MediaActionsState extends State<_MediaActions> {
+  bool busy = false;
+  Object? error;
+  final scope = RequestScope();
+  @override
+  void dispose() {
+    scope.cancel();
+    super.dispose();
+  }
+
+  Future<void> save(bool favorite) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await widget.app.toggleMediaStatus(
+        widget.server,
+        widget.item,
+        scope,
+        favorite: favorite,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted && !scope.cancelled) {
+        setState(() {
+          error = e;
+          busy = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.app.current(widget.server, widget.item);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SheetHeader(item.localizedName(context.strings)),
+        if (widget.onRestart case final restart?)
+          ListTile(
+            enabled: !busy,
+            leading: const Icon(CupertinoIcons.restart),
+            title: Text(context.tr('从头播放')),
+            onTap: () {
+              Navigator.pop(context);
+              restart();
+            },
+          ),
+        if (widget.onRestart == null)
+          ListTile(
+            enabled: !busy,
+            leading: Icon(
+              item.favorite ? CupertinoIcons.star_slash : CupertinoIcons.star,
+            ),
+            title: Text(item.favorite ? context.tr('取消收藏') : context.tr('收藏')),
+            onTap: () => save(true),
+          ),
+        ListTile(
+          enabled: !busy,
+          leading: const Icon(CupertinoIcons.checkmark_circle),
+          title: Text(
+            item.played ? context.tr('标记为未观看') : context.tr('标记为已观看'),
+          ),
+          onTap: () => save(false),
+        ),
+        if (busy) const LinearProgressIndicator(),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              readableError(error!, context.strings),
+              style: const TextStyle(color: Colors.red),
+            ),
+          ),
+        const SizedBox(height: 16),
+      ],
+    );
+  }
+}
