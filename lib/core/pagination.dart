@@ -122,7 +122,14 @@ class MediaPager extends ChangeNotifier {
   List<MediaItem> items = [];
   int offset = 0;
   int? total;
-  bool loading = false, refreshing = false, complete = false, disposed = false;
+  bool loading = false, refreshing = false, disposed = false;
+  bool _exhausted = false;
+  bool _failedRefresh = false;
+  int _unproductivePages = 0;
+
+  bool get complete => _exhausted && error == null;
+  bool get canPrefetch => active && !loading && !complete && error == null;
+
   List<MediaItem>? _collection;
   bool _active = true;
   bool? _pendingRefresh;
@@ -136,6 +143,9 @@ class MediaPager extends ChangeNotifier {
   bool get interrupted => _pendingRefresh != null;
   Future<void> load({bool refresh = false}) {
     if (disposed) return Future.value();
+    // All callers (including empty panes and home shelves) retry the failed
+    // operation. A failed refresh must never append to the stale snapshot.
+    refresh = refresh || _failedRefresh;
     if (!_active) {
       _pendingRefresh = (_pendingRefresh ?? false) || refresh;
       return Future.value();
@@ -149,6 +159,7 @@ class MediaPager extends ChangeNotifier {
     loading = true;
     refreshing = refresh;
     error = null;
+    _failedRefresh = false;
     final generation = _generation;
     final scope = _scope;
     // Set the job before notifying: listeners may synchronously request the
@@ -160,26 +171,11 @@ class MediaPager extends ChangeNotifier {
       try {
         final page = await fetch(refresh ? 0 : offset, scope);
         if (disposed || generation != _generation || scope.cancelled) return;
-        _collection = page is _CollectionPage ? page.all : null;
-        final previous = refresh ? <MediaItem>[] : items;
-        final ids = previous.map((i) => i.id).toSet();
-        final incoming = page.items.where((i) => ids.add(i.id)).toList();
-        items = [...previous, ...incoming];
-        offset = (refresh ? 0 : offset) + page.rawCount;
-        total = page.total;
-        // A transformed page can consume server rows without adding a card.
-        // Follow its explicit continuation even when all IDs were seen before.
-        complete =
-            page.rawCount == 0 ||
-            (page.hasMore != null
-                ? !page.hasMore!
-                : incoming.isEmpty ||
-                      (total != null
-                          ? offset >= total!
-                          : page.rawCount < batchSize));
+        _applyPage(page, refresh: refresh);
       } catch (e) {
         if (!disposed && generation == _generation && !scope.cancelled) {
           error = e;
+          _failedRefresh = refresh;
         }
       } finally {
         if (!disposed && generation == _generation && !scope.cancelled) {
@@ -192,6 +188,29 @@ class MediaPager extends ChangeNotifier {
       }
     }();
     return completer.future;
+  }
+
+  void _applyPage(MediaPage page, {required bool refresh}) {
+    _collection = page is _CollectionPage ? page.all : null;
+    final previous = refresh ? <MediaItem>[] : items;
+    final ids = previous.map((item) => item.id).toSet();
+    final incoming = page.items.where((item) => ids.add(item.id)).toList();
+    items = [...previous, ...incoming];
+    offset = (refresh ? 0 : offset) + page.rawCount;
+    total = page.total;
+
+    // A whole batch may collapse into one already displayed series. A known
+    // total bounds the walk. Without one, stop a server ignoring StartIndex.
+    _unproductivePages = incoming.isEmpty
+        ? (refresh ? 1 : _unproductivePages + 1)
+        : 0;
+    final more =
+        page.hasMore ??
+        (total != null ? offset < total! : page.rawCount >= batchSize);
+    _exhausted =
+        page.rawCount <= 0 ||
+        !more ||
+        (_unproductivePages >= 3 && (total == null || offset >= total!));
   }
 
   void _cancel() {
@@ -247,7 +266,7 @@ class MediaPager extends ChangeNotifier {
     items = next;
     offset = (offset - removed).clamp(0, offset);
     if (total != null) total = (total! - totalRemoved).clamp(0, total!);
-    complete = total != null ? offset >= total! : complete;
+    if (total != null) _exhausted = offset >= total!;
     _pendingRefresh = interrupted;
     notifyListeners();
     if (_active && interrupted != null) unawaited(resume());

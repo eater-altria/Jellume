@@ -46,6 +46,9 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   MediaPager? pager;
   Timer? debounce;
   bool initialized = false;
+  int? _historyRevision;
+  final _historyFocus = _TvHistoryFocus();
+
   @override
   void initState() {
     super.initState();
@@ -56,7 +59,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
           ? position.viewportDimension * 2
           : 500.0;
       if (position.extentAfter < prefetch &&
-          pager?.error == null &&
+          pager?.canPrefetch == true &&
           isPageActive) {
         pager?.load();
       }
@@ -66,9 +69,43 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncHistory();
+  }
+
+  void _syncHistory() {
+    final server = widget.history ? widget.server : null;
+    if (server != null) {
+      final app = AppScope.select(context, (s) => s.historyRevision(server))!;
+      final revision = app.historyRevision(server);
+      if (initialized && _historyRevision != revision) {
+        // player.exit awaits the stop report before popping. Keep this
+        // invalidation pending while a player route or another tab is active.
+        if (pager?.refreshing == true) pager!.cancel();
+        pager?.load(refresh: true);
+      }
+      _historyRevision = revision;
+    }
     if (!initialized) {
       initialized = true;
       if (widget.history) search();
+    }
+  }
+
+  @override
+  void didUpdateWidget(SearchHistoryPage oldWidget) {
+    final changed =
+        widget.server != oldWidget.server ||
+        widget.series?.id != oldWidget.series?.id ||
+        widget.history != oldWidget.history;
+    if (changed) {
+      pager?.dispose();
+      pager = null;
+      initialized = false;
+    }
+    super.didUpdateWidget(oldWidget);
+    if (changed) {
+      _syncHistory();
+      if (!widget.history) search();
     }
   }
 
@@ -102,13 +139,10 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     final term = query.text.trim();
     const batchSize = 36;
     const searchPhases = ['Movie,Series,BoxSet', 'Episode,MusicAlbum'];
+    final seriesId = widget.series?.id;
     final fetch = widget.history
-        ? (int offset, RequestScope scope) => api.watchHistory(
-            offset,
-            batchSize,
-            scope,
-            seriesId: widget.series?.id,
-          )
+        ? (int offset, RequestScope scope) =>
+              api.watchHistory(offset, batchSize, scope, seriesId: seriesId)
         : chainedPages([
             for (final types in searchPhases)
               (offset, limit, scope) => api.query({
@@ -120,7 +154,11 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
           ], batchSize: batchSize);
     pager = MediaPager(fetch, batchSize: batchSize)
       ..addListener(() {
-        if (mounted) setState(() {});
+        if (!mounted) return;
+        if (widget.history && !pager!.loading && pager!.error == null) {
+          _historyFocus.restoreAfterUpdate();
+        }
+        setState(() {});
       });
     if (!isPageActive) pager!.pause();
     pager!.load();
@@ -133,6 +171,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     pager?.dispose();
     query.dispose();
     inputFocus.dispose();
+    _historyFocus.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -178,12 +217,15 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
 
   Widget results(BuildContext context, BoxConstraints constraints) {
     if (widget.history && TvMode.of(context)) {
-      return _TvWatchHistoryResults(
-        server: widget.server!,
-        series: widget.series != null,
-        pager: pager!,
-        scroll: scroll,
-        onOpen: (item) => _openItem(context, item),
+      return Focus(
+        focusNode: _historyFocus.results,
+        child: _TvWatchHistoryResults(
+          server: widget.server!,
+          series: widget.series != null,
+          pager: pager!,
+          scroll: scroll,
+          onOpen: (item) => _openItem(context, item),
+        ),
       );
     }
     final items = pager!.items;
@@ -308,7 +350,11 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
         if (!widget.history && TvMode.of(context))
           _TvSearchHeader(controller: query, onSearch: search)
         else if (widget.history && TvMode.of(context))
-          _TvHistoryTitle(series: widget.series)
+          _TvHistoryTitle(
+            refreshFocus: _historyFocus.refresh,
+            series: widget.series,
+            pager: pager,
+          )
         else ...[
           if (!widget.history || pager?.items.isNotEmpty != true)
             if (widget.series case final series?)
@@ -351,7 +397,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                   message: pager!.error != null
                       ? readableError(pager!.error!, context.strings)
                       : context.tr('试试其他内容'),
-                  retry: pager!.error == null ? null : () => pager!.load(),
+                  retry: pager!.error == null ? null : pager!.load,
                 )
               : Padding(
                   padding: EdgeInsets.only(

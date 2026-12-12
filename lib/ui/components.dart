@@ -1,3 +1,4 @@
+import 'dart:async' show scheduleMicrotask;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -65,14 +66,35 @@ class _AppSnapshot extends InheritedWidget {
   InheritedElement createElement() => _AppElement(this);
 }
 
+typedef _Selection = (Object? Function(AppState), Object?);
+
+class _Selections {
+  final values = <_Selection>[];
+  bool collecting = false;
+
+  void add(_Selection selection) {
+    // Group synchronous selects from one build. Inline closures from older
+    // builds must not keep obsolete widget arguments alive.
+    if (!collecting) {
+      values.clear();
+      collecting = true;
+      scheduleMicrotask(() => collecting = false);
+    }
+    values.add(selection);
+  }
+}
+
 class _AppElement extends InheritedElement {
   _AppElement(_AppSnapshot super.widget);
   AppState get state => (widget as _AppSnapshot).state;
   @override
   void updateDependencies(Element dependent, Object? aspect) {
-    if (getDependencies(dependent) == true) return;
+    final current = getDependencies(dependent);
+    if (current == true) return;
     if (aspect is Object? Function(AppState)) {
-      setDependencies(dependent, (aspect, aspect(state)));
+      final selections = current is _Selections ? current : _Selections();
+      selections.add((aspect, aspect(state)));
+      setDependencies(dependent, selections);
     } else {
       setDependencies(dependent, true);
     }
@@ -82,8 +104,8 @@ class _AppElement extends InheritedElement {
   void notifyDependent(_AppSnapshot oldWidget, Element dependent) {
     final selected = getDependencies(dependent);
     if (identical(oldWidget.state, state) &&
-        selected is (Object? Function(AppState), Object?) &&
-        selected.$1(state) == selected.$2) {
+        selected is _Selections &&
+        selected.values.every((entry) => entry.$1(state) == entry.$2)) {
       return;
     }
     super.notifyDependent(oldWidget, dependent);

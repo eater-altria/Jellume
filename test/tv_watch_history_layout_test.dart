@@ -97,6 +97,21 @@ void main() {
         expect(tester.getTopLeft(card('Movie 4')).dy, greaterThan(first.dy));
         await key(LogicalKeyboardKey.arrowRight);
         expect(focused(card('Movie 0')), isTrue);
+        records.insert(0, records.removeAt(1));
+        app.updateUserData(fixtureServer, records.first, {'Played': true});
+        await tester.pumpAndSettle();
+        expect(focused(card('Movie 0')), isTrue);
+        await key(LogicalKeyboardKey.arrowUp);
+        final refresh = find.byTooltip('刷新');
+        expect(focused(refresh), isTrue);
+        final count = api.calls.length;
+        await key(LogicalKeyboardKey.select);
+        expect(api.calls.length, count + 1);
+        expect(focused(refresh), isTrue);
+        await key(LogicalKeyboardKey.arrowDown);
+        for (var i = 0; i < 3; i++) {
+          await key(LogicalKeyboardKey.arrowLeft);
+        }
         for (int i = 0; i < 14 && !focused(card('series')); i++) {
           await key(LogicalKeyboardKey.arrowDown);
         }

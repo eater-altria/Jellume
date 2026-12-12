@@ -94,7 +94,7 @@ class _BrowsePageState extends State<BrowsePage>
       if (isPageActive &&
           !facetMode &&
           scroll.position.extentAfter < 600 &&
-          pager?.error == null) {
+          pager?.canPrefetch == true) {
         pager?.load();
       }
     });
@@ -808,6 +808,11 @@ class _BrowsePageState extends State<BrowsePage>
             hasScrollBody: false,
             child: Center(child: CircularProgressIndicator()),
           )
+        else if (items.isEmpty &&
+            page != null &&
+            !page.complete &&
+            page.error == null)
+          SliverToBoxAdapter(child: PagerFooter(pager: page))
         else if (items.isEmpty)
           SliverFillRemaining(
             child: FeedbackPane(
@@ -817,7 +822,7 @@ class _BrowsePageState extends State<BrowsePage>
               message: page?.error == null
                   ? context.tr('试试调整筛选条件')
                   : readableError(page!.error!, context.strings),
-              retry: page?.error == null ? null : () => page!.load(),
+              retry: page?.error == null ? null : page!.load,
             ),
           )
         else ...[
@@ -1055,7 +1060,7 @@ class PagerFooter extends StatelessWidget {
                 : pager.complete
                 ? const SizedBox.shrink()
                 : TextButton(
-                    onPressed: pager.active ? () => pager.load() : null,
+                    onPressed: pager.active ? pager.load : null,
                     child: Text(
                       pager.error != null
                           ? context.tr('{0} · 重试', [
