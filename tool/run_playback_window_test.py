@@ -4,6 +4,7 @@ Requires the synthetic fixture on 127.0.0.1:5277 and its adb reverse mapping.
 Only this runner's extra 5278 reverse mapping is removed on exit.
 """
 import argparse
+from contextlib import contextmanager
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,7 +16,20 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
-from PIL import Image
+
+
+@contextmanager
+def window_server(adb, handler):
+    with ThreadingHTTPServer(("127.0.0.1", 5278), handler) as server:
+        adb("reverse", "--no-rebind", "tcp:5278", "tcp:5278")
+        try:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                yield
+            finally:
+                server.shutdown()
+        finally:
+            adb("reverse", "--remove", "tcp:5278")
 
 
 def main():
@@ -112,6 +126,7 @@ def main():
     def capture_pip(bounds, name):
         # Save only the synthetic video window, never the surrounding desktop.
         frame = subprocess.check_output(["adb", "-s", args.device, "exec-out", "screencap", "-p"])
+        from PIL import Image
         image = Image.open(io.BytesIO(frame))
         left, top, right, bottom = bounds
         if right - left > image.width * .8 or bottom - top > image.height * .8:
@@ -161,10 +176,7 @@ def main():
             self.wfile.write(json.dumps(result).encode())
             print(f"System action completed: {action}", flush=True)
 
-    server = ThreadingHTTPServer(("127.0.0.1", 5278), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    adb("reverse", "tcp:5278", "tcp:5278")
-    try:
+    with window_server(adb, Handler):
         process = subprocess.Popen([
             sys.executable, str(root / "tool/run_android_test.py"), args.device,
             "--mode", "debug", "--target", "integration_test/playback_window_native_test.dart",
@@ -178,10 +190,6 @@ def main():
                 print(line, end="", flush=True)
         if process.wait():
             raise RuntimeError("Android playback-window test failed; see driver result above")
-    finally:
-        server.shutdown()
-        server.server_close()
-        adb("reverse", "--remove", "tcp:5278")
 
 
 if __name__ == "__main__":

@@ -45,6 +45,9 @@ class SurfaceFrameSampler:
 
     def marker(self, edge, name):
         if edge == 'BEGIN':
+            if self.thread and self.thread.is_alive():
+                raise RuntimeError('Previous frame sampler is still running')
+            self.error = None
             listing = subprocess.check_output([*self.adb, '--list'], text=True)
             layers = [line for line in listing.splitlines()
                       if 'SurfaceView[app.altriayu.jellume.performance/' in line

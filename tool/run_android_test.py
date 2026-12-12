@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 from verify_android_release import compiled_aot, verify
 from surface_frame_sampler import SurfaceFrameSampler
 from native_gesture_bridge import NativeGestureBridge
@@ -63,8 +64,10 @@ def main():
         verify(apk, compiled_aot(root, 'directProfile'))
     print(f"Verified isolated package: {package}", flush=True)
     # No implicit adb reverse here: the caller owns that mapping and its cleanup.
-    report = root / "build/integration_response_data.json"
-    previous_report_time = report.stat().st_mtime_ns if report.exists() else None
+    outputs = tempfile.TemporaryDirectory()
+    environment["FLUTTER_TEST_OUTPUTS_DIR"] = outputs.name
+    report = Path(outputs.name) / "integration_response_data.json"
+    performance = Path(args.target).name.endswith(("_performance_test.dart", "performance_suite_test.dart"))
     bridge = None
     sampler = SurfaceFrameSampler(adb, args.device, args.surface_timings, args.native_input) if args.surface_timings else None
     try:
@@ -96,9 +99,11 @@ def main():
                     process.wait()
         else:
             subprocess.run(command, env=environment, check=True)
-        if report.exists() and report.stat().st_mtime_ns != previous_report_time:
+        if report.exists():
             # Only copy a report after successful test completion.
             data = json.loads(report.read_text())
+            if performance and (not isinstance(data, dict) or not data):
+                raise RuntimeError("Empty or invalid performance report")
             if sampler:
                 for name, segment in sampler.segments.items():
                     timing = data.get(name)
@@ -107,6 +112,8 @@ def main():
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(data, indent=2))
             print(f"Report: {args.output}", flush=True)
+        elif performance:
+            raise RuntimeError("Missing performance report for this run")
         else:
             print("Tests passed without new report data; no old report was copied.", flush=True)
     finally:
@@ -116,6 +123,7 @@ def main():
             sampler.close()
         # Stop only the verified test package. Never uninstall either package.
         subprocess.run([adb, "-s", args.device, "shell", "am", "force-stop", package], check=False)
+        outputs.cleanup()
 
 
 if __name__ == "__main__":
