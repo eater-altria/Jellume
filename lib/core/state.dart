@@ -356,6 +356,11 @@ class AppState extends ChangeNotifier {
     updateUserData(server, item, {field: next});
   }
 
+  final Map<String, int> _historyRevisions = {};
+
+  int historyRevision(Server server) =>
+      _historyRevisions[_userDataKey(server, '')] ?? 0;
+
   void updateUserData(Server server, MediaItem item, Json patch) {
     if (!servers.any(
       (s) =>
@@ -368,6 +373,10 @@ class AppState extends ChangeNotifier {
     }
     final key = _userDataKey(server, item.id);
     if (patch.containsKey('IsFavorite')) favoriteRevision++;
+    if (patch.containsKey('Played') ||
+        patch.containsKey('PlaybackPositionTicks')) {
+      _historyRevisions[_userDataKey(server, '')] = historyRevision(server) + 1;
+    }
     userData[key] = {...?userData.remove(key), ...patch};
     if (userData.length > 4096) userData.remove(userData.keys.first);
     notifyListeners();

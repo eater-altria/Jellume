@@ -28,8 +28,51 @@ class _TvSeriesHistoryRoute extends StatelessWidget {
   }
 }
 
+class _TvHistoryFocus {
+  final results = FocusNode(canRequestFocus: false);
+  final refresh = FocusNode();
+
+  void restoreAfterUpdate() {
+    if (!results.hasFocus) return;
+    String? cardId(FocusNode node) =>
+        node.context?.findAncestorWidgetOfExactType<MediaCard>()?.item.id;
+    final previous = FocusManager.instance.primaryFocus;
+    if (previous == null) return;
+    final id = cardId(previous);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = refresh.context;
+      if (context == null || ModalRoute.isCurrentOf(context) != true) return;
+      final current = FocusManager.instance.primaryFocus;
+      if (current == previous ||
+          (current != null && current is! FocusScopeNode)) {
+        return;
+      }
+      final cards = results.traversalDescendants.where(
+        (n) => cardId(n) != null,
+      );
+      final target =
+          cards.where((n) => cardId(n) == id).firstOrNull ??
+          cards.firstOrNull ??
+          refresh;
+      tvRequestFocus(target);
+    });
+  }
+
+  void dispose() {
+    results.dispose();
+    refresh.dispose();
+  }
+}
+
 class _TvHistoryTitle extends StatelessWidget {
-  const _TvHistoryTitle({required this.series});
+  const _TvHistoryTitle({
+    required this.series,
+    required this.pager,
+    required this.refreshFocus,
+  });
+
+  final MediaPager? pager;
+  final FocusNode refreshFocus;
 
   final MediaItem? series;
 
@@ -45,19 +88,39 @@ class _TvHistoryTitle extends StatelessWidget {
           12 * scale,
           (series == null ? 56 : 36) * scale,
         ),
-        child: Semantics(
-          header: true,
-          child: Text(
-            series == null
-                ? context.tr('观看记录')
-                : context.tr('{0} · 观看记录', [
-                    series!.localizedName(context.strings),
-                  ]),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.headlineLarge
-                ?.copyWith(fontSize: 38 * scale, fontWeight: FontWeight.w600),
-          ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  series == null
+                      ? context.tr('观看记录')
+                      : context.tr('{0} · 观看记录', [
+                          series!.localizedName(context.strings),
+                        ]),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                    fontSize: 38 * scale,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            if (pager case final page?)
+              IconButton(
+                focusNode: refreshFocus,
+                tooltip: context.tr('刷新'),
+                onPressed: () => page.load(refresh: true),
+                icon: page.refreshing
+                    ? const SizedBox.square(
+                        dimension: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(CupertinoIcons.arrow_clockwise),
+              ),
+          ],
         ),
       ),
     );
