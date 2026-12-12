@@ -8,6 +8,37 @@ import 'package:jellume/ui/settings.dart';
 import 'support/fixture_api.dart';
 
 void main() {
+  testWidgets('restored custom gesture rates stay selected', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'settings': jsonEncode({
+        'longPressLeftRate': 1.25,
+        'longPressRightRate': 4,
+      }),
+    });
+    final app = FixtureApp(await SharedPreferences.getInstance(), FixtureApi());
+    addTearDown(app.dispose);
+    await app.load();
+    await tester.pumpWidget(
+      AppScope(
+        state: app,
+        child: const MaterialApp(home: SettingsDetail(group: 'gesture')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (key, label) in [
+      ('longPressLeftRate', '1.25×'),
+      ('longPressRightRate', '4×'),
+    ]) {
+      final picker = tester.widget<GlassPicker<Object>>(
+        find.byKey(ValueKey('setting/$key')),
+      );
+      expect(picker.value, app.value(key));
+      expect(picker.options[picker.value], label);
+      expect(picker.options[1.5], '1.5×');
+    }
+  });
+
   testWidgets('damaged preferences recover independently of the connection list', (tester) async {
     FlutterSecureStorage.setMockInitialValues({'servers':'{broken'});
     SharedPreferences.setMockInitialValues({

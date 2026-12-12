@@ -27,6 +27,34 @@ bool hasFocus(Finder widget) => find
 void main() {
   for (final appleTv in [false, true]) {
     final platform = appleTv ? 'Apple TV' : 'Android TV';
+    testWidgets('$platform exposes only usable playback controls', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final app = FixtureApp(
+        await SharedPreferences.getInstance(),
+        FixtureApi(),
+      );
+      addTearDown(app.dispose);
+      await tester.pumpWidget(
+        AppScope(
+          state: app,
+          child: TvMode(
+            enabled: true,
+            appleTv: appleTv,
+            child: const MaterialApp(home: SettingsDetail(group: 'interface')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('自动隐藏控件'), findsNothing);
+      expect(find.text('开始播放时横屏'), findsNothing);
+      expect(find.text('开始播放时全屏'), findsNothing);
+      expect(find.text('显示快进快退按钮'), findsOneWidget);
+      expect(find.text('显示上一个 / 下一个视频按钮'), findsOneWidget);
+      expect(find.text('显示截图入口'), appleTv ? findsNothing : findsOneWidget);
+    });
+
     testWidgets('$platform lifts only the focused accent color', (
       tester,
     ) async {

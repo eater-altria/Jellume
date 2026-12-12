@@ -31,10 +31,9 @@ void main() {
           .widget<TextButton>(find.widgetWithText(TextButton, '设置'))
           .focusNode!;
       expect(tab.hasPrimaryFocus, isTrue);
-      expect(find.byType(TvAction), findsNWidgets(appleTv ? 7 : 9));
-      for (final label in ['手势', '视频']) {
-        expect(find.text(label), appleTv ? findsNothing : findsOneWidget);
-      }
+      expect(find.byType(TvAction), findsNWidgets(appleTv ? 7 : 8));
+      expect(find.text('手势'), findsNothing);
+      expect(find.text('视频'), appleTv ? findsNothing : findsOneWidget);
 
       Future<void> press(LogicalKeyboardKey key) async {
         await tester.sendKeyEvent(key);
@@ -54,16 +53,16 @@ void main() {
       await press(LogicalKeyboardKey.arrowRight);
       expectFocus('列表');
       await press(LogicalKeyboardKey.arrowDown);
-      expectFocus(appleTv ? '音频' : '手势');
+      expectFocus(appleTv ? '音频' : '视频');
       await press(LogicalKeyboardKey.select);
       expect(
         tester.widget<SettingsDetail>(find.byType(SettingsDetail)).group,
-        appleTv ? 'audio' : 'gesture',
+        appleTv ? 'audio' : 'video',
       );
       expect(find.widgetWithText(TextButton, '设置'), findsNothing);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expectFocus(appleTv ? '音频' : '手势');
+      expectFocus(appleTv ? '音频' : '视频');
       await press(LogicalKeyboardKey.arrowUp);
       await press(LogicalKeyboardKey.arrowLeft);
       expectFocus('通用');

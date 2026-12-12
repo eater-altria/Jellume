@@ -36,7 +36,7 @@ final class TopShelfBridge {
         guard let args = call.arguments as? [String: Any],
               let snapshotAccount = args["account"] as? String, snapshotAccount == account,
               let items = args["items"] as? [[String: Any]] else { return nil }
-        try publish(items, for: snapshotAccount, in: directory)
+        return try publish(items, for: snapshotAccount, in: directory)
       default:
         return FlutterMethodNotImplemented
       }
@@ -46,22 +46,29 @@ final class TopShelfBridge {
     }
   }
 
-  private func publish(_ items: [[String: Any]], for account: String, in directory: URL) throws {
+  private func publish(_ items: [[String: Any]], for account: String, in directory: URL) throws -> [Int] {
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     let previous = TopShelfSnapshot.read(from: directory)
-    let entries: [TopShelfSnapshot.Item] = items.prefix(8).compactMap { item in
+    var rejected: [Int] = []
+    let entries: [TopShelfSnapshot.Item] = try items.prefix(8).enumerated().compactMap { index, item in
       guard let id = item["id"] as? String, !id.isEmpty,
             let title = item["title"] as? String,
-            let bytes = (item["image"] as? FlutterStandardTypedData)?.data else { return nil }
+            let bytes = (item["image"] as? FlutterStandardTypedData)?.data else {
+        rejected.append(index)
+        return nil
+      }
 
       let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
       let name = "\(digest).jpg"
       let path = directory.appendingPathComponent(name)
-      guard files.fileExists(atPath: path.path) || writeJPEG(bytes, to: path) else { return nil }
+      if !files.fileExists(atPath: path.path), try !writeJPEG(bytes, to: path) {
+        rejected.append(index)
+        return nil
+      }
       return TopShelfSnapshot.Item(id: id, title: title, image: name)
     }
-    if entries.isEmpty && !items.isEmpty { return }
-    if previous?.account == account && previous?.items == entries { return }
+    if entries.isEmpty && !items.isEmpty { return rejected }
+    if previous?.account == account && previous?.items == entries { return rejected }
 
     let snapshot = TopShelfSnapshot(account: account, items: entries)
     try JSONEncoder().encode(snapshot).write(to: TopShelfSnapshot.manifest(in: directory), options: .atomic)
@@ -73,9 +80,10 @@ final class TopShelfBridge {
       }
     }
     TVTopShelfContentProvider.topShelfContentDidChange()
+    return rejected
   }
 
-  private func writeJPEG(_ bytes: Data, to path: URL) -> Bool {
+  private func writeJPEG(_ bytes: Data, to path: URL) throws -> Bool {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
@@ -89,11 +97,7 @@ final class TopShelfBridge {
     let quality = [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary
     CGImageDestinationAddImage(output, image, quality)
     guard CGImageDestinationFinalize(output) else { return false }
-    do {
-      try (data as Data).write(to: path, options: .atomic)
-      return true
-    } catch {
-      return false
-    }
+    try (data as Data).write(to: path, options: .atomic)
+    return true
   }
 }

@@ -18,15 +18,17 @@ String? homeHeroArtwork(MediaApi api, MediaItem item) =>
 class TopShelfPublisher {
   static const channel = MethodChannel('app.altriayu.jellume/top_shelf');
 
-  TopShelfPublisher(this.app) {
+  TopShelfPublisher(this.app, {ArtworkCache? cache})
+    : cache = cache ?? ArtworkCache.instance {
     app.addListener(_syncAccount);
     _syncAccount();
   }
 
   final AppState app;
+  final ArtworkCache cache;
   String? _account;
   List<_ShelfEntry>? _entries;
-  Future<void> _nativeAccount = Future.value();
+  Future<bool>? _nativeAccount;
   int _generation = 0;
   bool _enabled = false, _initialized = false;
 
@@ -40,7 +42,7 @@ class TopShelfPublisher {
     _enabled = enabled;
     _entries = null;
     _generation++;
-    _nativeAccount = _send('selectAccount', enabled ? account : null);
+    _nativeAccount = _selectAccount(enabled ? account : null);
   }
 
   void publish(MediaApi api, List<MediaItem> heroes, AppStrings strings) {
@@ -60,20 +62,28 @@ class TopShelfPublisher {
     List<_ShelfEntry> entries,
     int generation,
   ) async {
-    await _nativeAccount;
+    final selected = await (_nativeAccount ??= _selectAccount(_account));
     if (generation != _generation) return;
+    if (!selected) {
+      _nativeAccount = null;
+      _entries = null;
+      return;
+    }
     final images = <Map<String, Object>>[];
-    final cache = ArtworkCache.instance;
+    final keys = <String>[];
     final cacheGeneration = cache.generation;
     for (final entry in entries) {
       try {
+        final key = await cache.keyFor(entry.url, api.artworkAccount);
+        if (generation != _generation) return;
         final image = await cache.load(
           entry.url,
-          await cache.keyFor(entry.url, api.artworkAccount),
+          key,
           generation: cacheGeneration,
           headers: api.resourceHeaders(Uri.parse(entry.url)),
         );
         if (generation != _generation) return;
+        keys.add(key);
         images.add({'id': entry.id, 'title': entry.title, 'image': image});
       } catch (_) {
         if (generation != _generation) return;
@@ -84,16 +94,37 @@ class TopShelfPublisher {
       _entries = null;
       return;
     }
-    await _send('publish', {'account': api.artworkAccount, 'items': images});
-  }
-
-  Future<void> _send(String method, Object? arguments) async {
+    var complete = false;
     try {
-      await channel.invokeMethod<void>(method, arguments);
+      final rejected = await channel.invokeListMethod<int>('publish', {
+        'account': api.artworkAccount,
+        'items': images,
+      });
+      if (generation != _generation || rejected == null) return;
+      for (final index in rejected) {
+        if (generation != _generation || cache.generation != cacheGeneration) {
+          return;
+        }
+        await cache.invalidate(keys[index]);
+      }
+      complete = rejected.isEmpty && images.length == entries.length;
     } on PlatformException {
-      _entries = null;
+      // Retry this snapshot on the next publish.
     } on MissingPluginException {
       // A widget test or a build without the native extension.
+    } finally {
+      if (!complete && generation == _generation) _entries = null;
+    }
+  }
+
+  Future<bool> _selectAccount(String? account) async {
+    try {
+      await channel.invokeMethod<void>('selectAccount', account);
+      return true;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 

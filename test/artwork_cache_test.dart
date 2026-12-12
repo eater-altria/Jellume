@@ -44,6 +44,36 @@ void main() {
     String url, [
     String account = 'account',
   ]) async => cache.load(url, await cache.keyFor(url, account));
+  test(
+    'size accounting survives restart, repair, eviction and clear',
+    () async {
+      const a = 'https://a.invalid/a', b = 'https://a.invalid/b';
+      final first = create();
+      await load(first, a);
+      await load(first, b);
+      await first.flush();
+      final key = await first.keyFor(a, 'account');
+      await File('${root.path}/$key.img').writeAsBytes([1]);
+      final restarted = create(maxBytes: 30);
+      respond = (_) async => http.Response.bytes(List.filled(12, 7), 200);
+      expect(await load(restarted, a), List.filled(12, 7));
+      expect(await restarted.stats(), (bytes: 22, count: 2));
+      await restarted.invalidate(key);
+      await restarted.invalidate(key);
+      expect(await restarted.stats(), (bytes: 10, count: 1));
+      await load(restarted, a);
+      await load(restarted, 'https://a.invalid/c');
+      final files = root.listSync().whereType<File>().where(
+        (file) => file.path.endsWith('.img'),
+      );
+      final total = files.fold<int>(0, (sum, file) => sum + file.lengthSync());
+      expect(total, lessThanOrEqualTo(24));
+      expect(await restarted.stats(), (bytes: total, count: files.length));
+      await restarted.clear();
+      expect(await restarted.stats(), (bytes: 0, count: 0));
+    },
+  );
+
   test('client factory failures release all four download slots', () async {
     var failures = 0;
     final cache = ArtworkCache(directory: () async => root, clientFactory: () {

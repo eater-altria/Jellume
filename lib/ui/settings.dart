@@ -126,12 +126,18 @@ class _SettingFieldState extends State<_SettingField> {
   }
 }
 
+bool _supportsTouchControls(BuildContext context) =>
+    !TvMode.isTelevision(context);
+
+bool _available(BuildContext context, String group) => switch (group) {
+  'gesture' => _supportsTouchControls(context),
+  'video' => !TvMode.isAppleTv(context),
+  _ => true,
+};
+
 class SettingsPage extends StatelessWidget {
   final double bottomInset;
   const SettingsPage({super.key, this.bottomInset = 0});
-  bool _available(BuildContext context, String group) =>
-      !TvMode.isAppleTv(context) || (group != 'gesture' && group != 'video');
-
   void _openGroup(BuildContext context, String group) {
     Navigator.push(
       context,
@@ -388,6 +394,23 @@ class _SettingsDetailState extends State<SettingsDetail> {
     );
   }
 
+  Widget ratePicker(
+    AppState app,
+    String key,
+    String title,
+    List<double> presets,
+  ) {
+    final current = app.settings[key];
+    final rates = {
+      ...presets,
+      if (current is num && current >= .1 && current <= 10) current.toDouble(),
+    }.toList()..sort();
+    return choices(app, key, title, [
+      for (final rate in rates)
+        '${rate == rate.truncate() ? rate.toInt() : rate}×',
+    ], values: rates);
+  }
+
   Widget slider(
     AppState app,
     String key,
@@ -467,7 +490,9 @@ class _SettingsDetailState extends State<SettingsDetail> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => s.settings)!;
+    if (!_available(context, widget.group)) return const SizedBox.shrink();
     final appleTv = TvMode.isAppleTv(context);
+    final touch = _supportsTouchControls(context);
     final List<_SettingSection> sections = switch (widget.group) {
       'general' => [
         _SettingSection(context.tr('个性化'), [
@@ -675,7 +700,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
       ],
       'interface' => [
         _SettingSection(context.tr('播放控件'), [
-          if (!appleTv)
+          if (touch)
             slider(
               app,
               'autoHideControlsSeconds',
@@ -684,7 +709,7 @@ class _SettingsDetailState extends State<SettingsDetail> {
               15,
               unit: context.tr(' 秒'),
             ),
-          if (!appleTv)
+          if (touch)
             FutureBuilder<bool>(
               future: _isDuo,
               builder: (context, device) => toggle(
@@ -719,20 +744,21 @@ class _SettingsDetailState extends State<SettingsDetail> {
             unit: context.tr(' 秒/屏宽'),
           ),
           note(context.tr('横向拖动实时快进 / 快退并预览画面，松手停在目标位置。数值越大越灵敏；按整屏宽度换算跳转秒数。')),
-          choices(
-            app,
-            'longPressLeftRate',
-            context.tr('长按左侧倍速'),
-            ['0.25×', '0.5×', '1×', '1.5×', '2×', '3×'],
-            values: [.25, .5, 1.0, 1.5, 2.0, 3.0],
-          ),
-          choices(
-            app,
-            'longPressRightRate',
-            context.tr('长按右侧倍速'),
-            ['0.5×', '1×', '1.5×', '2×', '3×'],
-            values: [.5, 1.0, 1.5, 2.0, 3.0],
-          ),
+          ratePicker(app, 'longPressLeftRate', context.tr('长按左侧倍速'), [
+            .25,
+            .5,
+            1.0,
+            1.5,
+            2.0,
+            3.0,
+          ]),
+          ratePicker(app, 'longPressRightRate', context.tr('长按右侧倍速'), [
+            .5,
+            1.0,
+            1.5,
+            2.0,
+            3.0,
+          ]),
         ]),
       ],
       'video' => [

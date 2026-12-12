@@ -34,6 +34,7 @@ class ArtworkCache {
 
   static Future<Directory> _defaultDirectory() async =>
       Directory('${(await getApplicationCacheDirectory()).path}/artwork-v1');
+  int _bytes = 0;
   final _entries = <String, _Entry>{};
   final _pending = <String, Future<Uint8List>>{};
   final _waiting = <Completer<void>>[];
@@ -87,35 +88,43 @@ class ArtworkCache {
         final root = await directory();
         await root.create(recursive: true);
         _root = root;
+        final indexed = <String, _Entry>{};
+        final validKey = RegExp(r'^[a-f0-9]{64}$');
         try {
           final data = jsonDecode(
             await File('${root.path}/index.json').readAsString(),
           );
           if (data is Map && data['version'] == 1 && data['entries'] is Map) {
             for (final row in (data['entries'] as Map).entries) {
-              if (RegExp(r'^[a-f0-9]{64}$').hasMatch('${row.key}')) {
+              if (validKey.hasMatch('${row.key}')) {
                 final entry = _Entry.parse(row.value);
-                if (entry != null) _entries[row.key as String] = entry;
+                if (entry != null && entry.size <= maxImageBytes) {
+                  indexed[row.key as String] = entry;
+                }
               }
             }
           }
         } catch (_) {
           // Missing/corrupt index is recoverable: discard its unindexed files.
         }
-        await for (final file in root.list()) {
+        _entries.clear();
+        _bytes = 0;
+        // Reconcile names here. Reads verify the actual length before use.
+        await for (final file in root.list(followLinks: false)) {
           final name = file.uri.pathSegments.last;
-          if (file is File && name != 'index.json') {
+          if (file is Link) {
+            await file.delete();
+          } else if (file is File && name != 'index.json') {
             final key = name.endsWith('.img')
                 ? name.substring(0, name.length - 4)
                 : '';
-            if (!_entries.containsKey(key)) await file.delete();
-          }
-        }
-        for (final key in _entries.keys.toList()) {
-          final stat = await _file(key).stat();
-          if (stat.type != FileSystemEntityType.file ||
-              stat.size != _entries[key]!.size) {
-            await _remove(key);
+            final entry = indexed.remove(key);
+            if (entry == null) {
+              await file.delete();
+            } else {
+              _entries[key] = entry;
+              _bytes += entry.size;
+            }
           }
         }
         await _prune();
@@ -126,6 +135,18 @@ class ArtworkCache {
       });
 
   File _file(String key) => File('${_root!.path}/$key.img');
+
+  Future<Uint8List> _readImage(String key, int size) async {
+    final file = await _file(key).open();
+    try {
+      // Bound the read even if a file grew beyond its indexed size.
+      final bytes = await file.read(size + 1);
+      if (bytes.length != size) throw const FormatException();
+      return bytes;
+    } finally {
+      await file.close();
+    }
+  }
 
   void _touch(_Entry entry) {
     final time = now();
@@ -174,8 +195,7 @@ class ArtworkCache {
         final entry = _entries[key];
         if (entry == null) return null;
         try {
-          final bytes = await _file(key).readAsBytes();
-          if (bytes.length != entry.size) throw const FormatException();
+          final bytes = await _readImage(key, entry.size);
           _touch(entry);
           stale =
               now().difference(entry.fetched) >= refreshAge &&
@@ -262,8 +282,9 @@ class ArtworkCache {
             await temp.writeAsBytes(bytes, flush: true);
             await temp.rename(_file(key).path);
             final old = _entries[key];
+            _bytes += bytes.length - (old?.size ?? 0);
             _entries[key] = _Entry(bytes.length, now(), now(), old?.hits ?? 1);
-            await _prune();
+            if (_overCapacity) await _prune();
             _scheduleFlush();
           });
         } catch (_) {}
@@ -293,9 +314,9 @@ class ArtworkCache {
   }
 
   Future<void> _remove(String key) async {
-    _entries.remove(key);
     final file = _file(key);
     if (await file.exists()) await file.delete();
+    _bytes -= _entries.remove(key)?.size ?? 0;
     _scheduleFlush();
   }
 
@@ -306,13 +327,14 @@ class ArtworkCache {
     } catch (_) {}
   }
 
+  bool get _overCapacity => _bytes > maxBytes || _entries.length > maxEntries;
+
   Future<void> _prune() async {
     final time = now();
     for (final row in _entries.entries.toList()) {
       if (time.difference(row.value.used) >= unusedAge) await _remove(row.key);
     }
-    var bytes = _entries.values.fold<int>(0, (sum, e) => sum + e.size);
-    if (bytes > maxBytes || _entries.length > maxEntries) {
+    if (_overCapacity) {
       double score(_Entry e) =>
           math.log(1 + e.hits) /
           (1 + math.max(0, time.difference(e.used).inSeconds) / 86400);
@@ -324,11 +346,10 @@ class ArtworkCache {
               : _entries[a]!.used.compareTo(_entries[b]!.used);
         });
       for (final key in ordered) {
-        if (bytes <= maxBytes * .8 &&
+        if (_bytes <= maxBytes * .8 &&
             _entries.length <= math.max(1, (maxEntries * .8).floor())) {
           break;
         }
-        bytes -= _entries[key]!.size;
         await _remove(key);
       }
     }
@@ -365,10 +386,7 @@ class ArtworkCache {
     await _initialize();
     return _serial(() async {
       await _prune();
-      return (
-        bytes: _entries.values.fold<int>(0, (sum, e) => sum + e.size),
-        count: _entries.length,
-      );
+      return (bytes: _bytes, count: _entries.length);
     });
   }
 
