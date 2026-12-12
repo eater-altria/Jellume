@@ -13,6 +13,9 @@ import 'package:jellume/main.dart';
 import 'package:jellume/ui/browse.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
+import 'package:jellume/ui/search_history.dart';
+import 'package:jellume/ui/settings.dart';
+import 'package:jellume/ui/tab_bar_glass.dart';
 
 import '../test/browse_header_test.dart' as header_regression;
 
@@ -174,7 +177,30 @@ void main() {
             .length,
         initialViews + 1,
       );
-      await tester.tap(find.text('搜索').last);
+      Future<void> tapTab(String label) async {
+        final bar = find.byType(TabBarGlass);
+        if (bar.evaluate().isEmpty) {
+          final destination = find.descendant(
+            of: find.byType(NavigationRail),
+            matching: find.text(label),
+          ).hitTestable();
+          expect(destination, findsOneWidget);
+          await tester.tap(destination);
+          return;
+        }
+        // The lens paints a second label. The bar handles taps by slot.
+        final index = switch (label) {
+          '搜索' => 2,
+          '设置' => 4,
+          _ => throw ArgumentError.value(label),
+        };
+        final count = tester.widget<TabBarGlass>(bar).count;
+        final center = Alignment((2 * index + 1) / count - 1, 0);
+        expect(bar.hitTestable(at: center), findsOneWidget);
+        await tester.tapAt(center.withinRect(tester.getRect(bar)));
+      }
+
+      await tapTab('搜索');
       await frames(2);
       await waitEvent(
         (e) =>
@@ -263,20 +289,25 @@ void main() {
       expect(latestQuery['params']['Years'], '2025');
       await tester.tap(find.byType(GlassBackButton).hitTestable());
       await frames();
-      await tester.tap(find.text('搜索').last);
+      await tapTab('搜索');
       await frames();
       await control({'delayItems': 6000});
       await tester.enterText(find.byType(TextField), '远方');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await frames(3);
-      await tester.tap(find.text('设置').last);
+      await tapTab('设置');
       await frames(3);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(find.byType(SearchHistoryPage), findsNothing);
       await waitEvent(
         (e) => e['kind'] == 'cancelled' && e['params']?['SearchTerm'] == '远方',
       );
       await control({'delayItems': 0});
-      await tester.tap(find.text('搜索').last);
+      await tapTab('搜索');
       await frames(10);
+      expect(find.byType(SettingsPage), findsNothing);
+      expect(find.byType(SearchHistoryPage), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, '远方');
       await waitFor(find.byType(MediaCard));
       await capture('18-search-resumed');
       expect(tester.takeException(), isNull);
