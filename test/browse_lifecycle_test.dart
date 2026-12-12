@@ -427,8 +427,11 @@ void main() {
       expect(query['SortBy'], 'DateCreated');
       expect(query['SortOrder'], 'Descending');
       expect(query['Genres'], '科幻');
-      await tester.tap(find.text('筛选'));
+      final filterChip = find.widgetWithText(ActionChip, '筛选').hitTestable();
+      expect(filterChip, findsOneWidget);
+      await tester.tap(filterChip);
       await tester.pumpAndSettle();
+      expect(find.text('筛选媒体'), findsOneWidget);
       await tester.tap(find.text('2025'));
       await tester.tap(find.text('应用筛选'));
       await tester.pumpAndSettle();
