@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,7 +99,16 @@ void main() {
       await frames(10);
       final width = MediaQuery.sizeOf(tester.element(find.byType(MobileShell)))
           .width;
-      final suffix = '${width >= 700 ? 'ipad' : 'iphone'}-$protocol';
+      final tablet = width >= 700;
+      final device = Platform.isAndroid
+          ? (tablet ? 'android-tablet' : 'android-phone')
+          : (tablet ? 'ipad' : 'iphone');
+      final suffix = '$device-$protocol';
+      if (Platform.isAndroid) {
+        await binding.convertFlutterSurfaceToImage();
+        await tester.pump();
+      }
+
       Future<void> capture(String name) async {
         await frames();
         final bytes = await binding.takeScreenshot('$name-$suffix');
@@ -190,9 +200,11 @@ void main() {
       await frames();
       await tester.drag(find.byType(LibraryTile).first, const Offset(-600, 0));
       await frames();
-      await waitFor(find.text('无封面媒体库'));
+      final fallback = find.widgetWithText(LibraryTile, '无封面媒体库');
+      await waitFor(fallback);
+      await tester.ensureVisible(fallback);
       await capture('14-library-fallback');
-      await tester.tap(find.text('无封面媒体库').first);
+      await tester.tap(fallback.hitTestable());
       await waitFor(find.byType(BrowsePage));
       await frames(10);
       await tester.tap(find.byTooltip('视图'));
@@ -202,12 +214,12 @@ void main() {
       );
       await waitFor(find.text('科幻'));
       await capture('15-genres');
-      await tester.tap(find.text('科幻').first);
+      await tester.tap(find.widgetWithText(PressableCard, '科幻'));
       await frames(10);
       await waitFor(find.byType(MediaCard));
       await tester.longPress(find.byType(MediaCard).first);
       await frames();
-      await tester.tap(find.text('收藏').last);
+      await tester.tap(find.widgetWithText(ListTile, '收藏'));
       await frames(10);
       await tester.tap(find.byTooltip('视图'));
       await frames(10);
@@ -218,8 +230,8 @@ void main() {
       await tester.longPress(find.byType(MediaCard).first);
       await frames();
       await capture('19-favorite-actions');
-      await waitFor(find.text('取消收藏'));
-      await tester.tap(find.text('取消收藏'));
+      await waitFor(find.widgetWithText(ListTile, '取消收藏'));
+      await tester.tap(find.widgetWithText(ListTile, '取消收藏'));
       await frames(10);
       expect(find.byType(MediaCard), findsNothing);
       await tester.tap(find.byTooltip('视图'));
@@ -228,16 +240,20 @@ void main() {
         find.widgetWithText(CheckedPopupMenuItem<String>, '全部媒体'),
       );
       await frames(10);
-      await tester.tap(find.text('筛选'));
+      final filter = find.widgetWithText(ActionChip, '筛选').hitTestable();
+      await tester.tap(filter);
       await frames(10);
-      await tester.tap(
-        find.descendant(
-          of: find.byType(FilterSheet),
-          matching: find.text('2025'),
-        ),
+      final year = find.descendant(
+        of: find.byType(FilterSheet),
+        matching: find.widgetWithText(FilterChip, '2025'),
       );
-      await tester.ensureVisible(find.text('应用筛选'));
-      await tester.tap(find.text('应用筛选'));
+      await waitFor(year);
+      await tester.ensureVisible(year);
+      await tester.pump();
+      await tester.tap(year.hitTestable());
+      await tester.pump();
+      expect(tester.widget<FilterChip>(year).selected, isTrue);
+      await tester.tap(find.widgetWithText(FilledButton, '应用筛选'));
       await frames(10);
       await capture('17-combined-filters');
       final latestQuery = (await events()).lastWhere(
@@ -245,7 +261,7 @@ void main() {
       );
       expect(latestQuery['params']['Genres'], '科幻');
       expect(latestQuery['params']['Years'], '2025');
-      await tester.tap(find.byType(BackButton).last);
+      await tester.tap(find.byType(GlassBackButton).hitTestable());
       await frames();
       await tester.tap(find.text('搜索').last);
       await frames();
