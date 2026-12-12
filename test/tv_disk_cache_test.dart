@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
-import 'package:jellume/player/dlna_relay.dart';
+import 'package:jellume/player/media_relay.dart';
 import 'package:jellume/player/player_cache.dart';
 import 'package:jellume/player/tv_disk_cache.dart';
 import 'package:jellume/sync/server_sync.dart';
@@ -77,7 +77,7 @@ void main() {
       });
       for (final support in [false, true]) {
         final cache = (await TvDiskCache.prepare(512, 64, store: storage))!;
-        final relay = DlnaRelay.local(
+        final relay = MediaRelay.local(
           api,
           Uri.parse('$address/${support ? "ranges" : "whole"}'),
           {'Container': 'mkv'},
@@ -134,7 +134,7 @@ void main() {
       );
       free = 1026 * mib;
       final cache = (await TvDiskCache.prepare(193, 100, store: storage))!;
-      final relay = DlnaRelay.local(api, Uri.parse('$address/film'), {
+      final relay = MediaRelay.local(api, Uri.parse('$address/film'), {
         'Container': 'mkv',
       }, cache: cache);
       addTearDown(relay.close);

@@ -7,7 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/player/apple_tv_player.dart';
-import 'package:jellume/player/dlna_relay.dart';
+import 'package:jellume/player/media_relay.dart';
 import 'package:jellume/player/tv_disk_cache.dart';
 import 'package:media_kit/media_kit.dart';
 
@@ -102,7 +102,7 @@ void main() {
     );
     final cache = await TvDiskCache.prepare(512, 96);
     expect(cache, isNotNull);
-    final relay = DlnaRelay.local(
+    final relay = MediaRelay.local(
       api,
       Uri.parse('$address/fixture/truehd/sample.mkv'),
       {'Container': 'mkv'},

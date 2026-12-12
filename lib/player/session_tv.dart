@@ -57,7 +57,7 @@ extension _TvPlayback on PlaybackSession {
     ready = false;
     loading = true;
     error = null;
-    reportTimer?.cancel();
+    _reporter?.pauseTimer();
     _subtitleScope?.cancel();
     _subtitleGeneration++;
     _notifyPlaybackChanged();
@@ -89,7 +89,6 @@ extension _TvPlayback on PlaybackSession {
             // Retire any fixed-bitrate session that became stale during negotiation.
             await _finishReport(
               {'PlaySessionId': plan.playSessionId},
-              false,
               plan.requiresEncodingCleanup,
             );
             return;
@@ -141,7 +140,6 @@ extension _TvPlayback on PlaybackSession {
           ready = true;
           _lastDuration = player.state.duration;
           loading = false;
-          _tvReported = true;
           _reportStarted();
           _audioPending = false;
           await _restoreTvSubtitle(subtitle, subIndex, pendingSub, current);
@@ -321,16 +319,14 @@ extension _TvPlayback on PlaybackSession {
     final plan = _tvPlan;
     if (plan == null) return;
     final body = reportBody();
-    final started = _tvReported;
     _originalRelay?.close();
     _originalRelay = null;
     _tvPlan = null;
-    _tvReported = false;
     appleTvPlayer!.onTerminalError = null;
     try {
       await player.stop();
     } finally {
-      await _finishReport(body, started, plan.requiresEncodingCleanup);
+      await _finishReport(body, plan.requiresEncodingCleanup);
     }
   }
 }

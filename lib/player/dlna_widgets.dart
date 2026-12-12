@@ -181,8 +181,6 @@ class DlnaPlaybackState extends State<DlnaPlayback> {
     final tv = widget.renderer, session = widget.session;
     try {
       _trace('start');
-      final local = session.player.state.position;
-      final position = local > Duration.zero ? local : session.lastPosition;
       final url = await _relay.open();
       final timeline = _timeline = DlnaTimeline(tv, url);
       if (!_current) return;
@@ -209,7 +207,7 @@ class DlnaPlaybackState extends State<DlnaPlayback> {
       if (!_current) return;
       _stage = 'handoff';
       _trace('handoff ${_relay.diagnostic}');
-      await session.player.pause();
+      final position = await session.pauseForCast();
       if (!_current) return;
       Duration confirmed = Duration.zero;
       if (position.inSeconds > 0) {
@@ -221,7 +219,7 @@ class DlnaPlaybackState extends State<DlnaPlayback> {
         confirmed = result;
       }
       _record(confirmed, paused: false);
-      session.queueReport('/Sessions/Playing/Progress');
+      session.reportProgress();
       setState(() {
         _playing = true;
         _target = null;
@@ -329,17 +327,7 @@ class DlnaPlaybackState extends State<DlnaPlayback> {
     _poll?.cancel();
     _client.close();
     _relay.close();
-    if (_issuedPlay) _stopping = _stop(widget.renderer);
-  }
-
-  static Future<void> _stop(DlnaRenderer tv) async {
-    final client = http.Client();
-    try {
-      await tv.action(client, 'Stop');
-    } catch (_) {
-    } finally {
-      client.close();
-    }
+    if (_issuedPlay) _stopping = _timeline?.stopIfOwned();
   }
 
   @override

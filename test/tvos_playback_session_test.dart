@@ -94,6 +94,7 @@ class _Player extends AppleTvPlayer {
     : super(configuration: configuration);
   final starts = <({Duration? position, bool play})>[];
   bool failOpen = false;
+  Duration? pausedPosition;
   List<AudioTrack> nativeTracks = [];
   @override
   Future<Json?> capabilities() async => {
@@ -128,7 +129,11 @@ class _Player extends AppleTvPlayer {
   @override
   Future<void> pause() async {
     playbackRequested = false;
-    state = state.copyWith(playing: false);
+    await Future<void>.value();
+    state = state.copyWith(
+      playing: false,
+      position: pausedPosition ?? state.position,
+    );
   }
 
   @override
@@ -171,6 +176,15 @@ void main() {
     await session.stop();
     session.dispose();
     app.dispose();
+  });
+
+  test('handoff samples the position after pause completes', () async {
+    await session.open(position: const Duration(seconds: 7));
+    player.pausedPosition = const Duration(seconds: 32);
+    expect(await session.pauseForCast(), const Duration(seconds: 32));
+    player.pausedPosition = Duration.zero;
+    session.lastPosition = const Duration(seconds: 33);
+    expect(await session.pauseForCast(), const Duration(seconds: 33));
   });
 
   test(

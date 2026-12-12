@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -8,6 +9,41 @@ import 'package:jellume/player/danmaku.dart';
 import 'package:jellume/player/danmaku_text_cache.dart';
 
 void main() {
+  test('single lane keeps the third comment across 2D and backward seeks', () {
+    for (final mode in [5, 4, 1, 6]) {
+      final comments = [
+        for (final t in [0.0, 6.0, 12.0])
+          DanmakuComment(t, mode, 0xffffff, 'row'),
+      ];
+      final schedule = DanmakuSchedule();
+      var measures = 0;
+      List<double> visible(double time, {int lanes = 1}) => schedule
+          .visible(
+            comments: comments,
+            time: time,
+            duration: 10,
+            lanes: lanes,
+            widthAvailable: 100,
+            fontSize: 20,
+            measure: (_, _) {
+              measures++;
+              return 200;
+            },
+          )
+          .map((p) => p.comment.time)
+          .toList();
+      expect(visible(19.9), [12]);
+      final before = measures;
+      expect(visible(20.1), [12]);
+      expect(visible(7), [0]);
+      expect(visible(21.9), [12]);
+      expect(visible(22.1), isEmpty);
+      expect(measures, before);
+      expect(visible(7, lanes: 2), [0, 6]);
+      expect(visible(20.1), [12]);
+    }
+  });
+
   testWidgets(
     'visible text textures are bounded and keep the vector appearance',
     (tester) async {

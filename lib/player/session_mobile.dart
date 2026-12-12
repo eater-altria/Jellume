@@ -46,7 +46,7 @@ extension _MobilePlayback on PlaybackSession {
     await _audioErrors?.cancel();
     _audioErrors = null;
     _errorTimer?.cancel();
-    reportTimer?.cancel();
+    _reporter?.pauseTimer();
     _cacheSpeedMonitor.reset();
     final previous = reportBody();
     final started = ready, encoded = transcode;
@@ -74,7 +74,7 @@ extension _MobilePlayback on PlaybackSession {
         try {
           await player.stop();
         } finally {
-          await _finishReport(previous, started, encoded);
+          await _finishReport(previous, encoded);
         }
         if (closed || generation != _generation) return;
       }

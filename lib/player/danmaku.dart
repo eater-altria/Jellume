@@ -214,6 +214,7 @@ class DanmakuLayer extends StatefulWidget {
 
 class _DanmakuLayerState extends State<DanmakuLayer> {
   final textCache = DanmakuTextCache();
+  final schedule = DanmakuSchedule();
 
   @override
   void didUpdateWidget(DanmakuLayer oldWidget) {
@@ -247,6 +248,7 @@ class _DanmakuLayerState extends State<DanmakuLayer> {
               widget.opacity,
               MediaQuery.devicePixelRatioOf(context),
               textCache,
+              schedule,
             ),
             size: Size.infinite,
           ),
@@ -256,48 +258,45 @@ class _DanmakuLayerState extends State<DanmakuLayer> {
   }
 }
 
-class _DanmakuPainter extends CustomPainter {
-  final List<DanmakuComment> comments;
-  final double time, duration, fontSize, area, opacity, pixelRatio;
-  final DanmakuTextCache textCache;
-  _DanmakuPainter(
-    this.comments,
-    this.time,
-    this.duration,
-    this.fontSize,
-    this.area,
-    this.opacity,
-    this.pixelRatio,
-    this.textCache,
-  );
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (duration <= 0 || size.isEmpty) return;
-    textCache.beginFrame();
-    final laneHeight = fontSize * 1.5;
-    final lanes = (size.height * area / laneHeight).floor().clamp(1, 40);
-    final fixed = List.generate(2, (_) => List<double>.filled(lanes, -99999));
-    final rolling = List.generate(
-      2,
-      (_) => List<(double, double, int)?>.filled(lanes, null),
-    );
-    // Replay lane assignments over two durations so seeking produces the same
-    // visible layout as continuous playback. Text uses media time, never wall time.
-    var lo = 0, hi = comments.length;
-    while (lo < hi) {
-      final mid = (lo + hi) ~/ 2;
-      if (comments[mid].time < time - duration * 2) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
+typedef DanmakuPlacement = ({DanmakuComment comment, int lane});
+
+/// Extend assignments only when new comments become due. Seeking backwards
+/// reuses the same decisions, including comments dropped on saturated lanes.
+class DanmakuSchedule {
+  (List<DanmakuComment>, double, int, double, double)? _layout;
+  late List<List<double>> _fixed;
+  late List<List<(double, double)?>> _rolling;
+  final _placed = <DanmakuPlacement>[];
+  int _next = 0;
+
+  Iterable<DanmakuPlacement> visible({
+    required List<DanmakuComment> comments,
+    required double time,
+    required double duration,
+    required double widthAvailable,
+    required double fontSize,
+    required int lanes,
+    required double Function(String, int) measure,
+  }) sync* {
+    final layout = (comments, duration, lanes, widthAvailable, fontSize);
+    if (_layout != layout) {
+      _layout = layout;
+      _next = 0;
+      _placed.clear();
+      _fixed = List.generate(
+        2,
+        (_) => List.filled(lanes, double.negativeInfinity),
+      );
+      _rolling = List.generate(2, (_) => List.filled(lanes, null));
     }
-    for (var i = lo; i < comments.length && comments[i].time <= time; i++) {
-      final comment = comments[i];
-      final previous = rolling[comment.mode == 6 ? 1 : 0];
-      final occupied = fixed[comment.mode == 4 ? 1 : 0];
-      final width = textCache.widthOf(comment.text, comment.color);
-      final speed = (size.width + width) / duration;
+    while (_next < comments.length && comments[_next].time <= time) {
+      final comment = comments[_next++];
+      final previous = _rolling[comment.mode == 6 ? 1 : 0];
+      final occupied = _fixed[comment.mode == 4 ? 1 : 0];
+      final width = comment.mode == 4 || comment.mode == 5
+          ? 0.0
+          : measure(comment.text, comment.color);
+      final speed = (widthAvailable + width) / duration;
       var lane = -1;
       for (var l = 0; l < lanes; l++) {
         if (comment.mode == 4 || comment.mode == 5) {
@@ -313,7 +312,7 @@ class _DanmakuPainter extends CustomPainter {
           break;
         }
 
-        final previousSpeed = (size.width + p.$2) / duration;
+        final previousSpeed = (widthAvailable + p.$2) / duration;
         final gap = previousSpeed * (comment.time - p.$1) - p.$2;
         if (gap >= 20 &&
             (speed <= previousSpeed ||
@@ -330,12 +329,63 @@ class _DanmakuPainter extends CustomPainter {
       if (comment.mode == 4 || comment.mode == 5) {
         occupied[lane] = comment.time + duration;
       } else {
-        previous[lane] = (comment.time, width, comment.mode);
+        previous[lane] = (comment.time, width);
       }
+      _placed.add((comment: comment, lane: lane));
+    }
+    var lo = 0, hi = _placed.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (_placed[mid].comment.time < time - duration) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (
+      var i = lo;
+      i < _placed.length && _placed[i].comment.time <= time;
+      i++
+    ) {
+      yield _placed[i];
+    }
+  }
+}
+
+class _DanmakuPainter extends CustomPainter {
+  final List<DanmakuComment> comments;
+  final double time, duration, fontSize, area, opacity, pixelRatio;
+  final DanmakuTextCache textCache;
+  final DanmakuSchedule schedule;
+  _DanmakuPainter(
+    this.comments,
+    this.time,
+    this.duration,
+    this.fontSize,
+    this.area,
+    this.opacity,
+    this.pixelRatio,
+    this.textCache,
+    this.schedule,
+  );
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (duration <= 0 || size.isEmpty) return;
+    textCache.beginFrame();
+    final laneHeight = fontSize * 1.5;
+    final lanes = (size.height * area / laneHeight).floor().clamp(1, 40);
+    for (final (:comment, :lane) in schedule.visible(
+      comments: comments,
+      time: time,
+      duration: duration,
+      lanes: lanes,
+      widthAvailable: size.width,
+      fontSize: fontSize,
+      measure: textCache.widthOf,
+    )) {
       final elapsed = time - comment.time;
-      if (elapsed > duration) {
-        continue;
-      }
+      final width = textCache.widthOf(comment.text, comment.color);
+      final speed = (size.width + width) / duration;
       final x = comment.mode == 4 || comment.mode == 5
           ? (size.width - width) / 2
           : comment.mode == 6

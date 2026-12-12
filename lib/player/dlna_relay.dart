@@ -1,261 +1,38 @@
-import 'dart:async';
 import 'dart:io';
-
-import 'package:uuid/uuid.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
 import 'dlna.dart';
-import 'tv_disk_cache.dart';
+import 'media_relay.dart';
 
-/// Serves a single static media version to a loopback player or DLNA renderer.
-/// The consumer receives a temporary URL without media server credentials.
-class DlnaRelay {
-  final TvDiskCache? _cache;
-  final MediaApi api;
-  final Uri source;
-  final String mime, extension;
-  final DlnaRenderer? renderer;
-  final _path = const Uuid().v4();
-  final _clients = <HttpClient>{};
-  final void Function(String)? onDiagnostic;
-  int _gets = 0, _heads = 0, _denied = 0;
-  String _upstream = 'none';
-  String get diagnostic =>
-      'GET=$_gets HEAD=$_heads denied=$_denied source=$_upstream';
-  final firstRead = Completer<void>();
-  HttpServer? _server;
-  bool _closed = false;
-
+class DlnaRelay extends MediaRelay {
   DlnaRelay(
     MediaApi api,
     DlnaRenderer renderer,
     String itemId,
     Json media, {
     void Function(String)? onDiagnostic,
-  }) : this._(
+  }) : super.forPeer(
          api,
-         renderer,
          api.url('/Videos/${Uri.encodeComponent(itemId)}/stream', {
            'Static': true,
            'MediaSourceId': media['Id'],
          }),
          media,
-         onDiagnostic,
-         null,
+         bindAddress: renderer.localAddress,
+         peer: renderer.control.host,
+         onDiagnostic: onDiagnostic,
        );
 
-  DlnaRelay.local(MediaApi api, Uri source, Json media, {TvDiskCache? cache})
-    : this._(api, null, source, media, null, cache);
-
-  DlnaRelay._(
-    this.api,
-    this.renderer,
-    this.source,
-    Json media,
-    this.onDiagnostic,
-    this._cache,
-  ) : extension = string(media['Container']).split(',').first.toLowerCase(),
-      mime = switch (string(media['Container'])
-          .split(',')
-          .first
-          .toLowerCase()) {
-        'mp4' || 'm4v' => 'video/mp4',
-        'mkv' => 'video/x-matroska',
-        'ts' || 'm2ts' => 'video/mp2t',
-        'avi' => 'video/x-msvideo',
-        'mov' => 'video/quicktime',
-        'webm' => 'video/webm',
-        'wmv' => 'video/x-ms-wmv',
-        'mpeg' || 'mpg' => 'video/mpeg',
-        _ => 'application/octet-stream',
-      };
-
-  String get path =>
-      '/$_path/video.${RegExp(r'^[a-z0-9]{1,5}$').hasMatch(extension) ? extension : 'bin'}';
-
-  Future<Uri> open() async {
-    final server = await HttpServer.bind(
-      renderer?.localAddress ?? InternetAddress.loopbackIPv4,
-      0,
-    );
-    if (_closed) {
-      await server.close(force: true);
-      throw const Cancelled();
-    }
-    _server = server;
-    server.listen(_serve, onError: (Object _) {});
-    return Uri(
-      scheme: 'http',
-      host: server.address.address,
-      port: server.port,
-      path: path,
-    );
-  }
-
-  Future<void> _serve(HttpRequest incoming) async {
+  @override
+  void addResponseHeaders(HttpRequest incoming) {
     final out = incoming.response;
-    HttpClient? upstream;
-    try {
-      if (_closed ||
-          incoming.connectionInfo?.remoteAddress.address !=
-              (renderer?.control.host ??
-                  InternetAddress.loopbackIPv4.address) ||
-          incoming.uri.hasQuery ||
-          !{'GET', 'HEAD'}.contains(incoming.method)) {
-        if (!_closed && incoming.uri.path == path) _denied++;
-        out.statusCode = HttpStatus.notFound;
-        return;
-      }
-      if (incoming.uri.path != path) {
-        out.statusCode = HttpStatus.notFound;
-        return;
-      }
-      if (incoming.method == 'GET') {
-        _gets++;
-      } else {
-        _heads++;
-      }
-      if (_gets + _heads <= 5) onDiagnostic?.call('relay-request $diagnostic');
-      if (_clients.length >= 8) {
-        out.statusCode = HttpStatus.serviceUnavailable;
-        return;
-      }
-      final client = upstream = HttpClient()
-        ..autoUncompress = false
-        ..connectionTimeout = const Duration(seconds: 10);
-      _clients.add(client);
-      unawaited(
-        out.done
-            .then<void>((_) {}, onError: (Object _) {})
-            .whenComplete(() => client.close(force: true)),
+    out.headers.set('transferMode.dlna.org', 'Streaming');
+    if (incoming.headers.value('getcontentfeatures.dlna.org') == '1') {
+      out.headers.set(
+        'contentFeatures.dlna.org',
+        'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
       );
-      if (_cache != null && incoming.method == 'GET') {
-        final served = await _cache.serve(
-          incoming,
-          (connection, range) => _openMedia(connection, incoming, range),
-          mime,
-        );
-        if (served != null) {
-          if (served.cursor < served.stop) {
-            // Disk eviction during playback: resume from the first unsent byte.
-            final rest = await _openMedia(
-              client,
-              incoming,
-              'bytes=${served.cursor}-${served.stop - 1}',
-            );
-            if (rest.statusCode != 206 ||
-                !(rest.headers.value('content-range') ?? '').startsWith(
-                  'bytes ${served.cursor}-${served.stop - 1}/',
-                )) {
-              throw const HttpException('Invalid continuation');
-            }
-            await out.addStream(rest.timeout(const Duration(seconds: 30)));
-          }
-          if (!firstRead.isCompleted) firstRead.complete();
-          return;
-        }
-      }
-      final response = await _openMedia(client, incoming);
-      _upstream = 'HTTP-${response.statusCode}';
-      if (_gets + _heads <= 5 || response.statusCode >= 400) {
-        onDiagnostic?.call('relay-response $diagnostic');
-      }
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        out.statusCode = response.statusCode;
-        return;
-      }
-      final contentType = response.headers.contentType?.mimeType ?? '';
-      if (!{200, 206, 416}.contains(response.statusCode) ||
-          contentType.contains('mpegurl') ||
-          contentType == 'application/dash+xml') {
-        out.statusCode = HttpStatus.badGateway;
-        return;
-      }
-      out.statusCode = response.statusCode;
-      if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
-        final bounds = response.headers.value('content-range');
-        if (bounds != null) out.headers.set('content-range', bounds);
-        return;
-      }
-      for (final key in [
-        'content-type',
-        'content-length',
-        'content-range',
-        'accept-ranges',
-      ]) {
-        final value = response.headers.value(key);
-        if (value != null) out.headers.set(key, value);
-      }
-      if (out.headers.contentType == null ||
-          out.headers.contentType?.mimeType == 'application/octet-stream') {
-        out.headers.set('Content-Type', mime);
-      }
-      if (renderer != null) {
-        out.headers.set('transferMode.dlna.org', 'Streaming');
-      }
-      if (incoming.headers.value('getcontentfeatures.dlna.org') == '1') {
-        out.headers.set(
-          'contentFeatures.dlna.org',
-          'DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000',
-        );
-      }
-      if (incoming.method == 'GET') {
-        await out.addStream(
-          response.timeout(const Duration(seconds: 30)).map((chunk) {
-            if (chunk.isNotEmpty && !firstRead.isCompleted) {
-              firstRead.complete();
-            }
-            return chunk;
-          }),
-        );
-      }
-    } catch (error) {
-      if (!_closed) {
-        _upstream = switch (error) {
-          TimeoutException() => 'timeout',
-          HandshakeException() => 'TLS',
-          SocketException() => 'socket',
-          _ => 'stream-error',
-        };
-        onDiagnostic?.call('relay-error $diagnostic');
-      }
-      try {
-        out.statusCode = HttpStatus.badGateway;
-      } catch (_) {
-        // The renderer may already have received the headers.
-      }
-    } finally {
-      try {
-        await out.close();
-      } catch (_) {
-        /* renderer disconnected */
-      }
-      upstream?.close(force: true);
-      _clients.remove(upstream);
     }
-  }
-
-  Future<HttpClientResponse> _openMedia(
-    HttpClient client,
-    HttpRequest incoming, [
-    String? requestedRange,
-  ]) async {
-    final request = await client.openUrl(incoming.method, source);
-    request.followRedirects = false;
-    api.resourceHeaders(source).forEach(request.headers.set);
-    request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-    final range = requestedRange ?? incoming.headers.value('range');
-    if (range != null) request.headers.set('Range', range);
-    return request.close().timeout(const Duration(seconds: 25));
-  }
-
-  void close() {
-    _closed = true;
-    unawaited(_cache?.close());
-    for (final client in _clients) {
-      client.close(force: true);
-    }
-    unawaited(_server?.close(force: true));
   }
 }

@@ -22,6 +22,19 @@ class DlnaTimeline {
   final DlnaRenderer renderer;
   final Uri media;
   DlnaTimeline(this.renderer, this.media);
+  bool _replaced = false;
+
+  Future<void> stopIfOwned() async {
+    if (_replaced) return;
+    final client = http.Client();
+    try {
+      await renderer.action(client, 'Stop');
+    } catch (_) {
+      // The renderer may already be offline.
+    } finally {
+      client.close();
+    }
+  }
 
   Future<DlnaReading> read(http.Client client) async {
     String? state;
@@ -47,6 +60,7 @@ class DlnaTimeline {
         uri.isNotEmpty &&
         uri != 'NOT_IMPLEMENTED' &&
         Uri.tryParse(uri) != media;
+    if (other) _replaced = true;
     final time =
         parseDlnaTime(info['RelTime']) ?? parseDlnaTime(info['AbsTime']);
     return (state: state, position: other ? null : time, otherTrack: other);
@@ -65,13 +79,13 @@ class DlnaTimeline {
     var attempts = 0;
     while (active() && timer.elapsed < const Duration(seconds: 18)) {
       final reading = await read(client);
-      if (!active()) return null;
+      if (_replaced || !active()) return null;
       final pos = reading.position;
       final ready =
           reading.state == 'PLAYING' ||
           reading.state == 'PAUSED_PLAYBACK' ||
           (reading.state == null && pos != null && pos > Duration.zero);
-      if (!reading.otherTrack && ready) {
+      if (ready) {
         if (pos != null && (pos - target).abs() <= const Duration(seconds: 2)) {
           return pos;
         }

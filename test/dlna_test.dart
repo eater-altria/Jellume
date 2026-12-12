@@ -10,7 +10,46 @@ import 'package:jellume/player/dlna_progress.dart';
 import 'package:jellume/player/dlna_relay.dart';
 import 'package:xml/xml.dart';
 
+class _ReplacedRenderer extends DlnaRenderer {
+  _ReplacedRenderer()
+    : super(
+        'test',
+        'id',
+        'service',
+        Uri.parse('http://127.0.0.1'),
+        InternetAddress.loopbackIPv4,
+      );
+  final actions = <String>[];
+
+  @override
+  Future<Map<String, String>> action(
+    http.Client client,
+    String action, [
+    Map<String, String> args = const {},
+  ]) async {
+    actions.add(action);
+    return {
+      'CurrentTransportState': 'PLAYING',
+      'TrackURI': 'http://127.0.0.1/other',
+      'RelTime': '00:01:00',
+    };
+  }
+}
+
 void main() {
+  test('resume relinquishes a replaced track without Seek or Stop', () async {
+    final tv = _ReplacedRenderer();
+    final timeline = DlnaTimeline(tv, Uri.parse('http://127.0.0.1/ours'));
+    final client = http.Client();
+    addTearDown(client.close);
+    expect(
+      await timeline.resume(client, const Duration(minutes: 1), () => true),
+      isNull,
+    );
+    await timeline.stopIfOwned();
+    expect(tv.actions, ['GetTransportInfo', 'GetPositionInfo']);
+  });
+
   final local = InternetAddress.loopbackIPv4;
   final description = Uri.parse('http://127.0.0.1:4321/tv/root.xml');
   const service = 'urn:schemas-upnp-org:service:AVTransport:2';
@@ -203,6 +242,7 @@ void main() {
     expect(relay.firstRead.isCompleted, isFalse);
     final body = await http.get(url, headers: {'Range': 'bytes=1-2'});
     expect(body.statusCode, 206);
+    expect(body.headers['transfermode.dlna.org'], 'Streaming');
     expect(body.bodyBytes, [1, 2]);
     expect(body.headers['content-range'], 'bytes 1-2/4');
     expect(body.headers['x-emby-token'], isNull);

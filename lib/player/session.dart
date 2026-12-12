@@ -15,9 +15,10 @@ import '../core/tvos_playback.dart';
 import '../core/truehd_audio.dart';
 import 'apple_tv_player.dart';
 import 'cache_speed.dart';
-import 'dlna_relay.dart';
 import 'hardware_decoding.dart';
+import 'media_relay.dart';
 import 'native_subtitle.dart';
+import 'playback_reporter.dart';
 import 'player_cache.dart';
 import 'tv_disk_cache.dart';
 
@@ -55,7 +56,7 @@ class PlaybackSession extends ChangeNotifier {
     usePreset: false,
   );
   final List<StreamSubscription<dynamic>> subscriptions = [];
-  Timer? reportTimer;
+  PlaybackReporter? _reporter;
   Timer? _errorTimer;
   final List<String> diagnostics = [];
   bool closed = false, ready = false, loading = true, transcode = false;
@@ -65,12 +66,11 @@ class PlaybackSession extends ChangeNotifier {
   int? bitrate;
   int _generation = 0;
   TvPlaybackPlan? _tvPlan;
-  DlnaRelay? _originalRelay;
+  MediaRelay? _originalRelay;
 
   RequestScope? _tvScope;
   Future<Json?>? _tvCapabilities;
   int? _tvAudioIndex;
-  bool _tvReported = false;
   Duration _lastDuration = Duration.zero;
   SubtitleTrack? _tvSubtitle;
   ServerSubtitle? _tvPendingSubtitle;
@@ -79,7 +79,6 @@ class PlaybackSession extends ChangeNotifier {
   Duration lastPosition = Duration.zero;
   bool hasValidPosition = false;
   bool? _remotePaused;
-  Future<void> _reportQueue = Future.value();
   Future<void>? _stopJob;
   RequestScope? _subtitleScope;
   int _subtitleGeneration = 0;
@@ -149,12 +148,12 @@ class PlaybackSession extends ChangeNotifier {
     );
     subscriptions.add(
       player.stream.completed.listen((done) {
-        if (done) queueReport('/Sessions/Playing/Progress');
+        if (done) reportProgress();
       }),
     );
     subscriptions.add(
       player.stream.playing.listen((playing) {
-        if (!playing) queueReport('/Sessions/Playing/Progress');
+        if (!playing) reportProgress();
         if (!closed) notifyListeners();
       }),
     );
@@ -212,7 +211,7 @@ class PlaybackSession extends ChangeNotifier {
 
   Future<Uri> _serveOriginal(Uri uri, Json media, {TvDiskCache? cache}) {
     _originalRelay?.close();
-    final relay = _originalRelay = DlnaRelay.local(
+    final relay = _originalRelay = MediaRelay.local(
       app.api(server),
       uri,
       media,
@@ -253,12 +252,7 @@ class PlaybackSession extends ChangeNotifier {
         );
 
   void _reportStarted() {
-    queueReport('/Sessions/Playing');
-    reportTimer?.cancel();
-    reportTimer = Timer.periodic(
-      const Duration(seconds: 10),
-      (_) => queueReport('/Sessions/Playing/Progress'),
-    );
+    _reporter = PlaybackReporter(app.api(server))..start(reportBody);
   }
 
   Future<void> retry() => appleTvPlayer == null
@@ -500,7 +494,7 @@ class PlaybackSession extends ChangeNotifier {
             await player.setAudioTrack(option);
             if (closed || generation != _generation) return;
             _tvAudioIndex = index;
-            queueReport('/Sessions/Playing/Progress');
+            reportProgress();
           } catch (_) {
             if (closed || generation != _generation) return;
           }
@@ -670,14 +664,15 @@ class PlaybackSession extends ChangeNotifier {
             ? _streamIndex('Subtitle', player.state.track.subtitle.id)
             : -1),
   };
-  void queueReport(String path) {
-    if (!ready || closed) return;
-    final body = reportBody();
-    _reportQueue = _reportQueue.then((_) async {
-      try {
-        await app.api(server).post(path, body: body);
-      } catch (_) {}
-    });
+
+  void reportProgress() {
+    if (ready && !closed) _reporter?.progress(reportBody());
+  }
+
+  Future<Duration> pauseForCast() async {
+    await player.pause();
+    final position = player.state.position;
+    return position > Duration.zero ? position : lastPosition;
   }
 
   void recordRemotePosition(Duration position, {required bool paused}) {
@@ -719,7 +714,7 @@ class PlaybackSession extends ChangeNotifier {
     if (closed || generation != _generation) return;
     lastPosition = bounded;
     hasValidPosition = true;
-    queueReport('/Sessions/Playing/Progress');
+    reportProgress();
   }
 
   Future<void> stop() => _stopJob ??= _stop();
@@ -737,7 +732,7 @@ class PlaybackSession extends ChangeNotifier {
     _mobileScope.cancel();
     appleTvPlayer?.cancelOpening();
     _tvScope?.cancel();
-    reportTimer?.cancel();
+    _reporter?.pauseTimer();
     _errorTimer?.cancel();
     if (hasValidPosition && (wasReady || appleTvPlayer != null)) {
       final duration = player.state.duration > Duration.zero
@@ -774,31 +769,16 @@ class PlaybackSession extends ChangeNotifier {
       if (cacheLease != null) {
         await cacheLease.release();
       }
-      if (appleTvPlayer == null) await _finishReport(body, wasReady, transcode);
+      if (appleTvPlayer == null) await _finishReport(body, transcode);
     }
   }
 
-  Future<void> _finishReport(Json body, bool started, bool encoded) {
-    final api = app.api(server);
-    return _reportQueue = _reportQueue.then((_) async {
-      if (started) {
-        try {
-          await api.post('/Sessions/Playing/Stopped', body: body);
-        } catch (_) {}
-      }
-      if (encoded && string(body['PlaySessionId']).isNotEmpty) {
-        try {
-          await api.request(
-            'DELETE',
-            '/Videos/ActiveEncodings',
-            params: {
-              'DeviceId': server.deviceId,
-              'PlaySessionId': body['PlaySessionId'],
-            },
-          );
-        } catch (_) {}
-      }
-    });
+  Future<void> _finishReport(Json body, bool encoded) {
+    final reporter = _reporter;
+    _reporter = null;
+    if (reporter == null && !encoded) return Future.value();
+    return (reporter ?? PlaybackReporter(app.api(server)))
+        .finish(body, encoded: encoded);
   }
 
   @override
