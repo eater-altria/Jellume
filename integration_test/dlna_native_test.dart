@@ -7,6 +7,7 @@ import 'package:jellume/core/models.dart';
 import 'package:jellume/core/state.dart';
 import 'package:jellume/player/player_page.dart';
 import 'package:jellume/player/session.dart';
+import 'package:jellume/player/status_overlay.dart';
 import 'package:jellume/player/transport_controls.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/theme.dart';
@@ -69,11 +70,38 @@ void main() {
     );
     final dynamic page = tester.state(find.byType(PlayerPage));
     final session = page.session as PlaybackSession;
-    Future<void> wait(bool Function() ready) async {
+    Finder button(String label) =>
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == label);
+    Future<void> wait(bool Function() ready, {String? stage}) async {
       for (int i = 0; i < 200 && !ready(); i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(ready(), true);
+      if (ready()) return;
+      final state = session.player.state;
+      fail(
+        '${stage ?? 'DLNA wait'} timed out: '
+        'castButtons=${button('DLNA 投屏').evaluate().length}, '
+        'casting=${page.casting != null}, controls=${page.controls}, '
+        'size=${tester.view.physicalSize}, compact=${page.playbackWindow.compact}, '
+        'position=${state.position}, duration=${state.duration}, '
+        'playing=${state.playing}, buffering=${state.buffering}, '
+        'lastPosition=${session.lastPosition}, '
+        'reportTicks=${session.reportBody()['PositionTicks']}, '
+        'tv=${tv.position}, recentCommands=${tv.commands.reversed.take(8)}',
+      );
+    }
+
+    Future<void> waitForReturn(int seconds) async {
+      await wait(
+        () =>
+            button('DLNA 投屏').evaluate().isNotEmpty &&
+            session.player.state.position.inSeconds == seconds,
+        stage: 'Return from TV at ${seconds}s',
+      );
+      expect(button('DLNA 投屏'), findsOneWidget);
+      expect(session.player.state.playing, isFalse);
+      expect(session.reportBody()['PositionTicks'], seconds * 10000000);
+      expect(session.reportBody()['IsPaused'], true);
     }
 
     var converted = false;
@@ -90,8 +118,6 @@ void main() {
       await binding.takeScreenshot('$prefix-$name');
     }
 
-    Finder button(String label) =>
-        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == label);
     bool visible(String text) => find.text(text).evaluate().isNotEmpty;
     await wait(
       () => session.ready && session.player.state.position.inSeconds > 0,
@@ -150,15 +176,14 @@ void main() {
     await wait(() => session.lastPosition.inSeconds == 29);
     expect(session.reportBody()['IsPaused'], false);
     tv.position = '00:00:38';
+    final beforeStop = tv.commands.length;
     await tester.tap(find.text('结束投屏'));
     await wait(() => tv.commands.last == 'Stop');
-    await wait(
-      () =>
-          button('DLNA 投屏').evaluate().isNotEmpty &&
-          session.player.state.position.inSeconds == 38,
+    expect(
+      tv.commands.skip(beforeStop),
+      containsAllInOrder(['GetPositionInfo', 'Stop']),
     );
-    expect(session.reportBody()['PositionTicks'], 380000000);
-    expect(session.reportBody()['IsPaused'], true);
+    await waitForReturn(38);
 
     // Exiting with the TV remote clears its clock. Keep the last confirmed
     // timestamp rather than resetting the paused phone player to zero.
@@ -170,11 +195,7 @@ void main() {
     await wait(() => session.lastPosition.inSeconds == 44);
     tv.position = '00:00:00';
     tv.stoppedOnTv = true;
-    await wait(
-      () =>
-          button('DLNA 投屏').evaluate().isNotEmpty &&
-          session.player.state.position.inSeconds == 44,
-    );
+    await waitForReturn(44);
     // Leave the player using system back while casting. The final TV position
     // must reach the session stop report even if the poll has not run yet.
     tv.stoppedOnTv = false;
@@ -208,7 +229,9 @@ void main() {
         child: TvMode(
           enabled: true,
           child: MaterialApp(
-            home: PlayerPage(server: server, item: item),
+            home: const SizedBox.shrink(),
+            initialRoute: '/player',
+            routes: {'/player': (_) => PlayerPage(server: server, item: item)},
           ),
         ),
       ),
@@ -219,6 +242,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(session.ready, isTrue);
+    await session.video.waitUntilFirstFrameRendered.timeout(
+      const Duration(seconds: 20),
+    );
+    await tester.pump();
     final row = find.byType(PlaybackTransportControls);
     final screenFocus = FocusManager.instance.primaryFocus;
     expect(screenFocus, isNotNull);
@@ -231,7 +258,8 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(row, findsOneWidget);
-      expect(find.byTooltip('关闭播放'), findsOneWidget);
+      expect(find.byType(PlaybackTopBar), findsOneWidget);
+      expect(find.byTooltip('关闭播放'), findsNothing);
       expect(find.byTooltip('更多播放设置'), findsOneWidget);
       expect(find.byTooltip('DLNA 投屏'), findsNothing);
       final playFocus = tester
@@ -250,5 +278,16 @@ void main() {
       expect(find.byType(PlayerPage), findsOneWidget);
       expect(FocusManager.instance.primaryFocus, same(screenFocus));
     }
+    // With controls hidden, Back exits the player instead of hiding the row.
+    await tester.binding.handlePopRoute();
+    for (
+      var i = 0;
+      i < 200 && find.byType(PlayerPage).evaluate().isNotEmpty;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(session.closed, isTrue);
+    expect(find.byType(PlayerPage), findsNothing);
   });
 }
