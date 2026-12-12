@@ -78,7 +78,7 @@ iCloud 会把加密快照保存在用户的 CloudKit 私有数据库中，用记
 
 ### 当前限制
 
-Jellume 的 App ID 已绑定 `iCloud.app.altriayu.jellume`，开发和生产环境都已部署 `ServerBackup.snapshot`（Asset），iOS Google OAuth 客户端和回调 URL 也已配置。完整的 iOS 真机签名还要等 Apple 为这个应用批准原有的 DLNA 组播权限。云端备份上线前，还需要用测试账号在两台设备上实际验证授权、备份和恢复。
+Jellume 的 App ID 已经绑定 `iCloud.app.altriayu.jellume`，开发和生产环境都部署了 `ServerBackup.snapshot`（Asset），iOS Google OAuth 客户端和回调 URL 也已配置好。Apple 已经批准 Multicast Networking，Jellume 的 iOS App ID 也已经开启这项权限。用 Xcode 自动签名重新生成描述文件后，归档签名和描述文件都应该包含 `com.apple.developer.networking.multicast`。云端备份上线前，还需要用测试账号在两台设备上实际验证授权、备份和恢复。
 
 桌面版的功能和界面仍在逐项适配。本地文件播放、网络链接播放、IPTV、iOS 画中画和备用线路同步尚未实现。连接请求沿用 `SenPlayer/6.2.2` 标识。播放器缓存与会话切换、字幕匹配和记忆、弹幕边界处理以及部分设置还需要完善。真实服务器兼容性、真机解码、HDR、性能以及原生环境的 WebDAV 完整流程需要单独验证，Web 播放尚未验收。
 

@@ -32,4 +32,4 @@
 
 ## iOS
 
-GitHub Actions 负责运行模拟器构建和原生测试。完整的 TestFlight 发布仍按 [iOS 发布指南](IOS_RELEASE.md) 执行，等 Apple 批准 DLNA 组播权限并提供包含该权限的发行描述文件后，再把签名和上传接入 CI。
+GitHub Actions 负责运行模拟器构建和原生测试。TestFlight 发布仍按 [iOS 发布指南](IOS_RELEASE.md) 在本机归档和上传。Jellume 的 iOS App ID 已启用 Multicast Networking。归档前让 Xcode 自动更新描述文件，确认 `com.apple.developer.networking.multicast` 同时出现在描述文件和应用签名中。
