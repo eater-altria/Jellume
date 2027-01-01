@@ -33,6 +33,20 @@ extension _SettingsSections on _SettingsDetailState {
       _subpage(CupertinoIcons.play_circle, 'Trakt', const TraktSettingsPage()),
       _subpage(CupertinoIcons.cloud, '云端备份', const SyncPage()),
     ]),
+    _SettingSection(context.tr('文件服务器'), [
+      ListTile(
+        leading: const Icon(CupertinoIcons.film),
+        title: Text(context.tr('TMDB 设置')),
+        trailing: const Icon(CupertinoIcons.chevron_forward),
+        onTap: () => showTmdbSettings(context),
+      ),
+      ListTile(
+        leading: const Icon(CupertinoIcons.rectangle_stack),
+        title: Text(context.tr('刮削任务')),
+        trailing: const Icon(CupertinoIcons.chevron_forward),
+        onTap: () => showScrapeTasks(context),
+      ),
+    ]),
     _SettingSection(null, [
       ListTile(
         title: Text(context.tr('恢复默认设置')),
@@ -438,6 +452,30 @@ extension _SettingsSections on _SettingsDetailState {
         ),
         _legalLink('隐私政策', 'privacy'),
         _legalLink('使用条款', 'terms'),
+      ]),
+      _SettingSection(context.tr('媒体资料来源'), [
+        ListTile(
+          title: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Image.asset(
+              'assets/tmdb.png',
+              width: 112,
+              semanticLabel: 'The Movie Database (TMDB)',
+            ),
+          ),
+          subtitle: const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text(
+              'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+            ),
+          ),
+        ),
+        ListTile(
+          title: Text(context.tr('开源许可')),
+          trailing: const Icon(CupertinoIcons.chevron_forward),
+          onTap: () =>
+              showLicensePage(context: context, applicationName: 'Jellume'),
+        ),
       ]),
     ];
   }

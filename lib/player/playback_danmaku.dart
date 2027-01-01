@@ -128,6 +128,7 @@ class PlaybackDanmaku extends ChangeNotifier {
     notifyListeners();
     try {
       if (base == null) {
+        if (_server.isFileSource) return;
         final xml = await _app
             .api(_server)
             .request(

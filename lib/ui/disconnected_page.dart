@@ -137,7 +137,7 @@ class DisconnectedPage extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。'),
+              context.tr('连接 Jellyfin、Emby、WebDAV 或 SMB 后即可浏览媒体。'),
               style: theme.textTheme.titleLarge?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -233,11 +233,7 @@ class DisconnectedPage extends StatelessWidget {
             DisconnectedTab.search => CupertinoIcons.film,
           },
           title: lines(_titles),
-          message: lines([
-            '连接你的 Jellyfin 或 Emby 服务器，\n把私人影院装进口袋。',
-            '添加 Jellyfin 或 Emby 服务器，\n让喜爱的电影与剧集，随时触手可及。',
-            '添加 Jellyfin 或 Emby 服务器后即可浏览媒体。',
-          ]),
+          message: Text(context.tr('连接 Jellyfin、Emby、WebDAV 或 SMB 后即可浏览媒体。')),
           footnote: Visibility(
             visible: tab == DisconnectedTab.servers,
             maintainState: true,

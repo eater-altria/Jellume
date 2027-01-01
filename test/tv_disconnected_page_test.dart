@@ -88,6 +88,10 @@ void main() {
       await press(LogicalKeyboardKey.arrowDown);
       expect(focused(add), isTrue);
       await press(LogicalKeyboardKey.select);
+      expect(find.byType(ServerTypeChooser), findsOneWidget);
+      expect(find.byType(ServerForm), findsNothing);
+      await press(LogicalKeyboardKey.select);
+      expect(find.byType(ServerTypeChooser), findsNothing);
       expect(find.byType(ServerForm), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();

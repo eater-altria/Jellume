@@ -20,16 +20,15 @@ bool matchesMediaRange(
   String? etag,
 }) {
   stop ??= length;
-  final headers = source.headers;
-  final encoding = headers.value('content-encoding');
+  final encoding = source.header('content-encoding');
   return source.statusCode == HttpStatus.partialContent &&
       start < stop &&
       stop <= length &&
-      headers.value('content-range') == 'bytes $start-${stop - 1}/$length' &&
+      source.header('content-range') == 'bytes $start-${stop - 1}/$length' &&
       (source.contentLength < 0 || source.contentLength == stop - start) &&
       (encoding == null || encoding.toLowerCase() == 'identity') &&
-      (etag == null || headers.value('etag') == etag) &&
-      !hasPlaylistMime(headers);
+      (etag == null || source.header('etag') == etag) &&
+      !source.playlist;
 }
 
 /// A single original-media relay owns one rolling file. MPV's built-in disk
@@ -130,17 +129,17 @@ class TvDiskCache {
     try {
       final source = await open(client, 'bytes=$position-');
       if (client.closed) throw const Cancelled();
-      final range = source.headers.value('content-range');
+      final range = source.header('content-range');
       final size = int.tryParse(range?.split('/').last ?? '') ?? 0;
       if (!matchesMediaRange(source, position, size)) {
         if ((source.statusCode == 200 || source.statusCode == 206) &&
-            hasPlaylistMime(source.headers)) {
+            source.playlist) {
           throw const FormatException();
         }
         if (source.statusCode == 200) _failed = true;
         return false;
       }
-      final etag = source.headers.value('etag');
+      final etag = source.header('etag');
       if (_writer == null) {
         final file = await _file.open(mode: FileMode.write);
         if (client.closed) {

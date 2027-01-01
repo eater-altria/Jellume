@@ -519,15 +519,18 @@ class TvFocusArtwork extends StatelessWidget {
     required this.radius,
     required this.child,
     this.scale = 1.055,
+    this.includeDescendants = false,
   });
 
   final double radius, scale;
+  final bool includeDescendants;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (!TvMode.of(context)) return child;
-    final focused = Focus.of(context).hasPrimaryFocus;
+    final node = Focus.of(context);
+    final focused = includeDescendants ? node.hasFocus : node.hasPrimaryFocus;
     final animate = !TvMode.reduceMotionOf(context);
     return AnimatedScale(
       duration: animate ? const Duration(milliseconds: 130) : Duration.zero,

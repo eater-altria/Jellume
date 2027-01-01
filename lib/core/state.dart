@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -9,6 +10,10 @@ import 'api.dart';
 import 'badge_pack.dart';
 import 'client_identity.dart';
 import 'error_reports.dart';
+import 'files/file_library_api.dart';
+import 'files/file_media_service.dart';
+import 'files/file_source.dart';
+import '../l10n/strings.dart';
 import 'models.dart';
 import 'network_policy.dart';
 import 'network_proxy.dart';
@@ -17,6 +22,7 @@ import '../sync/trakt_api.dart';
 import '../sync/trakt_coordinator.dart';
 
 part 'state_storage.dart';
+part 'state_files.dart';
 
 class PersistenceError extends StateError {
   PersistenceError(super.message);
@@ -28,6 +34,25 @@ class AppState extends ChangeNotifier {
   final bool supportsDirectMediaCodec;
   final bool supportsNetworkProxy;
   final FlutterSecureStorage secure;
+  final FileMediaService Function(AppState)? _filesFactory;
+  FileMediaService? _files;
+  bool _accountsLoaded = false;
+  FileMediaService get files => _files ??=
+      _filesFactory?.call(this) ??
+      FileMediaService(
+        secure: secure,
+        mayRemoveOrphans: () => _accountsLoaded,
+        servers: () => servers,
+        artworkAccount: (server) => api(server).artworkAccount,
+        strings: () => AppStrings(
+          appLocale(text('language')) ??
+              resolveAppLocale(
+                WidgetsBinding.instance.platformDispatcher.locales,
+                appSupportedLocales,
+              ),
+        ),
+      );
+  int _selectionEpoch = 0;
   late final TraktCoordinator trakt;
   late final badges = BadgePack(secure);
   List<Server> servers = [];
@@ -128,6 +153,7 @@ class AppState extends ChangeNotifier {
     this.preferences, {
     this.reports,
     FlutterSecureStorage? secure,
+    this._filesFactory,
     TraktApi? traktApi,
     this.supportsDirectMediaCodec = false,
     this.supportsNetworkProxy = false,
@@ -135,7 +161,7 @@ class AppState extends ChangeNotifier {
     trakt = TraktCoordinator(
       preferences,
       traktApi ?? TraktApi(this.secure),
-      () => active,
+      () => active?.isFileSource == true ? null : active,
       api,
     )..addListener(notifyListeners);
   }
@@ -166,8 +192,14 @@ class AppState extends ChangeNotifier {
   }
 
   late final clientIdentity = ClientIdentity(text);
-  MediaApi _createApi(Server server) =>
-      MediaApi(server, identity: clientIdentity);
+  MediaApi _createApi(Server server) => server.isFileSource
+      ? FileLibraryApi(
+          server,
+          identity: clientIdentity,
+          catalog: files.catalog,
+          provider: files.provider(server),
+        )
+      : MediaApi(server, identity: clientIdentity);
   MediaApi api(Server server) =>
       _apis.putIfAbsent(server, () => _createApi(server));
   @override
@@ -185,6 +217,7 @@ class AppState extends ChangeNotifier {
       api.close();
     }
     _apis.clear();
+    _files?.dispose();
     super.dispose();
   }
 
@@ -221,6 +254,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    _accountsLoaded = false;
     reports?.setStutterReports(false);
     settingsWriteError = null;
     late final _StoredState saved;
@@ -250,6 +284,7 @@ class AppState extends ChangeNotifier {
       }
     }
     if (saved.servers case final list?) servers = list;
+    _accountsLoaded = saved.recoveryError == null;
     activeId = saved.activeId;
     if (!_disposed) reports?.setStutterReports(flag(stutterSetting));
     await trakt.load();
@@ -393,7 +428,10 @@ class AppState extends ChangeNotifier {
     if (_disposed) return;
     final previous = active;
     activeId = server.id;
-    if (!identical(previous, active)) trakt.select();
+    if (!identical(previous, active)) {
+      _selectionEpoch++;
+      trakt.select();
+    }
     notifyListeners();
   });
 
@@ -455,7 +493,7 @@ class AppState extends ChangeNotifier {
         } catch (_) {
           throw PersistenceError('服务器连接保存失败');
         }
-        _applyServers(serverSnapshot);
+        await _applyServers(serverSnapshot);
         return;
       }
       await _commitBackup(
@@ -506,30 +544,46 @@ class AppState extends ChangeNotifier {
       );
     }
     if (serversChanged || selectionChange != null) {
-      _applyServers(serverSnapshot, selection: selection);
+      await _applyServers(serverSnapshot, selection: selection);
     } else if (!_disposed) {
       notifyListeners();
     }
   }
 
-  void _applyServers(
+  Future<void> _applyServers(
     List<Server> next, {
     ({String? previous, String? next})? selection,
-  }) {
+  }) async {
     final previous = active;
+    final oldServers = servers;
     final retained = Set<Server>.identity()..addAll(next);
     final approvals = {for (final server in next) ?server.httpApproval};
     for (final old in servers) {
       if (!retained.contains(old)) {
         final approval = old.httpApproval;
-        if (approval != null && !approvals.contains(approval)) approval.revoke();
+        if (approval != null && !approvals.contains(approval)) {
+          approval.revoke();
+        }
         _apis.remove(old)?.close();
       }
     }
     servers = next;
     if (selection != null) activeId = selection.next;
-    if (!identical(previous, active)) trakt.select();
+    if (!identical(previous, active)) {
+      _selectionEpoch++;
+      trakt.select();
+    }
     revision++;
+    if (!_disposed &&
+        oldServers.any((s) => s.isFileSource && !retained.contains(s))) {
+      try {
+        await files.reconcile(oldServers);
+      } catch (_) {
+        // Secure storage already committed. Publish the actual account change
+        // and surface the local cleanup problem separately.
+        settingsWriteError = PersistenceError('本地媒体库清理失败，将在下次启动时重试');
+      }
+    }
     if (!_disposed) notifyListeners();
   }
 
@@ -811,10 +865,12 @@ class AppState extends ChangeNotifier {
     if (mark) trakt.mark(login, item);
     updateUserData(server, item, {
       field: next,
-      if (mark) ...{
+      if (mark || (!favorite && server.isFileSource)) ...{
         'PlaybackPositionTicks': 0,
         'PlayedPercentage': next ? 100.0 : 0.0,
-        'LastPlayedDate': trakt.api.now().toUtc().toIso8601String(),
+        'LastPlayedDate': server.isFileSource && !next
+            ? null
+            : trakt.api.now().toUtc().toIso8601String(),
       },
     });
   }

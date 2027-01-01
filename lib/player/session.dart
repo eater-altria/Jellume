@@ -10,6 +10,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../core/ai_service.dart';
 import '../core/api.dart';
+import '../core/files/file_library_api.dart';
+import '../core/files/file_source.dart';
 import '../core/ios_dolby_playback.dart';
 import '../core/skip_segments.dart';
 import '../core/continuation.dart';
@@ -35,6 +37,7 @@ import 'apple_tv_player.dart';
 import 'tvos_dolby_hls.dart';
 import 'cache_speed.dart';
 import 'external_player.dart';
+import 'file_playback.dart';
 import 'hardware_decoding.dart';
 import 'matroska_dolby_vision.dart';
 import 'media_relay.dart';
@@ -133,9 +136,9 @@ class PlaybackSession extends ChangeNotifier {
   final Server server;
   final MediaItem item;
   late final String? seasonKey = seasonSkipKey(server, item);
-  late final Future<List<Json>> skipMarkers = app
-      .api(server)
-      .skipMarkers(item.id, scope);
+  late final Future<List<Json>> skipMarkers = server.isFileSource
+      ? Future.value(const <Json>[])
+      : app.api(server).skipMarkers(item.id, scope);
   final String? requestedSource;
   final bool restart;
   final TraktPlan? traktPlan;
@@ -275,6 +278,34 @@ class PlaybackSession extends ChangeNotifier {
   String? _tvFailureDetail;
   String? get playbackFailureDetail => error == null ? null : _tvFailureDetail;
   MediaRelay? _originalRelay;
+  FilePlayback? _file;
+  FileProgress? _fileProgress;
+
+  Future<FilePlayback> _resolveFile(
+    MediaApi api,
+    String? id,
+    RequestScope work,
+  ) async {
+    final selected = _findPlaybackSource(item.sources, id);
+    if (selected == null || api is! FileLibraryApi) {
+      throw const FileFailure(FileError.notFound);
+    }
+    final file = await FilePlayback.resolve(
+      api,
+      selected,
+      work,
+      rule: app.text('externalSubtitleRule'),
+    );
+    work.check();
+    if (!_sameAccount) throw const Cancelled();
+    return _file = file;
+  }
+
+  Future<Uint8List> readSubtitle(ServerSubtitle track, RequestScope work) =>
+      server.isFileSource
+      ? _file!.readSubtitle(track, work)
+      : app.api(server).subtitleBytes(track.uri, work);
+
   ({MatroskaDolbyVision stream, Uri url})? _dolby;
 
   DolbyVisionMode? get dolbyVisionMode {
@@ -603,7 +634,7 @@ class PlaybackSession extends ChangeNotifier {
 
   void _onDuration(Duration duration) {
     if (ready &&
-        _reporter != null &&
+        (_reporter != null || _fileProgress != null) &&
         _trakt == null &&
         traktPlan?.needsRuntime == true &&
         duration > Duration.zero &&
@@ -631,6 +662,7 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   void _onCompleted(bool done) {
+    if (!done && ready) _fileProgress?.replay();
     if (done) {
       final state = player.state;
       final relay = _originalRelay;
@@ -736,25 +768,36 @@ class PlaybackSession extends ChangeNotifier {
             knownStrm: _tvStrmRoute != null || _knownStrm(media),
             preferServerForRemote: tvOriginal,
           );
-    final relay = _originalRelay = MediaRelay.local(
-      api,
-      uri,
-      media,
-      strm: strm,
-      metrics:
-          app.reports == null &&
-              _startLog == null &&
-              appleTvPlayer == null &&
-              !tvOriginal &&
-              !_iosDolbyCandidate(media) &&
-              !_androidDolbyCandidate(media)
-          ? null
-          : RelayMetrics(() => timing.now, onOpening: _startLog?.opening),
-      cache: cache,
-      hls: transcode,
-      inspectRange: tvOriginal ? null : _tvSurface?.pgs?.range,
-      dolbyVision: dolbyVision,
-    );
+    final metrics =
+        app.reports == null &&
+            _startLog == null &&
+            appleTvPlayer == null &&
+            !tvOriginal &&
+            !_iosDolbyCandidate(media) &&
+            !_androidDolbyCandidate(media)
+        ? null
+        : RelayMetrics(() => timing.now, onOpening: _startLog?.opening);
+    final relay = _originalRelay = server.isFileSource
+        ? MediaRelay.file(
+            api,
+            _file!.range,
+            media,
+            metrics: metrics,
+            cache: cache,
+            inspectRange: _tvSurface?.pgs?.range,
+            dolbyVision: dolbyVision,
+          )
+        : MediaRelay.local(
+            api,
+            uri,
+            media,
+            strm: strm,
+            metrics: metrics,
+            cache: cache,
+            hls: transcode,
+            inspectRange: tvOriginal ? null : _tvSurface?.pgs?.range,
+            dolbyVision: dolbyVision,
+          );
     _startLog?.relay = relay;
     if (appleTvPlayer != null) _startTvSpeed(relay.metrics!);
     if (tvOriginal) {
@@ -795,6 +838,7 @@ class PlaybackSession extends ChangeNotifier {
           );
         },
       );
+      if (server.isFileSource) return relay.open();
       return relay.openForAndroidTv(captions: _tvSurface?.pgs);
     }
     return relay.open();
@@ -816,6 +860,10 @@ class PlaybackSession extends ChangeNotifier {
     bool useBitratePreset = false,
     PlaybackPreparation? preparation,
   }) {
+    if (server.isFileSource) {
+      maxBitrate = null;
+      useBitratePreset = false;
+    }
     preparation?.navigation.stop();
     _diagnostic = PlaybackDiagnostics(preparation: preparation);
     if (appleTvPlayer != null) {
@@ -849,7 +897,27 @@ class PlaybackSession extends ChangeNotifier {
     return ticks > 0 ? Duration(microseconds: ticks ~/ 10) : item.duration;
   }
 
+  // Bind before track restoration can emit a pause or a completion event.
+  void _markReady() {
+    if (server.isFileSource) {
+      final sourceId = string(source!['Id']);
+      _fileProgress ??= FileProgress(
+        (app.api(server) as FileLibraryApi).catalog,
+        server.id,
+        item.id,
+        sourceId: sourceId,
+      );
+      _fileProgress!.bind(sourceId);
+    }
+    ready = true;
+  }
+
   void _reportStarted() {
+    if (server.isFileSource) {
+      _fileProgress!.start(_fileHistory);
+      _startTrakt();
+      return;
+    }
     _reporter = PlaybackReporter(
       app.api(server),
       recovery: ProgressRecovery(app),
@@ -927,9 +995,9 @@ class PlaybackSession extends ChangeNotifier {
         remember: app.flag('rememberSubtitle'),
         language: app.text('preferredSubtitleLanguage'),
         activeId: player.state.track.subtitle.id,
-        remoteOrStrm: app
-            .api(server)
-            .isRemoteOrStrmJellyfinSource(source ?? {}),
+        remoteOrStrm:
+            server.isFileSource ||
+            app.api(server).isRemoteOrStrmJellyfinSource(source ?? {}),
         serverOnly: applePlayer != null && !_usesSourceTracks,
       ),
     );
@@ -1031,21 +1099,23 @@ class PlaybackSession extends ChangeNotifier {
   Json? embeddedSubtitleStream(SubtitleTrack track) =>
       _trackSelection.embeddedSubtitleStream(track);
 
-  List<ServerSubtitle> get serverSubtitles => app
-      .api(server)
-      .serverSubtitles(
-        item.id,
-        source ?? {},
-        itemPath: string(item.data['Path']),
-        rule: app.text('externalSubtitleRule'),
-        includeEmbedded: !_usesSourceTracks,
-        extractEmbedded: _tvDolby != null && !_usesSourceTracks,
-        supportedFormats: _tvDolby != null || _iosDolby != null
-            ? const {'srt', 'vtt', 'ass', 'ssa'}
-            : appleTvPlayer != null && !_usesSourceTracks
-            ? const {'srt', 'vtt'}
-            : null,
-      );
+  List<ServerSubtitle> get serverSubtitles => server.isFileSource
+      ? _file?.tracks(apple: applePlayer != null) ?? const []
+      : app
+            .api(server)
+            .serverSubtitles(
+              item.id,
+              source ?? {},
+              itemPath: string(item.data['Path']),
+              rule: app.text('externalSubtitleRule'),
+              includeEmbedded: !_usesSourceTracks,
+              extractEmbedded: _tvDolby != null && !_usesSourceTracks,
+              supportedFormats: _tvDolby != null || _iosDolby != null
+                  ? const {'srt', 'vtt', 'ass', 'ssa'}
+                  : appleTvPlayer != null && !_usesSourceTracks
+                  ? const {'srt', 'vtt'}
+                  : null,
+            );
 
   // HLS commonly contains only the chosen rendition. A Jellyfin stream index
   // identifies the same audio even when AVFoundation renumbers its options.
@@ -1241,7 +1311,7 @@ class PlaybackSession extends ChangeNotifier {
       await _loadSubtitleFile(
         subtitle.title,
         subtitle.language,
-        (work) => app.api(server).subtitleBytes(subtitle.uri, work),
+        (work) => readSubtitle(subtitle, work),
         current,
         serverTrack: subtitle,
       );
@@ -1423,7 +1493,10 @@ class PlaybackSession extends ChangeNotifier {
   };
 
   void reportProgress() {
-    if (ready && !closed) _reporter?.progress(reportBody());
+    if (ready && !closed) {
+      _fileProgress?.save(_fileHistory());
+      _reporter?.progress(reportBody());
+    }
   }
 
   Future<Duration> pauseForCast() async {
@@ -1501,8 +1574,28 @@ class PlaybackSession extends ChangeNotifier {
   void _leavePlayback() {
     // A negotiation can update the requested position before a decoder is
     // ready. Until then keep the last position the viewer actually reached.
-    if (ready) _retiredHistory = _history;
+    if (ready) {
+      _fileProgress?.save(_fileHistory());
+      _fileProgress?.pause();
+      _retiredHistory = _history;
+    }
     ready = false;
+  }
+
+  Json? _fileHistory() {
+    if (!ready || !_sameAccount) return null;
+    final history = _history;
+    if (!history.completed && !hasValidPosition) return null;
+    return {
+      ...playbackHistoryPatch(
+        position: history.position,
+        duration: history.duration,
+        completed: history.completed,
+        watchedAt: DateTime.now(),
+      ),
+      if (history.duration > Duration.zero)
+        'RunTimeTicks': history.duration.inMicroseconds * 10,
+    };
   }
 
   void _finishHistory() {
@@ -1513,15 +1606,20 @@ class PlaybackSession extends ChangeNotifier {
       completed: history.completed,
     );
     if (!history.completed && !hasValidPosition) return;
-    app.updateUserData(server, item, {
+    final Json patch = {
       ...playbackHistoryPatch(
         position: history.position,
         duration: history.duration,
         completed: history.completed,
         watchedAt: DateTime.now(),
       ),
+      if (server.isFileSource && history.duration > Duration.zero)
+        'RunTimeTicks': history.duration.inMicroseconds * 10,
       if (traktPlan?.server.watched == true) 'Played': true,
-    });
+    };
+    if (server.isFileSource && _fileProgress?.current != true) return;
+    _fileProgress?.save(patch);
+    app.updateUserData(server, item, patch);
   }
 
   Future<void> _stop() async {
@@ -1541,6 +1639,7 @@ class PlaybackSession extends ChangeNotifier {
     applePlayer?.cancelOpening();
     _reporter?.pauseTimer();
     _errorTimer?.cancel();
+    _fileProgress?.pause();
     _finishHistory();
     try {
       await _decoderLogs?.cancel();
@@ -1582,6 +1681,7 @@ class PlaybackSession extends ChangeNotifier {
         await cacheLease.release();
       }
       if (appleTvPlayer == null) await _finishReport(body, transcode);
+      await _fileProgress?.flush();
     }
   }
 

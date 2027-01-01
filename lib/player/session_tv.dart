@@ -74,7 +74,8 @@ extension _TvPlayback on PlaybackSession {
       if (relay.strmError case final error?) {
         return (retry: false, cause: error);
       }
-      if (relay.upstreamFailure case final Object error when plan.dolbyHls) {
+      if (relay.upstreamFailure case final Object error
+          when plan.dolbyHls || error is FileFailure) {
         return (retry: false, cause: error);
       }
     }
@@ -209,35 +210,51 @@ extension _TvPlayback on PlaybackSession {
         _diagnostic.requestedTranscode = request.maxBitrate != null;
         _diagnostic.requestedBitrate = request.maxBitrate;
         timing.enter(PlaybackPhase.negotiation);
-        final plan = await request.scope.playbackInfo(
-          request.maxBitrate,
-          _diagnostic,
-          (work) => negotiateTvPlayback(
-            api: api,
-            itemId: item.id,
-            scope: work,
-            sourceId: selection.id,
-            knownSource: selection.source,
+        final TvPlaybackPlan plan;
+        if (server.isFileSource) {
+          final file = await _resolveFile(api, selection.id, request.scope);
+          if (!current()) return;
+          plan = originalTvPlan(
+            file.source,
+            file.range.uri,
             capabilities: capabilities,
-            maxBitrate: request.maxBitrate,
-            preferredAudioIndex: selection.audioIndex,
-            preferredAudioLanguage: app.text('preferredAudioLanguage'),
             minimumStage: minimum,
+            preferredAudioIndex:
+                selection.audioIndex ?? _preferredAudioIndex(file.source),
+            preferredAudioLanguage: app.text('preferredAudioLanguage'),
             preferHardware: !softwareOnly && app.flag('preferHwDecode'),
-            onPlaybackInfo: app.reports == null
-                ? null
-                : _diagnostic.negotiationResponse,
-            onTranscodeRejection: _diagnostic.transcodeRejected,
-            onDiscardEncoding: (id) => _discardPlaybackInfo(api, id, true),
-          ),
-        );
-        if (!current()) {
-          await _discardPlaybackInfo(
-            api,
-            plan.playSessionId,
-            plan.requiresEncodingCleanup,
           );
-          return;
+        } else {
+          plan = await request.scope.playbackInfo(
+            request.maxBitrate,
+            _diagnostic,
+            (work) => negotiateTvPlayback(
+              api: api,
+              itemId: item.id,
+              scope: work,
+              sourceId: selection.id,
+              knownSource: selection.source,
+              capabilities: capabilities,
+              maxBitrate: request.maxBitrate,
+              preferredAudioIndex: selection.audioIndex,
+              preferredAudioLanguage: app.text('preferredAudioLanguage'),
+              minimumStage: minimum,
+              preferHardware: !softwareOnly && app.flag('preferHwDecode'),
+              onPlaybackInfo: app.reports == null
+                  ? null
+                  : _diagnostic.negotiationResponse,
+              onTranscodeRejection: _diagnostic.transcodeRejected,
+              onDiscardEncoding: (id) => _discardPlaybackInfo(api, id, true),
+            ),
+          );
+          if (!current()) {
+            await _discardPlaybackInfo(
+              api,
+              plan.playSessionId,
+              plan.requiresEncodingCleanup,
+            );
+            return;
+          }
         }
         final preferHardware = !softwareOnly && app.flag('preferHwDecode');
         selection = _bindTvPlan(plan, request, preferHardware);
@@ -271,7 +288,7 @@ extension _TvPlayback on PlaybackSession {
         }
         await _restoreOpenTiming(current);
         if (!current()) return;
-        ready = true;
+        _markReady();
         _lastDuration = player.state.duration;
         loading = false;
         _reportStarted();

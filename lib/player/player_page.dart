@@ -9,7 +9,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../l10n/strings.dart';
 import '../core/api.dart';
 import '../core/skip_segments.dart';
-import '../core/continuation.dart';
 import '../core/state.dart';
 import '../core/models.dart';
 import '../core/playback_quality.dart';
@@ -90,6 +89,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   PlaybackQueue? queue;
   DlnaRenderer? casting;
   final _castKey = GlobalKey<DlnaPlaybackState>();
+  (GlobalObjectKey<VideoState>, EdgeInsets)? _fileTextLayout;
   final brightness = PlaybackBrightness();
   final volume = PlaybackVolume();
   late final PlaybackBattery battery;
@@ -150,7 +150,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ModalRoute.of(context)?.isCurrent != true) {
       return null;
     }
-    return nextEpisode(queue!.items, item);
+    return queue!.automaticNext(item, sourceId: string(s.source?['Id']));
   }
 
   void _dismissNext() {
@@ -189,6 +189,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   final _tvTransportFocus = FocusNode(debugLabel: 'TV play/pause');
   bool _tv = false, _appleTv = false;
   bool _dlnaCastingEnabled = false;
+  void Function()? _releasePlaybackPriority;
   bool controls = true, menuOpen = false, fill = false, exiting = false;
   double? drag;
   double? _heldRate, _rateBeforeHold;
@@ -227,9 +228,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final television = TvMode.of(context);
-    _dlnaCastingEnabled = supportsDlnaCasting(
-      television: TvMode.isTelevision(context),
-    );
+    _dlnaCastingEnabled =
+        !widget.server.isFileSource &&
+        supportsDlnaCasting(television: TvMode.isTelevision(context));
     final host = Theme.of(context);
     if (!identical(host, _hostTheme)) {
       _hostTheme = host;
@@ -263,6 +264,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     if (_tv) controls = false;
     final app = AppScope.select(context, (s) => s.settings)!;
+    // Changes to the task overlay may notify ancestors of this route.
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      final files = app.files;
+      _releasePlaybackPriority = () => files.setPlaying(false);
+      files.setPlaying(true);
+    });
     queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
       ..addListener(update)
       ..load();
@@ -929,6 +937,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     volume.dispose();
     brightness.close().catchError((Object _) {});
     session?.removeListener(update);
+    if (_releasePlaybackPriority case final release?) {
+      scheduleMicrotask(release);
+    }
     session?.dispose();
     if (session != null) {
       _fullscreen.removeListener(_fullscreenChanged);

@@ -41,7 +41,7 @@ void main() {
     await tester.tap(find.text('服务器').last);
     await tester.pumpAndSettle();
 
-    final form = find.byType(ServerForm);
+    final form = find.byType(ServerTypeChooser);
     Future<void> open() async {
       await tester.tap(find.byTooltip('添加服务器'));
       await binding.endOfFrame;

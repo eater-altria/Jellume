@@ -71,7 +71,8 @@ void main() {
         final trigger = FocusManager.instance.primaryFocus;
         expect(focused(tester, '服务器'), isFalse);
         await press(tester, LogicalKeyboardKey.select);
-        expect(find.byType(ServerForm), findsOneWidget);
+        expect(find.byType(ServerTypeChooser), findsOneWidget);
+        expect(find.byType(ServerForm), findsNothing);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(FocusManager.instance.primaryFocus, same(trigger));

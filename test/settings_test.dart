@@ -598,6 +598,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('open-form'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Jellyfin'));
+        await tester.pumpAndSettle();
       }
 
       await openForm();
@@ -623,6 +625,14 @@ void main() {
       expect(authHits, 0);
 
       await tester.enterText(find.byType(TextFormField).at(1), origin);
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField).at(3))
+            .controller!
+            .text,
+        isEmpty,
+      );
+      await tester.enterText(find.byType(TextFormField).at(3), 'synthetic');
       await tester.ensureVisible(find.text('连接服务器'));
       await tester.tap(find.text('连接服务器'));
       for (var i = 0; i < 80 && app.servers.isEmpty; i++) {

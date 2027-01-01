@@ -194,6 +194,17 @@ class HomeController extends ChangeNotifier {
     ];
   }
 
+  // File scans may finish while a library page is already loading. Refresh
+  // retained pagers once more, preserving the carousel and row focus.
+  void invalidateLibrary() {
+    if (disposed) return;
+    if (!active || loading) {
+      _refreshPending = true;
+      return;
+    }
+    unawaited(refresh());
+  }
+
   Future<void> refresh() async {
     if (disposed || loading) return;
     if (!active) {
@@ -221,6 +232,7 @@ class HomeController extends ChangeNotifier {
       if (!work.cancelled && !disposed) {
         loading = false;
         notifyListeners();
+        if (active && _refreshPending) unawaited(refresh());
       }
     }
   }

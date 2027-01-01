@@ -9,7 +9,7 @@
 <h1 align="center">Jellume</h1>
 
 <p align="center">
-  在手机、平板和电视上观看你的 Jellyfin 和 Emby 媒体库。
+  在手机、平板和电视上观看 Jellyfin、Emby、WebDAV 和 SMB 中的影片。
 </p>
 
 <p align="center">
@@ -34,6 +34,7 @@
 
 - **媒体搜索** · 输入字母或关键词，在当前服务器搜索电影、剧集、合集、单集和音乐专辑。
 - **媒体库管理** · 切换 Jellyfin 和 Emby 服务器及账号，按类型、风格或标签筛选，管理收藏和观看状态，导出海报长图。
+- **[文件服务器](#webdav-与-smb)** · 直接播放 WebDAV 或 SMB 中的原始文件，也可以使用 TMDB 在本机建立媒体库。
 - **追剧与续播** · 按剧查看观看记录，跨季连播，跳过片头片尾，或设置本集播完即停。
 - **[Trakt](#trakt)** · 按服务器账号开启观看记录同步，跨设备、跨服务器续播。进度冲突时，可选择沿用服务器或 Trakt 的进度，也可从头播放。
 - **资源** · 在详情页比较分辨率、动态范围、音频格式、文件大小和码率。选择卡片或打开「全部」切换版本。徽章依据服务器元数据显示，图片来自本地打包的 [Nuvio Badge Kit](https://github.com/jyotiprakash101/nuvio-badge-kit)（[MIT 许可](assets/badges/LICENSE)）。动态范围未知时不显示对应徽章。
@@ -66,13 +67,13 @@
 
 ## 开始使用
 
-Jellume 目前免费，提供 iOS 和 Android 客户端，用 Flutter 开发，通过 media_kit / mpv 播放。使用前请准备自己的 Jellyfin 或 Emby 服务器和账号。移动端可以独立运行和构建，不依赖桌面参考项目。
+Jellume 目前免费，使用 Flutter 开发，支持 iOS、iPadOS、Android、Android TV 和 Apple TV。请准备自己的媒体服务器账号或有权访问的文件共享。客户端可以独立运行和构建，不依赖桌面参考项目。
 
 [官网](https://jellume.altriayu.uk/)、[隐私政策](https://jellume.altriayu.uk/privacy)和[使用条款](https://jellume.altriayu.uk/terms)均提供中英文版本。源码和发布说明见 [legal-site](legal-site/README.md)。
 
-1. 打开「服务器 → 添加服务器」，选择 Jellyfin 或 Emby。
-2. 输入服务器地址并登录。使用反向代理时，地址需要保留部署路径前缀。
-3. 从首页的「继续观看」、媒体库或搜索结果进入详情页，即可播放。
+1. 打开「服务器 → ＋」，选择 Jellyfin、Emby、WebDAV 或 SMB。
+2. 连接 Jellyfin 或 Emby 时输入地址并登录，使用反向代理时保留部署路径前缀。文件共享请参阅 [WebDAV 与 SMB](#webdav-与-smb)。
+3. 在「文件」中直接打开视频，或从「继续观看」、媒体库及搜索结果进入详情页播放。
 
 在「设置 → 关于」查看当前安装的应用版本、构建号和开发者信息。选择「查看仓库」可打开 [Jellume 的 GitHub 仓库](https://github.com/eater-altria/Jellume)，选择「加入讨论组」可打开 [Telegram 群组 @AltriaJellume](https://t.me/AltriaJellume)。如果设备无法打开链接，可以用手机扫描弹出的二维码。
 
@@ -81,6 +82,18 @@ Jellume 目前免费，提供 iOS 和 Android 客户端，用 Flutter 开发，�
 如果 Android 电视没有单独为应用授权的页面，Jellume 会检查「安装未知来源应用」的全局开关。需要授权时，应用会尝试打开安装来源列表、电视安全设置或系统设置首页。可用入口取决于电视固件。授权后返回应用，在系统安装界面确认更新。
 
 首页轮播最多展示 10 项。手机和平板可以左右滑动切换，点按封面打开详情。电视首页轮播约占屏幕高度的 60%，横版剧照铺满轮播区，片名和评分在左下角，轮播指示点在右下角。用遥控器聚焦轮播后，按左右键切换，按确认键打开详情。
+
+### WebDAV 与 SMB
+
+**连接。** WebDAV 需要完整地址，例如 `https://nas.example.com:8443/dav/`，可另填该地址下的根目录。匿名访问时用户名和密码均留空，支持 Basic 和 Digest 认证。建议使用 HTTPS。即使在局域网内，测试和保存 HTTP 文件源也要确认风险。SMB 可填主机名或 `smb://nas.local/Media`，默认端口 445，可用账号密码或访客身份连接，按需填写域和初始目录。选择「列出共享」或手动输入共享名。只协商 SMB 2 和 3，服务器支持时可要求签名或 SMB 3 加密。测试连接会实际读取目录。服务器的「…」菜单支持测试、重新连接、编辑、重命名和删除。
+
+**浏览。** 默认打开「文件」。直接点视频就能原画播放，无需 TMDB 账号。长按文件夹或点「…」可设为媒体库根目录、刮削或查看结果。电视用确认键打开，长按确认键显示菜单，返回后恢复焦点。「显示其他文件」可以展开辅助文件。「媒体库」按作品展示已匹配的影片，电视剧按季、集组织，支持选择文件版本。收藏、观看记录和续播位置按文件源保存在本机。
+
+**配置 TMDB。** 打开「设置 → 通用 → 文件服务器 → TMDB 设置」，从 TMDB 账号复制 [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application)，保存前应用会验证令牌。项目不内置密钥，编译时也无需提供密钥。选择「刮削此文件夹」后，可选自动识别、电影或电视剧，指定语言并选择仅未匹配、新增或变更、全部未锁定。默认包含子目录并缓存海报和背景图。TMDB 会收到从文件名和目录名提取的片名、语言、年份及编号，请避免在命名中加入私人信息。仅浏览和播放不会提交文件名查找作品。Jellume 使用 TMDB API，未经 TMDB 背书或认证。发布前请核对 [TMDB 署名和使用要求](https://developer.themoviedb.org/docs/faq)。
+
+**查看结果。** 点进度提示或打开「文件服务器 → 刮削任务」，可暂停、继续、取消、重试失败项和处理待确认项。可重新搜索，指定年份或作品编号，修正季集并锁定手动选择。后续刮削会保留已锁定的结果。目录读取不完整时不会把缺失文件标为不可用。扫描只读，不会在共享目录创建文件。删除连接、替换位置或账号会清除原连接的本地数据。文件源账号、本地媒体库和 TMDB 令牌不参与云端备份和扫码配置。Apple TV 在空间不足时可能清理缓存。
+
+**播放。** 本地中继按 HTTP 字节范围提供原始数据，复用 WebDAV 客户端或 SMB 会话。远距离跳转需要 WebDAV 服务支持 Range。若服务器忽略范围请求，最多顺序跳过 1 MiB。与视频同目录的 `Movie.zh.srt` 等外挂字幕按匹配设置加载。文件源暂不支持成对的 VobSub 外挂字幕、外部播放器、DLNA 发送或服务端转码。HDR、杜比视界和音频输出取决于封装格式、播放器和设备。
 
 ### 资源徽章
 
@@ -266,7 +279,7 @@ Jellume uses Trakt but is not endorsed or certified by Trakt.
 
 授权仅对本机保存的这条连接有效，其他连接和跨源跳转不会继承授权。服务器列表会标明未加密的连接。在「服务器 → … → 撤销 HTTP 授权」中可撤销授权并保留登录信息，下次连接时需要重新确认。云端备份不包含授权。恢复后，这些连接会保持离线，请在「服务器」中逐一选择并确认。
 
-「设置 → 网络设置 → HTTP 连接提醒」默认关闭，用于控制局域网私有 IP 和回环 IP 等连接的额外提醒。关闭此开关也无法跳过上述域名或公网 IP 的确认。WebDAV 和自定义弹幕 API 仍只允许对私有 IPv4、IPv6 ULA 或回环 IP 地址直接使用 HTTP。AI 服务仅允许不带密钥的回环 IP 使用 HTTP。电视和扫码配置网页的同一页面还可以单独设置网络代理。
+「设置 → 网络设置 → HTTP 连接提醒」默认关闭，用于控制局域网私有 IP 和回环 IP 等连接的额外提醒。关闭此开关也无法跳过上述域名或公网 IP 的确认。用于备份的 WebDAV 和自定义弹幕 API 仍只允许对私有 IPv4、IPv6 ULA 或回环 IP 地址直接使用 HTTP。AI 服务仅允许不带密钥的回环 IP 使用 HTTP。电视和扫码配置网页的同一页面还可以单独设置网络代理。
 
 Android 的 Direct 和 Play 版本都移除了生物识别和指纹权限。只有 Direct 版声明请求安装应用包的权限，用于由用户确认安装更新。
 
@@ -286,7 +299,7 @@ Jellume 连接 Jellyfin 和 Emby 时，默认使用 `Jellume/当前应用版本`
 
 在电视上打开「设置 → 网络设置」，选择 HTTP、HTTPS 或 SOCKS5，填写主机和端口，或直接粘贴 `http://127.0.0.1:7890` 这样的完整 URL。粘贴 URL 时会自动选中对应类型。「开启代理」默认关闭，地址为空或无效时无法开启，清空地址会关闭代理。请使用无需账号和密码的代理。连接 HTTP 代理无需证书，连接 HTTPS 代理或访问 HTTPS 网站时使用系统证书校验。
 
-开启后，电视端 Jellume 主动发出的 HTTP 和 HTTPS 请求都经过代理，包括局域网请求、媒体库、封面、视频和 HLS 分片、字幕搜索、AI 翻译、Trakt、WebDAV 和 Google Drive API。代理不可用时请求会失败，不会改为直连。代理能读取未加密的 HTTP 内容，请只使用可信的代理。播放器与应用之间的本机中转、手机配对时的入站连接、UDP 发现、CloudKit 和系统登录等系统服务以及外部浏览器不受此设置控制。
+开启后，电视端 Jellume 主动发出的 HTTP 和 HTTPS 请求都经过代理，包括局域网请求、媒体库、封面、视频和 HLS 分片、字幕搜索、AI 翻译、Trakt、WebDAV、TMDB 和 Google Drive API。SMB 使用独立的 TCP 连接，不经过这个代理。代理不可用时请求会失败，不会改为直连。代理能读取未加密的 HTTP 内容，请只使用可信的代理。播放器与应用之间的本机中转、手机配对时的入站连接、UDP 发现、CloudKit 和系统登录等系统服务以及外部浏览器不受此设置控制。
 
 手机与电视配对后，可在浏览器的「设置 → 网络设置」中修改代理，保存后在电视上确认。`127.0.0.1` 指电视本身。若代理运行在另一台电脑上，请填写设备可以访问的网络地址。代理类型、地址和开关状态保存在平台安全存储中，随云端备份一起加密。恢复不含代理设置的旧备份时，会保留电视上现有的代理配置。手机和平板应用没有代理入口，恢复备份时也不会启用电视代理。手机或平板更新共享备份时，会保留备份中已有的电视代理设置。
 
@@ -305,7 +318,7 @@ iCloud 会把加密快照保存在用户的 CloudKit 私有数据库中，用记
 
 如果 Emby 需要管理员批准新设备，请在获批后使用相同的服务器地址和用户名重试。即使重启应用，这次申请也会沿用同一个设备标识。重新登记设备时，原有登录会话会保留到新连接保存成功。
 
-连接、令牌和设备身份保存在平台安全存储中，一般设置使用 SharedPreferences。媒体登录密码、WebDAV 密码和加密口令都不会保存在本地。客户端保留系统 TLS 校验，请求外部资源时不会附带媒体服务器凭据。部分同源播放地址包含令牌，请勿分享完整地址。
+连接、令牌和设备身份保存在平台安全存储中，一般设置使用 SharedPreferences。Jellyfin 和 Emby 登录密码、备份用 WebDAV 密码和加密口令都不会保存在本地。WebDAV 和 SMB 文件源所需的密码保存在系统安全存储中。客户端保留系统 TLS 校验，请求外部资源时不会附带媒体服务器凭据。部分同源播放地址包含令牌，请勿分享完整地址。
 
 ### 当前限制
 
@@ -468,7 +481,7 @@ bash tool/generate_truehd_fixture.sh
 JELLUME_FIXTURE_PORT=5279 node tool/fixture_server.cjs
 ```
 
-在另一个终端运行 `flutter-tvos drive --driver=test_driver/integration_test.dart --target=integration_test/tvos_avplayer_native_test.dart -d <模拟器ID>`。这项测试会先触发一次 404 来检查原生错误传递，再打开当前设备支持的 fMP4 HLS，检查视频尺寸和续播后的进度。生成器会用 ffprobe 检查 PQ、BT.2020、Mastering Display 和 Content Light Level。加上 `--uhd` 可以额外生成 3840×2160、23.976 fps 的高码率 HDR10 测试片。真机测试时，使用合成媒体库所在的 Jellyfin 地址。
+在另一个终端运行 `python3 tool/tvos_simulator.py drive --driver=test_driver/integration_test.dart --target=integration_test/tvos_avplayer_native_test.dart -d <模拟器ID>`。这项测试会先触发一次 404 来检查原生错误传递，再打开当前设备支持的 fMP4 HLS，检查视频尺寸和续播后的进度。生成器会用 ffprobe 检查 PQ、BT.2020、Mastering Display 和 Content Light Level。加上 `--uhd` 可以额外生成 3840×2160、23.976 fps 的高码率 HDR10 测试片。真机测试时，使用合成媒体库所在的 Jellyfin 地址。
 
 将同一条命令的测试目标换成 `--target=integration_test/tvos_dolby_native_test.dart`，可检查实际生成的 HEVC 和杜比配置记录、RPU 数据、6 声道 FLAC 和 AAC，以及原片中继的片段请求。请重新生成测试文件以包含 `dolby-edit.mkv`。测试会检查跨越 35 毫秒拼接间隔和跳转后的音视频时间戳，读取 SubRip、ASS 字幕并解码内嵌 PGS 图像。SDR 模拟器能验证生成的片段。显示模式匹配需要连接兼容电视的 Apple TV 真机验证。
 
@@ -484,13 +497,13 @@ tvOS 27.2 模拟器显示没有 HEVC 硬解，也没有 HDR 输出。目前已�
 
 用户反馈，安装这次改动后，原先无法播放的 4K REMUX 已经能在 Apple TV 4K（第 3 代）上播放。这次播放实际选用的音轨、服务器是否复制了视频，以及 HDMI 输出模式，目前还没有收集到。
 
-构建使用 [flutter-tvos v3.50.1-tvos.1.13.0](https://github.com/fluttertv/flutter-tvos/releases/tag/v3.50.1-tvos.1.13.0)、Xcode 的 tvOS SDK 和 CocoaPods。将 `flutter-tvos` 加入 `PATH` 后，先运行 `flutter-tvos precache`，再从项目根目录运行 `flutter-tvos build tvos --simulator --debug`。Xcode 中的独立工程位于 `tvos/Runner.xcworkspace`，测试包标识为 `app.altriayu.jellume.tvos`。
+构建使用 [flutter-tvos v3.50.1-tvos.1.13.0](https://github.com/fluttertv/flutter-tvos/releases/tag/v3.50.1-tvos.1.13.0)、Xcode 的 tvOS SDK 和 CocoaPods。将 `flutter-tvos` 加入 `PATH` 后，先运行 `flutter-tvos precache`，再从项目根目录运行 `python3 tool/tvos_simulator.py build tvos --simulator --debug`。Xcode 中的独立工程位于 `tvos/Runner.xcworkspace`，测试包标识为 `app.altriayu.jellume.tvos`。
 
 模拟器构建完成后，运行 `python3 tool/verify_tvos_privacy.py --app build/tvos/Debug-appletvsimulator/Runner.app`，检查 Runner 和 TopShelf 各自的 `PrivacyInfo.xcprivacy` 是否与源码一致，并检查 Flutter 和相关插件的隐私清单是否已打包。不传 `--app` 时仅检查工程配置和源清单。
 
-部署到真机时，先把 Mac 和 Apple TV 连到同一局域网。在 Apple TV 上打开「设置 → 遥控器与设备 → 遥控器 App 与设备」，然后在 Xcode 的设备窗口里选择 Apple TV，输入电视上的配对验证码。为 tvOS Runner 配置好开发团队和签名后，运行 `flutter-tvos run -d <Apple-TV-ID> --release`。命令行可以用 `DEVELOPMENT_TEAM` 环境变量指定团队 ID。配对步骤见 [Apple 的配对说明](https://developer.apple.com/support/install-beta)。
+部署到真机时，先把 Mac 和 Apple TV 连到同一局域网。在 Apple TV 上打开「设置 → 遥控器与设备 → 遥控器 App 与设备」，然后在 Xcode 的设备窗口里选择 Apple TV，输入电视上的配对验证码。为 tvOS Runner 配置好开发团队和签名后，运行 `FLUTTER_DART_DATA_ASSETS=true flutter-tvos run -d <Apple-TV-ID> --release`。命令行可以用 `DEVELOPMENT_TEAM` 环境变量指定团队 ID。配对步骤见 [Apple 的配对说明](https://developer.apple.com/support/install-beta)。
 
-iOS 和 tvOS 共用同一个 App Store Connect 应用时，构建用于分发的 tvOS 归档需要设置 `JELLUME_TVOS_BUNDLE_IDENTIFIER=app.altriayu.jellume`。先运行 `flutter-tvos build tvos --release --no-codesign` 生成真机 AOT 文件，再用 tvOS Runner 的 Release 配置做归档。分发用的 Runner（`app.altriayu.jellume`）和 TopShelf（`app.altriayu.jellume.top-shelf`）都要关联 `group.app.altriayu.jellume.tvos`。Apple 要求启用了 CloudKit 的 tvOS Runner 带有 `aps-environment` 签名权限。从 App ID 为 `app.altriayu.jellume.tvos` 的开发版切换到 TestFlight 版时，需要重新登录服务器，或者从云端备份恢复连接。
+iOS 和 tvOS 共用同一个 App Store Connect 应用时，构建用于分发的 tvOS 归档需要设置 `JELLUME_TVOS_BUNDLE_IDENTIFIER=app.altriayu.jellume`。先运行 `FLUTTER_DART_DATA_ASSETS=true flutter-tvos build tvos --release --no-codesign` 生成真机 AOT 文件，再用 tvOS Runner 的 Release 配置做归档。分发用的 Runner（`app.altriayu.jellume`）和 TopShelf（`app.altriayu.jellume.top-shelf`）都要关联 `group.app.altriayu.jellume.tvos`。Apple 要求启用了 CloudKit 的 tvOS Runner 带有 `aps-environment` 签名权限。从 App ID 为 `app.altriayu.jellume.tvos` 的开发版切换到 TestFlight 版时，需要重新登录服务器，或者从云端备份恢复连接。
 
 在 tvOS 27.2 的 Apple TV 4K 模拟器上，已经验证了初始焦点、方向键、确认、返回和焦点恢复。用模拟的 Jellyfin 服务器，也验证了登录、Keychain 读写，以及 720p 样片的续播、暂停、跳转和播放进度回传。
 

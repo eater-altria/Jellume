@@ -272,21 +272,17 @@ void main() {
     expect(seriesHistory, findsOneWidget);
     await selectTab('服务器', AppModule.servers);
     await tester.tap(find.byTooltip('添加服务器'));
+    await capture('server-types');
+    expect(find.byType(ServerTypeChooser), findsOneWidget);
+    expect(find.byType(ServerForm), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile,'Emby'));
     await capture('server-form');
+    expect(find.byType(ServerTypeChooser), findsNothing);
     expect(find.byType(ServerForm), findsOneWidget);
+    expect(find.textContaining('· Emby'), findsOneWidget);
     expect(
       tester.getBottomLeft(find.text('连接服务器')).dy,
       lessThan(safeBottom()),
-    );
-    await tester.tap(find.text('Emby'));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<GlassOptionButton>(
-            find.widgetWithText(GlassOptionButton, 'Emby'),
-          )
-          .selected,
-      isTrue,
     );
     await tester.tap(find.text('连接服务器'));
     await tester.pumpAndSettle();

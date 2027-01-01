@@ -224,14 +224,10 @@ extension _SubtitleSync on PlaybackSession {
         if (!valid()) return null;
         original = file == null
             ? utf8.decode(
-                await app
-                    .api(server)
-                    .subtitleBytes(
-                      textSources
-                          .firstWhere((s) => s.index == target.index)
-                          .uri,
-                      work,
-                    ),
+                await readSubtitle(
+                  textSources.firstWhere((s) => s.index == target.index),
+                  work,
+                ),
               )
             : await file.readAsString();
         if (!valid()) return null;

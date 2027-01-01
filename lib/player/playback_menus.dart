@@ -528,7 +528,10 @@ class PlaybackMenus {
         },
       ),
     const Divider(),
-    for (final rate in [null, ...fixedPlaybackBitrates])
+    for (final rate in [
+      null,
+      if (!session.server.isFileSource) ...fixedPlaybackBitrates,
+    ])
       _choice(
         rate == null
             ? context.tr('原画 · 直接播放')

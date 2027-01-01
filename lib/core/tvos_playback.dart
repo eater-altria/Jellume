@@ -42,6 +42,59 @@ class TvPlaybackPlan {
       stage == TvPlaybackStage.direct ? TvPlaybackStage.local : null;
 }
 
+TvPlaybackPlan originalTvPlan(
+  Json source,
+  Uri uri, {
+  Json? capabilities,
+  int? preferredAudioIndex,
+  String? preferredAudioLanguage,
+  required TvPlaybackStage minimumStage,
+  required bool preferHardware,
+}) {
+  final media = TvMediaCompatibility(
+    source,
+    TvDecoderCapabilities(capabilities),
+    preferredAudioIndex,
+    preferredAudioLanguage,
+    allowDolbyHls: preferHardware && minimumStage == TvPlaybackStage.direct,
+    fileOriginal: true,
+  );
+  // A direct file has no server subtitle extraction endpoint. Keep MP4
+  // embedded tracks available via local playback. Dolby HLS has its own
+  // native Matroska subtitle bridge.
+  if (!media.dolbyHls &&
+      media.streams.any(
+        (s) => s['Type'] == 'Subtitle' && s['IsExternal'] != true,
+      )) {
+    minimumStage = TvPlaybackStage.local;
+  }
+  return _originalPlan(media, uri, '', minimumStage);
+}
+
+TvPlaybackPlan _originalPlan(
+  TvMediaCompatibility media,
+  Uri uri,
+  String sessionId,
+  TvPlaybackStage minimumStage,
+) {
+  final source = media.raw;
+  final stage = media.dolbyHls
+      ? TvPlaybackStage.direct
+      : minimumStage == TvPlaybackStage.local
+      ? TvPlaybackStage.local
+      : media.minimumStage;
+  return TvPlaybackPlan._(
+    source,
+    sessionId,
+    uri,
+    media.audioIndex,
+    stage,
+    '${stage.name} ${media.description}',
+    'DirectPlay',
+    dolbyHls: media.dolbyHls,
+  );
+}
+
 Future<TvPlaybackPlan> negotiateTvPlayback({
   required MediaApi api,
   required String itemId,
@@ -107,20 +160,11 @@ Future<TvPlaybackPlan> negotiateTvPlayback({
   if (maxBitrate == null) {
     final media = selectMedia();
     final source = media.raw;
-    final stage = media.dolbyHls
-        ? TvPlaybackStage.direct
-        : minimumStage == TvPlaybackStage.local
-        ? TvPlaybackStage.local
-        : media.minimumStage;
-    return TvPlaybackPlan._(
-      source,
-      sessionId,
+    return _originalPlan(
+      media,
       originalPlaybackUri(api, itemId, source, sessionId),
-      media.audioIndex,
-      stage,
-      '${stage.name} ${media.description}',
-      'DirectPlay',
-      dolbyHls: media.dolbyHls,
+      sessionId,
+      minimumStage,
     );
   }
   // A fixed-bitrate response can allocate an encoder before cancellation or

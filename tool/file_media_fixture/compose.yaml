@@ -1,0 +1,15 @@
+name: jellume-file-fixture
+services:
+  dav:
+    stop_grace_period: 1s
+    image: jellume-file-fixture:local
+    command: ["dav"]
+    ports: ["127.0.0.1:5268:8080"]
+    environment:
+      STRESS: ${STRESS:-0}
+  smb:
+    image: jellume-file-fixture:local
+    command: ["smb"]
+    ports: ["127.0.0.1:5445:445"]
+    environment:
+      STRESS: ${STRESS:-0}

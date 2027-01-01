@@ -1,17 +1,19 @@
 part of 'session.dart';
 
 extension SessionCaptions on PlaybackSession {
-  List<ServerSubtitle> get textSources => app
-      .api(server)
-      .serverSubtitles(
-        item.id,
-        source ?? {},
-        itemPath: string(item.data['Path']),
-        rule: app.text('externalSubtitleRule'),
-        includeEmbedded: true,
-        extractEmbedded: true,
-        supportedFormats: const {'srt', 'vtt', 'ass', 'ssa'},
-      );
+  List<ServerSubtitle> get textSources => server.isFileSource
+      ? _file?.tracks(apple: true) ?? const []
+      : app
+            .api(server)
+            .serverSubtitles(
+              item.id,
+              source ?? {},
+              itemPath: string(item.data['Path']),
+              rule: app.text('externalSubtitleRule'),
+              includeEmbedded: true,
+              extractEmbedded: true,
+              supportedFormats: const {'srt', 'vtt', 'ass', 'ssa'},
+            );
 
   void resetCaptions() {
     cancelSync();
@@ -76,7 +78,7 @@ extension SessionCaptions on PlaybackSession {
         throw const FormatException();
       }
       final bytes = i < sources.length
-          ? await app.api(server).subtitleBytes(sources[i].uri, work)
+          ? await readSubtitle(sources[i], work)
           : await local[i - sources.length].readAsBytes();
       check();
       loaded[i] = await compute(parseCaptions, utf8.decode(bytes));

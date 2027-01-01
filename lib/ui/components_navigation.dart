@@ -287,17 +287,20 @@ class GlassRoutePage extends StatelessWidget {
   final String? _title;
   final Widget child;
   final bool settingsBackground;
+  final double maxWidth;
   const GlassRoutePage({
     super.key,
     required String this._title,
     required this.child,
     this.settingsBackground = false,
+    this.maxWidth = 720,
   });
 
   const GlassRoutePage.withPinnedBackButton({
     super.key,
     required this.child,
     this.settingsBackground = false,
+    this.maxWidth = 720,
   }) : _title = null;
 
   @override
@@ -308,7 +311,7 @@ class GlassRoutePage extends StatelessWidget {
       child: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: BoxConstraints(maxWidth: maxWidth),
             child: _title != null
                 ? Column(
                     children: [

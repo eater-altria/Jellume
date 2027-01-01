@@ -476,6 +476,11 @@ class _Badge extends StatelessWidget {
   );
 }
 
+// Unmatched files appear in history and resume, but have no entry in the
+// catalog's favorites query until a work has been identified.
+bool canFavoriteMedia(Server server, MediaItem item) =>
+    !server.isFileSource || item.data['FileDirect'] != true;
+
 Future<void> mediaActions(
   BuildContext context,
   Server server,
@@ -495,7 +500,7 @@ Future<void> mediaActions(
         server: server,
         item: item,
         onRestart: onRestart,
-        showFavorite: showFavorite,
+        showFavorite: showFavorite && canFavoriteMedia(server, item),
         fromFavorites: fromFavorites,
       ),
     ),

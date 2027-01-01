@@ -7,11 +7,13 @@ import 'package:uuid/uuid.dart';
 
 import '../core/api.dart';
 import '../core/client_identity.dart';
+import '../core/files/file_source.dart';
 import '../core/models.dart';
 import '../core/network_policy.dart';
 import '../core/network_proxy.dart';
 import '../core/strm_playback.dart';
 import 'hls_routes.dart';
+import 'file_range.dart';
 import 'matroska_dolby_vision.dart';
 import 'matroska_pgs.dart';
 import 'media_connection.dart';
@@ -27,6 +29,7 @@ typedef MediaRangeObserver = void Function(List<int>)? Function(int offset);
 /// The consumer receives a temporary URL without media server credentials.
 class MediaRelay {
   final TvDiskCache? _cache;
+  final FileRangeSource? _file;
   MediaConnection? _cacheReader;
   final HlsRoutes? _hls;
   final _SamplingBudget? _sampling;
@@ -41,7 +44,8 @@ class MediaRelay {
   /// One dedicated worker owns the sockets and media bytes for a TV original.
   /// The main isolate retains only the controller and presentation state.
   Future<Uri> openForAndroidTv({MatroskaPgs? captions}) {
-    if (_server != null ||
+    if (_file != null ||
+        _server != null ||
         _worker != null ||
         _closed ||
         _cache != null ||
@@ -111,7 +115,9 @@ class MediaRelay {
   String get upstreamStatus =>
       _transportError ?? (_httpStatus == null ? 'none' : 'HTTP-$_httpStatus');
 
+  FileFailure? _fileFailure;
   Object? get upstreamFailure {
+    if (_fileFailure != null) return _fileFailure;
     if (_transportError == 'timeout') return TimeoutException('media');
     if (_transportError == 'TLS' || _transportError == 'socket') {
       return const SocketException('media');
@@ -128,6 +134,33 @@ class MediaRelay {
   final firstRead = Completer<void>();
   HttpServer? _server;
   bool _closed = false;
+
+  // File providers belong to the application isolate. Keep the guarded
+  // HTTP listener, byte inspection, disk window and decoder path shared.
+  MediaRelay.file(
+    MediaApi api,
+    FileRangeSource file,
+    Json media, {
+    TvDiskCache? cache,
+    RelayMetrics? metrics,
+    MediaRangeObserver? inspectRange,
+    MatroskaDolbyVision? dolbyVision,
+  }) : this._(
+         api,
+         file.uri,
+         media,
+         InternetAddress.loopbackIPv4,
+         InternetAddress.loopbackIPv4.address,
+         true,
+         null,
+         cache,
+         file.provider.connection.timeout,
+         null,
+         file: file,
+         metrics: metrics,
+         inspectRange: inspectRange,
+         dolbyVision: dolbyVision,
+       );
 
   MediaRelay.local(
     MediaApi api,
@@ -190,6 +223,7 @@ class MediaRelay {
     this._rangeIdleTimeout,
     this._sampling, {
     bool hls = false,
+    this._file,
     this._metrics,
     StrmPlayback? strm,
     this._inspectRange,
@@ -218,6 +252,7 @@ class MediaRelay {
       : '/$_path/video.${RegExp(r'^[a-z0-9]{1,5}$').hasMatch(extension) ? extension : 'bin'}';
 
   void _validate() {
+    if (_file != null) return;
     _strm?.checkAvailable();
     if (!{'http', 'https'}.contains(source.scheme) ||
         source.host.isEmpty ||
@@ -321,6 +356,7 @@ class MediaRelay {
           error is! Cancelled &&
           error is! DolbyVisionFormatException) {
         request.timing?.failed(error);
+        if (error is FileFailure) _fileFailure = error;
         _transportError = switch (error) {
           TimeoutException() => 'timeout',
           HandshakeException() => 'TLS',
@@ -423,7 +459,7 @@ class MediaRelay {
     final status = _mediaStatus(response, playlist: request.playlist);
     out.statusCode = status;
     if (status == HttpStatus.requestedRangeNotSatisfiable) {
-      final bounds = response.headers.value('content-range');
+      final bounds = response.header('content-range');
       if (bounds != null) out.headers.set('content-range', bounds);
     }
     if (status != HttpStatus.ok && status != HttpStatus.partialContent) return;
@@ -459,9 +495,7 @@ class MediaRelay {
     final status = response.statusCode;
     return switch (status) {
       401 || 403 => status,
-      200 ||
-      206 ||
-      416 when !playlist && !hasPlaylistMime(response.headers) => status,
+      200 || 206 || 416 when !playlist && !response.playlist => status,
       _ => HttpStatus.badGateway,
     };
   }
@@ -478,7 +512,7 @@ class MediaRelay {
       'content-range',
       'accept-ranges',
     ]) {
-      final value = response.headers.value(key);
+      final value = response.header(key);
       if (value != null) out.headers.set(key, value);
     }
     final clip = _clipRange(readAhead, response);
@@ -550,7 +584,7 @@ class MediaRelay {
   // an interrupted GET. Never concatenate independent seek or index requests.
   int? _responseOffset(MediaResponse response) {
     if (response.statusCode == HttpStatus.ok) return 0;
-    final range = response.headers.value('content-range') ?? '';
+    final range = response.header('content-range') ?? '';
     final start = RegExp(r'^bytes (\d+)-').firstMatch(range);
     return int.tryParse(start?[1] ?? '');
   }
@@ -580,7 +614,7 @@ class MediaRelay {
     var cursor = int.parse(bounds.start);
     final stop = int.parse(bounds.end) + 1;
     final total = int.parse(bounds.size);
-    final etag = response.headers.value('etag');
+    final etag = response.header('etag');
     final probe = PlaylistProbe();
     // A seek can close the upstream client while the player is still reading.
     bool disconnected() => _closed || request.out.connectionInfo == null;
@@ -689,7 +723,7 @@ class MediaRelay {
       if (_inTvWorker && probe.received >= stableBytes) retries = 0;
       cursor += probe.received;
       if (cursor == stop && probe.pending == 0) return;
-      if (disconnected()) return;
+      if (disconnected() || (_file != null && request.client.closed)) return;
       // A normal end would make a truncated chunked response look complete.
       if (!_current(request)) throw const Cancelled();
       if (cursor < requestStop) {
@@ -793,12 +827,15 @@ class MediaRelay {
       direct: direct != null,
       timing: speculative ? null : request.timing,
     );
-    final response =
-        await (_strm?.open(connection, method, range, fetch) ?? fetch(null));
+    final file = _file;
+    final response = file == null
+        ? await (_strm?.open(connection, method, range, fetch) ?? fetch(null))
+        : file.open(connection, method, range, request.timing);
     if (!_current(request) || cacheClient?.closed == true) {
       throw const Cancelled();
     }
     if (speculative) return response;
+    _fileFailure = null;
     _transportError = null;
     _httpStatus = response.statusCode;
     _publish?.call();
@@ -978,7 +1015,7 @@ _RequestedRange? _parseRange(String? header) {
 ({String start, String end, String size})? _contentRange(
   MediaResponse response,
 ) {
-  final header = response.headers.value('content-range');
+  final header = response.header('content-range');
   if (header == null) return null;
   final match = _contentRangePattern.firstMatch(header);
   if (match == null) return null;
@@ -1019,7 +1056,7 @@ class _SamplingBudget {
     if (response.statusCode != 206 ||
         bounds == null ||
         bounds.start != requested.start ||
-        response.headers.value('content-encoding') != null) {
+        response.header('content-encoding') != null) {
       throw const FormatException();
     }
     final size = int.parse(bounds.size);

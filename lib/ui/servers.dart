@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
 import '../core/api.dart';
+import '../core/files/file_source.dart';
 import '../core/client_identity.dart';
 import '../core/models.dart';
 import '../core/network_policy.dart';
@@ -12,6 +13,8 @@ import 'disconnected_page.dart';
 import 'http_confirmation.dart';
 import 'theme.dart';
 import 'tv_mode.dart';
+
+part 'file_server_form.dart';
 
 Future<Server?> selectSavedServer(
   BuildContext context,
@@ -66,11 +69,13 @@ class ServersPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => (s.active, s.revision))!;
+    void add(BuildContext trigger) =>
+        ServerForm.show(context, trigger: trigger, open: open);
     if (app.servers.isEmpty) {
       return DisconnectedPage(
         tab: DisconnectedTab.servers,
         bottomInset: bottomInset,
-        onAdd: ServerForm.show,
+        onAdd: add,
       );
     }
     final tv = TvMode.of(context);
@@ -86,7 +91,7 @@ class ServersPage extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Builder(
                 builder: (trigger) => OutlinedButton.icon(
-                  onPressed: () => ServerForm.show(context, trigger: trigger),
+                  onPressed: () => add(trigger),
                   icon: const Icon(CupertinoIcons.plus),
                   label: Text(context.tr('添加服务器')),
                 ),
@@ -99,7 +104,8 @@ class ServersPage extends StatelessWidget {
           builder: (trigger) => IconButton(
             tooltip: context.tr('服务器操作'),
             icon: const Icon(CupertinoIcons.ellipsis),
-            onPressed: () => serverMenu(context, app, server, trigger),
+            onPressed: () =>
+                serverMenu(context, app, server, trigger, open: open),
           ),
         );
         final tile = ListTile(
@@ -118,7 +124,12 @@ class ServersPage extends StatelessWidget {
           subtitle: Padding(
             padding: EdgeInsets.only(top: tv ? 0 : 6),
             child: Text(
-              serverSubtitle(context, server, showType: !tv),
+              [
+                if (server.isFileSource && identical(app.active, server))
+                  context.tr('当前媒体源'),
+                if (server.fileSource?.guest == true) context.tr('访客'),
+                serverSubtitle(context, server, showType: !tv),
+              ].where((s) => s.isNotEmpty).join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -163,7 +174,7 @@ class ServersPage extends StatelessWidget {
     if (!tv) {
       return Column(
         children: [
-          serverPageTitle(context, app.servers.length, ServerForm.show),
+          serverPageTitle(context, app.servers.length, add),
           Expanded(child: list),
         ],
       );
@@ -229,13 +240,22 @@ class ServerIcon extends StatelessWidget {
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(16),
       gradient: LinearGradient(
-        colors: protocol == 'emby'
+        colors: protocol == 'smb'
+            ? const [Color(0xff429ac3), Color(0xff26569a)]
+            : protocol == 'webdav'
+            ? const [Color(0xff27b9ab), Color(0xff227b9e)]
+            : protocol == 'emby'
             ? [const Color(0xff72ce7b), const Color(0xff22a760)]
             : [const Color(0xff9676e8), const Color(0xff42a5e9)],
       ),
     ),
     child: Icon(
-      protocol == 'emby' ? CupertinoIcons.play_fill : CupertinoIcons.triangle,
+      switch (protocol) {
+        'emby' => CupertinoIcons.play_fill,
+        'webdav' => CupertinoIcons.cloud_fill,
+        'smb' => CupertinoIcons.folder_fill,
+        _ => CupertinoIcons.triangle,
+      },
       color: Colors.white,
       size: 27,
     ),
@@ -270,11 +290,13 @@ Future<void> serverMenu(
   BuildContext context,
   AppState app,
   Server server,
-  BuildContext trigger,
-) {
+  BuildContext trigger, {
+  ValueChanged<Server>? open,
+}) {
   final tv = TvMode.of(context);
   final index = app.servers.indexWhere((entry) => entry.id == server.id);
   final origin = FocusManager.instance.primaryFocus;
+  final focusScope = FocusScope.of(context);
   Future<void> move(int offset) async {
     Navigator.pop(context);
     final from = app.servers.indexWhere((entry) => entry.id == server.id);
@@ -302,11 +324,23 @@ Future<void> serverMenu(
                 ServerForm.show(
                   context,
                   existing: server,
-                  trigger: editTrigger,
+                  trigger: trigger,
+                  open: open,
                 );
               },
             ),
           ),
+          if (server.isFileSource) _SavedSourceTest(server),
+          if (server.isFileSource)
+            _serverAction(
+              context,
+              leading: const Icon(CupertinoIcons.tag),
+              title: Text(context.tr('重命名')),
+              onTap: () {
+                Navigator.pop(context);
+                _renameFileSource(context, app, server);
+              },
+            ),
           if (server.protocol == 'emby')
             _StrmPlaybackSetting(app: app, server: server),
           if (server.hasHttpException)
@@ -344,12 +378,23 @@ Future<void> serverMenu(
                 animationStyle: TvMode.animationStyleOf(context),
                 barrierDismissible: false,
                 builder: (context) => GlassConfirmation(
+                  scrollAll:
+                      MediaQuery.sizeOf(context).height <
+                      MediaQuery.textScalerOf(context).scale(300),
                   title: Text(context.tr('删除服务器连接？')),
                   content: Text(
-                    context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [server.name]),
+                    server.isFileSource
+                        ? context.tr(
+                            '将移除「{0}」的凭据、本地媒体库和播放记录。共享图片缓存中属于此连接的图片也会一并清除。远程文件会保留。',
+                            [server.name],
+                          )
+                        : context.tr('将从此设备移除「{0}」及其登录信息。服务器中的媒体会保留。', [
+                            server.name,
+                          ]),
                   ),
                   actions: [
                     TextButton(
+                      autofocus: tv,
                       onPressed: () => Navigator.pop(context, false),
                       child: Text(context.tr('取消')),
                     ),
@@ -363,15 +408,42 @@ Future<void> serverMenu(
                   ],
                 ),
               );
-              if (confirmed == true) {
+              if (confirmed == true && app.servers.contains(server)) {
                 try {
                   await app.saveServers(
                     app.servers.where((s) => s.id != server.id).toList(),
                   );
-                  if (tv &&
-                      app.servers.isNotEmpty &&
-                      origin?.hasFocus == true) {
-                    origin!.focusInDirection(TraversalDirection.down);
+                  if (tv && app.servers.isEmpty) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (focusScope.context == null ||
+                          app.servers.isNotEmpty) {
+                        return;
+                      }
+                      for (final node in focusScope.traversalDescendants) {
+                        final target = node.context;
+                        if (target != null &&
+                            target
+                                    .findAncestorWidgetOfExactType<
+                                      DisconnectedPage
+                                    >()
+                                    ?.tab ==
+                                DisconnectedTab.servers &&
+                            target
+                                    .findAncestorWidgetOfExactType<
+                                      FilledButton
+                                    >() !=
+                                null) {
+                          tvRequestFocus(node);
+                          break;
+                        }
+                      }
+                    });
+                  } else if (tv && origin?.hasFocus == true) {
+                    origin!.focusInDirection(
+                      index >= app.servers.length
+                          ? TraversalDirection.up
+                          : TraversalDirection.down,
+                    );
                   }
                 } catch (_) {
                   if (context.mounted) toast(context, context.tr('删除失败，请重试'));
@@ -451,33 +523,91 @@ class _StrmPlaybackSetting extends StatelessWidget {
   );
 }
 
+class ServerTypeChooser extends StatelessWidget {
+  const ServerTypeChooser({super.key});
+
+  static const _types = [
+    ('jellyfin', 'Jellyfin', '登录 Jellyfin，浏览个人媒体库'),
+    ('emby', 'Emby', '登录 Emby，访问服务器上的影视内容'),
+    ('webdav', 'WebDAV', '通过 HTTP 或 HTTPS 浏览远程文件'),
+    ('smb', 'SMB', '访问电脑或 NAS 上的共享文件夹'),
+  ];
+
+  @override
+  Widget build(BuildContext context) => _ServerPanel(
+    title: context.tr('选择服务器类型'),
+    child: Column(
+      children: [
+        for (final (protocol, name, description) in _types)
+          _serverAction(
+            context,
+            autofocus: protocol == 'jellyfin' && TvMode.of(context),
+            leading: ServerIcon(protocol),
+            title: Text(name),
+            subtitle: Text(context.tr(description)),
+            trailing: const Icon(CupertinoIcons.chevron_forward),
+            onTap: () {
+              if (ModalRoute.isCurrentOf(context) == true) {
+                Navigator.pop(context, protocol);
+              }
+            },
+          ),
+      ],
+    ),
+  );
+}
+
 class ServerForm extends StatefulWidget {
   final Server? existing;
   final bool loginAsNewDevice;
+  final bool _emby;
+
+  const ServerForm({super.key, this.existing, this.loginAsNewDevice = false})
+    : _emby = false;
+
+  const ServerForm._forEmby({this.existing, required this.loginAsNewDevice})
+    : _emby = true;
+
+  String get protocol => existing?.protocol ?? (_emby ? 'emby' : 'jellyfin');
+
   static Future<void> show(
     BuildContext context, {
     Server? existing,
     bool loginAsNewDevice = false,
     BuildContext? trigger,
+    ValueChanged<Server>? open,
   }) async {
-    final editor = ServerForm(
-      existing: existing,
-      loginAsNewDevice: loginAsNewDevice,
-    );
-    if (TvMode.of(context)) {
-      await Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => editor));
-    } else {
-      await sheet<void>(
-        context,
-        editor,
-        trigger: trigger,
-        effect: GlassEffect.panel,
-      );
+    Future<T?> present<T>(Widget content) => TvMode.of(context)
+        ? Navigator.of(context)
+              .push<T>(MaterialPageRoute<T>(builder: (_) => content))
+        : sheet<T>(
+            context,
+            content,
+            trigger: trigger,
+            effect: GlassEffect.panel,
+          );
+
+    final protocol =
+        existing?.protocol ?? await present<String>(const ServerTypeChooser());
+    if (!context.mounted || protocol == null) return;
+    final Widget editor = switch (protocol) {
+      'smb' ||
+      'webdav' => FileServerForm(smb: protocol == 'smb', existing: existing),
+      'emby' => ServerForm._forEmby(
+        existing: existing,
+        loginAsNewDevice: loginAsNewDevice,
+      ),
+      _ => ServerForm(existing: existing, loginAsNewDevice: loginAsNewDevice),
+    };
+    final saved = await present<Server>(editor);
+    if (saved != null &&
+        context.mounted &&
+        open != null &&
+        identical(AppScope.read(context).active, saved)) {
+      open(saved);
     }
   }
 
-  const ServerForm({super.key, this.existing, this.loginAsNewDevice = false});
   @override
   State<ServerForm> createState() => _ServerFormState();
 }
@@ -489,10 +619,21 @@ class _ServerFormState extends State<ServerForm> {
   late final username = TextEditingController(text: widget.existing?.userName);
   final password = TextEditingController();
   final submitFocus = FocusNode();
-  late String protocol = widget.existing?.protocol ?? 'jellyfin';
   bool busy = false, register = false, obscure = true;
   Object? error;
   final scope = RequestScope();
+
+  @override
+  void initState() {
+    super.initState();
+    var previousAddress = address.text;
+    address.addListener(() {
+      if (previousAddress == address.text) return;
+      previousAddress = address.text;
+      password.clear();
+    });
+  }
+
   @override
   void dispose() {
     scope.cancel();
@@ -513,10 +654,10 @@ class _ServerFormState extends State<ServerForm> {
       error = null;
     });
     try {
-      await app.connect(
+      final saved = await app.connect(
         name: name.text,
         address: target,
-        protocol: protocol,
+        protocol: widget.protocol,
         username: username.text.trim(),
         password: password.text,
         scope: scope,
@@ -528,7 +669,11 @@ class _ServerFormState extends State<ServerForm> {
         existing: widget.existing,
         registerDevice: register || widget.loginAsNewDevice,
       );
-      if (mounted && !scope.cancelled) Navigator.pop(context);
+      if (mounted &&
+          !scope.cancelled &&
+          ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context, saved);
+      }
     } catch (e) {
       if (mounted && !scope.cancelled) {
         setState(() {
@@ -559,11 +704,13 @@ class _ServerFormState extends State<ServerForm> {
       keyboardType: keyboardType,
       obscureText: obscureText,
       enableSuggestions: controller != password,
-      autocorrect: controller != password &&
+      autocorrect:
+          controller != password &&
           keyboardType != TextInputType.url &&
           controller != username,
       decoration: decoration,
-      autovalidateMode: controller == address && widget.existing?.blockedHttp == true
+      autovalidateMode:
+          controller == address && widget.existing?.blockedHttp == true
           ? AutovalidateMode.always
           : AutovalidateMode.disabled,
       validator: validator,
@@ -583,25 +730,6 @@ class _ServerFormState extends State<ServerForm> {
 
   String get _title =>
       widget.existing == null ? context.tr('添加服务器') : context.tr('编辑服务器');
-
-  Widget _protocolSelector() => Row(
-    children: [
-      for (final entry in const {
-        'jellyfin': 'Jellyfin',
-        'emby': 'Emby',
-      }.entries) ...[
-        if (entry.key == 'emby') const SizedBox(width: 8),
-        Expanded(
-          child: GlassOptionButton(
-            entry.value,
-            selected: protocol == entry.key,
-            autofocus: TvMode.of(context) && protocol == entry.key,
-            onPressed: busy ? null : () => setState(() => protocol = entry.key),
-          ),
-        ),
-      ],
-    ],
-  );
 
   String _loginNotice() {
     final identity =
@@ -728,101 +856,93 @@ class _ServerFormState extends State<ServerForm> {
           ),
   );
 
-  Widget _tvLayout() => Scaffold(
-    body: Ambient(
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1280),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 600;
-                final heading = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        _title,
-                        style: Theme.of(context).textTheme.headlineLarge,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 320),
-                      child: _protocolSelector(),
-                    ),
-                  ],
-                );
-                final panel = Glass(
-                  effect: GlassEffect.surface,
-                  child: _connectionFields(),
-                );
-                return SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: (constraints.maxWidth * .05).clamp(16.0, 64.0),
-                    vertical: wide ? 28 : 16,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (wide)
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 2, child: heading),
-                            const SizedBox(width: 32),
-                            Expanded(flex: 3, child: panel),
-                          ],
-                        )
-                      else ...[
-                        heading,
-                        const SizedBox(height: 20),
-                        panel,
-                      ],
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: form,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) scope.cancel();
+      },
+      child: _ServerPanel(
+        title: '$_title · ${widget.protocol == "emby" ? "Emby" : "Jellyfin"}',
+        focusField: true,
+        child: _connectionFields(),
       ),
-    ),
-  );
+    );
+  }
+}
+
+class _ServerPanel extends StatefulWidget {
+  final String title;
+  final Widget child;
+  final bool focusField;
+  const _ServerPanel({
+    required this.title,
+    required this.child,
+    this.focusField = false,
+  });
+  @override
+  State<_ServerPanel> createState() => _ServerPanelState();
+}
+
+class _ServerPanelState extends State<_ServerPanel> {
+  final _fields = FocusScopeNode();
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.focusField && TvMode.of(context)) {
+        _fields.nextFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _fields.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (TvMode.of(context)) {
-      return Form(
-        key: form,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) scope.cancel();
-        },
-        child: _tvLayout(),
-      );
-    }
-    return SingleChildScrollView(
-      child: Form(
-        key: form,
+    final fields = FocusScope(node: _fields, child: widget.child);
+    if (!TvMode.of(context)) {
+      return SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SheetHeader(_title),
+            SheetHeader(widget.title),
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _protocolSelector(),
-                  const SizedBox(height: 18),
-                  _connectionFields(),
-                ],
-              ),
+              child: fields,
             ),
           ],
         ),
+      );
+    }
+    return GlassRoutePage.withPinnedBackButton(
+      child: CustomScrollView(
+        slivers: [
+          FadingHeaderSliver(
+            fadeDistance: 96,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 30, 24, 24),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  widget.title,
+                  style: Theme.of(context).textTheme.headlineLarge,
+                ),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+            sliver: SliverToBoxAdapter(
+              child: Glass(effect: GlassEffect.surface, child: fields),
+            ),
+          ),
+        ],
       ),
     );
   }

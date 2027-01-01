@@ -1,9 +1,11 @@
 PODS:
   - PLCrashReporter (1.12.0)
+  - sqflite_tvos (0.0.3)
   - video_player_tvos (0.0.2)
 
 DEPENDENCIES:
   - PLCrashReporter (= 1.12.0)
+  - sqflite_tvos (from `.symlinks/plugins/sqflite_tvos`)
   - video_player_tvos (from `.symlinks/plugins/video_player_tvos`)
 
 SPEC REPOS:
@@ -11,11 +13,14 @@ SPEC REPOS:
     - PLCrashReporter
 
 EXTERNAL SOURCES:
+  sqflite_tvos:
+    :path: ".symlinks/plugins/sqflite_tvos"
   video_player_tvos:
     :path: ".symlinks/plugins/video_player_tvos"
 
 SPEC CHECKSUMS:
   PLCrashReporter: db59ef96fa3d25f3650040d02ec2798cffee75f2
+  sqflite_tvos: 581e56ef282f553b5114bc4a764d26ea4e1b05f4
   video_player_tvos: e674308a1ec0f09f2636c5b40e75eaac77a35a1d
 
 PODFILE CHECKSUM: 34bb64e07604862de8fed8b46e3b960bdf303286

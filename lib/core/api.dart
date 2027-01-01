@@ -6,6 +6,8 @@ import 'package:cryptography/dart.dart';
 import 'package:http/http.dart' as http;
 
 import 'client_identity.dart';
+import 'files/file_source.dart';
+import 'files/metadata_models.dart';
 import '../l10n/strings.dart';
 import 'models.dart';
 import 'network_policy.dart';
@@ -33,6 +35,8 @@ final class LoginException extends ApiException {
 }
 
 String readableError(Object error, [AppStrings strings = AppStrings.source]) {
+  if (error is FileFailure) return strings.text(error.message);
+  if (error is MetadataFailure) return strings.text(error.message);
   if (error is LoginException) return strings.text(error.message);
   if (error is ApiException) {
     return strings.text(
@@ -52,8 +56,7 @@ String readableError(Object error, [AppStrings strings = AppStrings.source]) {
 
 const httpWarning =
     '连接到 {0} 时，账号、密码、登录令牌、播放地址和媒体内容可能被截获。建议改用 HTTPS。是否仅在本机允许此连接使用 HTTP？';
-const davHttpWarning =
-    '备份文件已加密，但连接到 {0} 时，WebDAV 账号和密码可能被截获。建议改用 HTTPS。是否继续？';
+const davHttpWarning = '备份文件已加密，但连接到 {0} 时，WebDAV 账号和密码可能被截获。建议改用 HTTPS。是否继续？';
 
 // This syntax-only parser also handles inactive legacy records in backups.
 // Network callers must apply the appropriate service policy before use.
@@ -218,6 +221,7 @@ class MediaApi {
     if (server.token.isNotEmpty) 'Token': server.token,
   };
   Map<String, String> get headers {
+    if (server.isFileSource) return const {};
     final auth =
         'MediaBrowser ${authFields.entries.map((e) => '${e.key}="${Uri.encodeComponent(e.value.toString())}"').join(', ')}';
     return {
@@ -255,6 +259,9 @@ class MediaApi {
     bool redirects = true,
     int maxBytes = 32 * 1024 * 1024,
   }) async {
+    // A file share is never a Jellyfin/Emby API endpoint, even when an
+    // optional feature asks for a resource the local catalog cannot provide.
+    if (server.isFileSource) throw const FileFailure(FileError.unavailable);
     return utf8.decode(
       await readHttpBytes(
         client,
