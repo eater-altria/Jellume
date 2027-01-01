@@ -241,6 +241,133 @@ void main() {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
+  test(
+    'a personal token overrides the build without storing its fallback',
+    () async {
+      files.dispose();
+      await db.close();
+      db = openDatabase();
+      FlutterSecureStorage.setMockInitialValues({});
+      const secure = FlutterSecureStorage();
+      final created = <String>[];
+      FileMediaService instance(String bundled) => FileMediaService(
+        secure: secure,
+        servers: () => accounts,
+        strings: () => AppStrings.source,
+        artworkAccount: (s) => 'file:${s.id}',
+        database: db,
+        notifications: alerts,
+        providerFactory: (_) => source,
+        bundledToken: bundled,
+        metadataFactory: (value) {
+          created.add(value);
+          return _Metadata();
+        },
+      );
+      files = instance('  fixture-bundle  ');
+      await files.ready();
+      expect(files.hasBundledToken, isTrue);
+      expect(files.hasToken, isTrue);
+      expect(files.hasPersonalToken, isFalse);
+      expect(await secure.readAll(), isEmpty);
+      await files.saveToken('fixture-personal', RequestScope());
+      expect(files.hasPersonalToken, isTrue);
+      expect((await secure.readAll()).values, ['fixture-personal']);
+      files.dispose();
+      await db.close();
+      db = openDatabase();
+      files = instance('fixture-rotated');
+      await files.ready();
+      expect(files.hasPersonalToken, isTrue);
+      await files.saveToken('', RequestScope());
+      expect(files.hasPersonalToken, isFalse);
+      expect(files.hasToken, isTrue);
+      expect(await secure.readAll(), isEmpty);
+      expect(created, [
+        'fixture-bundle',
+        'fixture-personal',
+        'fixture-personal',
+        'fixture-rotated',
+      ]);
+      files.dispose();
+      await db.close();
+      db = openDatabase();
+      files = instance('');
+      await files.ready();
+      expect(files.hasToken, isFalse);
+      expect(files.hasBundledToken, isFalse);
+    },
+  );
+
+  for (final correct in [true, false]) {
+    test(
+      'completion reflects a last-batch manual edit (correct=$correct)',
+      () async {
+        source.paths[''] = [_video('Last.mp4')];
+        if (correct) metadata.issues['Last'] = MatchIssue.noMatch;
+        files.setPlaying(true);
+        final job = await files.enqueue(a, '', _options);
+        await _until(() => files.task(job.id)?.processed == 1);
+        expect(files.task(job.id)?.status, ScrapeStatus.scraping);
+        final result = (await files.results(
+          job.id,
+          correct ? ResultKind.pending : ResultKind.success,
+        )).single;
+        if (correct) {
+          await files.correct(result, 51, MediaKind.movie, RequestScope());
+        } else {
+          await files.unmatch(result);
+        }
+        final done = await finish(job);
+        final expected = correct
+            ? ScrapeStatus.completed
+            : ScrapeStatus.partiallyCompleted;
+        expect(done.status, expected);
+        expect(done.success, correct ? 1 : 0);
+        expect(done.pending, correct ? 0 : 1);
+        expect(alerts.finished.single.status, expected);
+        expect(alerts.finished.single.success, done.success);
+      },
+    );
+  }
+
+  test('replaying a partial batch reclaims its directory budget', () async {
+    final queued = await store.enqueue('a', '', _options);
+    final started = await store.start(queued.id);
+    final scope = RequestScope();
+    await store.beginDirectory(started, '', scope);
+    final database = await db.open();
+    // A full checkpoint just below the limit, inserted with a single
+    // statement to avoid 99,899 individual platform calls.
+    await database.rawInsert(
+      '''
+      WITH RECURSIVE ids(n) AS (
+        SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n < 99899
+      )
+      INSERT INTO scrape_directory(task,path,done)
+      SELECT ?, 'done-' || n, 1 FROM ids''',
+      [started.id],
+    );
+    final children = List.generate(100, (i) => _dir('child-$i'));
+    await store.scanBatch(started, children.take(96).toList(), scope);
+    expect(await store.directoryCount(started.id), 99996);
+    files.dispose();
+    await db.close();
+    db = openDatabase();
+    source.paths[''] = children;
+    for (final dir in children) {
+      source.paths[dir.path] = [];
+    }
+    files = makeService();
+    store = ScrapeStore(db, files.catalog);
+    await files.ready();
+    final done = await finish(started);
+    expect(done.status, ScrapeStatus.completed);
+    expect(done.directoryErrors, 0);
+    expect(source.calls, hasLength(101));
+    expect(await store.directoryCount(started.id), 100000);
+  });
+
   test('physical videos have exclusive outcomes, pagination and an independent directory error', () async {
     source.paths[''] = [
       _dir('A'),
@@ -571,6 +698,53 @@ void main() {
     },
   );
 
+  test(
+    'deep Chinese folders without stable IDs stop at the depth bound',
+    () async {
+      source.paths[''] = [_video('Existing.mp4')];
+      await finish(await files.enqueue(a, '', _options));
+      source.calls.clear();
+      var path = '';
+      for (var depth = 1; depth <= 128; depth++) {
+        final next = RemotePath.join(path, '目录 $depth');
+        source.paths[path] = [_dir(next)];
+        path = next;
+      }
+      final playable = RemotePath.join(path, '星际穿越 (2014).mkv');
+      final pastLimit = RemotePath.join(path, '超限');
+      source.paths[path] = [_video(playable), _dir(pastLimit)];
+      final result = await finish(await files.enqueue(a, '', _incremental));
+      expect(source.calls, hasLength(129));
+      expect(source.calls.last, path);
+      expect(source.peak, 1);
+      expect(result.status, ScrapeStatus.partiallyCompleted);
+      expect([result.total, result.success, result.directoryErrors], [1, 1, 1]);
+      final failure = (await files.results(
+        result.id,
+        ResultKind.failed,
+      )).single;
+      expect(failure.directory, isTrue);
+      expect(failure.path, pastLimit);
+      expect(await files.catalog.itemForPath('a', playable), isNotNull);
+      expect(await files.catalog.itemForPath('a', 'Existing.mp4'), isNotNull);
+    },
+  );
+
+  test(
+    'non-media entries contribute to scanned count without per-batch alerts',
+    () async {
+      source.paths[''] = List.generate(10000, (i) => _video('图片 $i.jpg'));
+      final result = await finish(await files.enqueue(a, '', _options));
+      expect(result.status, ScrapeStatus.completed);
+      expect(result.scanned, 10000);
+      expect(result.total, 0);
+      expect(result.processed, 0);
+      expect(metadata.calls, isEmpty);
+      expect(alerts.updates, hasLength(lessThan(10)));
+      expect(alerts.finished.single.id, result.id);
+    },
+  );
+
   test('alias loops stop at a repeated ancestor ID and prevent a destructive sweep', () async {
     RemoteFile folder(String path) =>
         RemoteFile(path: path, isDirectory: true, remoteId: '1000');
@@ -658,6 +832,34 @@ void main() {
     },
   );
 
+  test('cancelling alone bounds history, including on relaunch', () async {
+    files.setForeground(false);
+    final paused = await files.enqueue(a, 'saved', _options);
+    await files.pause(paused.id);
+    for (var i = 0; i < 52; i++) {
+      final pending = await files.enqueue(a, 'cancelled', _options);
+      await files.cancel(pending.id);
+    }
+    expect(files.tasks, hasLength(51));
+    expect(await store.tasks(), hasLength(51));
+    expect(alerts.finished, isEmpty);
+    for (var i = 0; i < 3; i++) {
+      final old = await store.enqueue('a', 'old', _options);
+      await store.transition(old.id, ScrapeStatus.cancelled);
+    }
+    files.dispose();
+    await files.settled;
+    await db.close();
+    db = openDatabase();
+    files = makeService();
+    store = ScrapeStore(db, files.catalog);
+    await files.ready();
+    expect(files.tasks, hasLength(51));
+    expect(await store.tasks(), hasLength(51));
+    expect(files.task(paused.id)?.status, ScrapeStatus.paused);
+    expect(source.calls, isEmpty);
+  });
+
   test('retention does not evict a paused task', () async {
     final paused = await store.enqueue('a', 'saved', _options);
     await store.transition(paused.id, ScrapeStatus.paused);
@@ -705,6 +907,16 @@ void main() {
             'path': '已有目录',
             'done': 0,
           });
+          await db.execute(
+            'CREATE TABLE scrape_video(task TEXT,path TEXT,result TEXT)',
+          );
+          await db.insert('scrape_video', {'task': 'scan', 'path': '电影.mkv'});
+          await db.execute(
+            'CREATE TABLE fc_file(fingerprint TEXT,matched TEXT)',
+          );
+          await db.execute('CREATE TABLE fc_item(userdata TEXT)');
+          await db.insert('fc_file', {'fingerprint': 'original'});
+          await db.insert('fc_item', {'userdata': '{"RunTimeTicks":1234}'});
         },
       ),
     );
@@ -719,6 +931,17 @@ void main() {
         'done': 0,
         'remote_id': null,
       });
+      expect((await db.query('scrape_video')).single, {
+        'task': 'scan',
+        'path': '电影.mkv',
+        'result': null,
+        'revision': 0,
+      });
+      final file = (await db.query('fc_file')).single;
+      expect(file['direct_fingerprint'], 'original');
+      expect(file['revision'], 0);
+      expect((await db.query('fc_item')).single['measured'], 1234);
+      expect(await db.query('fc_playback'), isEmpty);
       expect(
         (await db.rawQuery('PRAGMA secure_delete')).single.values.single,
         1,

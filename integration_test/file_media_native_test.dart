@@ -23,6 +23,7 @@ import 'package:jellume/l10n/strings.dart';
 import 'package:jellume/main.dart';
 import 'package:jellume/player/gesture_surface.dart';
 import 'package:jellume/player/hardware_decoding.dart';
+import 'package:jellume/player/mpv_metrics.dart';
 import 'package:jellume/player/player_page.dart';
 import 'package:jellume/player/session.dart';
 import 'package:jellume/ui/components.dart';
@@ -293,6 +294,22 @@ class _Playback {
   // reveal a stalled decoder, a stopped clock or a lost player surface.
   Future<Json> observe(int seconds) async {
     final player = session.player;
+    Future<MpvMetrics?> counters() async {
+      if (player.platform case final NativePlayer backend) {
+        final readings = <String, String>{};
+        for (final name in MpvMetrics.counters.keys) {
+          try {
+            readings[name] = await backend.getProperty(name);
+          } catch (_) {
+            // Native outputs may not expose per-frame statistics.
+          }
+        }
+        return MpvMetrics.parse(readings);
+      }
+      return null;
+    }
+
+    final initialCounters = await counters();
     final start = position;
     final wall = Stopwatch()..start();
     final stalled = Stopwatch();
@@ -329,8 +346,11 @@ class _Playback {
       stalled.stop();
     }
     final elapsed = wall.elapsedMilliseconds;
+    final frameDeltas = (await counters())?.deltas(initialCounters);
     expect(last - start, greaterThan(elapsed * .90));
     return {
+      if (frameDeltas != null && frameDeltas.isNotEmpty)
+        'frame_counters': frameDeltas,
       'wall_ms': elapsed,
       'advance_ms': last - start,
       'buffer_events': buffers,

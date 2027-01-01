@@ -52,9 +52,40 @@ final class ScrapeTask {
   final bool enumerated;
   final String? current, error;
 
+  ScrapeTask withCurrent(String path) => ScrapeTask(
+    id: id,
+    serverId: serverId,
+    root: root,
+    options: options,
+    status: status,
+    created: created,
+    started: started,
+    finished: finished,
+    scanned: scanned,
+    total: total,
+    success: success,
+    failed: failed,
+    skipped: skipped,
+    pending: pending,
+    directoryErrors: directoryErrors,
+    enumerated: enumerated,
+    current: path,
+    error: error,
+  );
+
   bool get active => status.active;
   bool get terminal => status.terminal;
   int get processed => success + failed + skipped + pending;
+  ScrapeStatus get outcome {
+    final errors = failed + directoryErrors;
+    if (errors > 0 && success + skipped + pending == 0) {
+      return ScrapeStatus.failed;
+    }
+    return errors + pending > 0
+        ? ScrapeStatus.partiallyCompleted
+        : ScrapeStatus.completed;
+  }
+
   double? get progress {
     if (status == ScrapeStatus.scanning ||
         status == ScrapeStatus.queued ||

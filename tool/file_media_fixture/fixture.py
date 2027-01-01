@@ -33,6 +33,14 @@ def generate():
     for episode in ('01', '02'):
         os.link(FILM, season / f'Example.S01E{episode}.mp4')
 
+    # The optional live lookup uses public titles and the same generated test
+    # pattern. No movie or episode footage is included.
+    sample = ROOT / 'tmdb'
+    sample.mkdir()
+    for name in ('Interstellar.2014', '星际穿越 (2014) [tmdbid-157336]',
+                 'Breaking.Bad.S01E01', 'Breaking.Bad.S01E02'):
+        os.link(FILM, sample / f'{name}.mp4')
+
 
 def bandwidth():
     # Both servers read the same image layer. Never encode at container startup.
@@ -84,8 +92,14 @@ def dav():
             return super().get_resource_inst(path, environ)
 
     app = WsgiDAVApp({
-        'provider_mapping': {'/dav': Provider(str(ROOT), readonly=True)},
-        'simple_dc': {'user_mapping': {'*': {USER: {'password': PASSWORD}}}},
+        'provider_mapping': {
+            '/dav': Provider(str(ROOT), readonly=True),
+            '/public': Provider(str(ROOT / 'edge'), readonly=True),
+        },
+        'simple_dc': {'user_mapping': {
+            '/dav': {USER: {'password': PASSWORD}},
+            '/public': True,
+        }},
         'http_authenticator': {'accept_basic': True, 'accept_digest': False,
                                'default_to_digest': False},
         'dir_browser': {'enable': False},

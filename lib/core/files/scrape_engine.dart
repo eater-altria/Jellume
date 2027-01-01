@@ -88,65 +88,77 @@ class ScrapeEngine {
     var directoryCount = await store.directoryCount(t.id);
     while (true) {
       scope.check();
-      final paths = await store.directories(t.id, playing() ? 1 : 2);
-      if (paths.isEmpty) break;
-      t = await store.current(t.id, paths.first, scope);
+      // Both protocols return complete directory listings. Consume just one
+      // at a time, leaving network capacity for browsing and foreground seeks.
+      final path = (await store.directories(t.id, 1)).firstOrNull;
+      if (path == null) break;
+      t = await store.current(t.id, path, scope);
       publish(t);
-      final reads = await Future.wait([
-        for (final path in paths) _read(path, scope),
-      ]);
-      for (final (index, path) in paths.indexed) {
+      final listing = await _read(path, scope);
+      scope.check();
+      directoryCount -= await store.beginDirectory(t, path, scope);
+      final entries = listing.entries;
+      var error = listing.error;
+      final refresh = Stopwatch()..start();
+      final timeSlice = Stopwatch()..start();
+      var files = 0;
+      Set<String>? ancestors;
+      for (int i = 0; i < entries.length; i += 96) {
         scope.check();
-        await store.beginDirectory(t, path, scope);
-        final entries = reads[index].entries;
-        var error = reads[index].error;
-        var files = 0;
-        Set<String>? ancestors;
-        for (int i = 0; i < entries.length; i += 96) {
-          scope.check();
-          final chunk = entries.sublist(i, min(i + 96, entries.length));
-          // Reject a provider returning a parent, sibling or absolute URL.
-          // Incomplete listings cannot authorize any missing-file updates.
-          try {
-            for (final entry in chunk) {
-              if (entry.path == path || entry.parent != path) {
-                throw const FileFailure(FileError.unsafePath);
-              }
-              if (!entry.isDirectory) files++;
+        final chunk = entries.sublist(i, min(i + 96, entries.length));
+        // Reject a provider returning a parent, sibling or absolute URL.
+        // Incomplete listings cannot authorize any missing-file updates.
+        try {
+          for (final entry in chunk) {
+            if (entry.path == path || entry.parent != path) {
+              throw const FileFailure(FileError.unsafePath);
             }
-          } on FileFailure catch (e) {
-            error = e.message;
-            break;
+            if (!entry.isDirectory) files++;
           }
-          if (t.options.recursive) {
-            if (chunk.any((f) => f.isDirectory && f.remoteId != null)) {
-              ancestors ??= await store.ancestorIds(t.id, path);
+        } on FileFailure catch (e) {
+          error = e.message;
+          break;
+        }
+        if (t.options.recursive) {
+          if (chunk.any((f) => f.isDirectory && f.remoteId != null)) {
+            ancestors ??= await store.ancestorIds(t.id, path);
+          }
+          chunk.removeWhere((entry) {
+            if (!entry.isDirectory) return false;
+            if (entry.remoteId != null &&
+                ancestors?.contains(entry.remoteId) == true) {
+              error ??= '检测到循环目录，已跳过重复路径';
+              return true;
             }
-            chunk.removeWhere((entry) {
-              if (!entry.isDirectory) return false;
-              if (entry.remoteId != null &&
-                  ancestors?.contains(entry.remoteId) == true) {
-                error ??= '检测到循环目录，已跳过重复路径';
-                return true;
-              }
-              if (directoryCount >= 100000) {
-                error ??= const FileFailure(FileError.tooLarge).message;
-                return true;
-              }
-              directoryCount++;
-              return false;
-            });
-          }
+            if (directoryCount >= 100000) {
+              error ??= const FileFailure(FileError.tooLarge).message;
+              return true;
+            }
+            directoryCount++;
+            return false;
+          });
+        }
+        final hasWork = chunk.any(
+          (entry) => entry.isVideo || t.options.recursive && entry.isDirectory,
+        );
+        if (hasWork) {
           await store.scanBatch(t, chunk, scope);
-          if (i + 96 < entries.length) {
+          if (i + 96 < entries.length && refresh.elapsedMilliseconds >= 160) {
             t = await store.task(t.id);
             publish(t);
+            refresh.reset();
           }
           if (playing()) await scope.delay(const Duration(milliseconds: 35));
         }
-        t = await store.finishDirectory(t, path, files, scope, error: error);
-        publish(t);
+        // A directory made up of non-media files can run without any
+        // database awaits. Let input, rendering and cancellation run too.
+        if (timeSlice.elapsedMilliseconds >= 6) {
+          await Future<void>.delayed(Duration.zero);
+          timeSlice.reset();
+        }
       }
+      t = await store.finishDirectory(t, path, files, scope, error: error);
+      publish(t);
       if (playing()) await scope.delay(const Duration(milliseconds: 130));
     }
     final result = await store.finishScan(t, scope);
@@ -198,6 +210,7 @@ class ScrapeEngine {
 
   Future<ScrapeTask> execute(ScrapeTask t, RequestScope scope) async {
     if (t.status == ScrapeStatus.scanning) t = await _scan(t, scope);
+    final cursor = Stopwatch();
     while (true) {
       scope.check();
       final files = await store.videos(t.id, 48);
@@ -209,7 +222,18 @@ class ScrapeEngine {
       for (int i = 0; i < files.length;) {
         scope.check();
         final end = min(files.length, i + (playing() ? 1 : 3));
-        t = await store.current(t.id, files[i].path, scope);
+        // The exact recovery checkpoint is the set of unprocessed rows.
+        // Persist the display cursor at most twice a second. In-memory
+        // updates still reflect the current batch between checkpoints.
+        final path = files[i].path;
+        if (!cursor.isRunning || cursor.elapsedMilliseconds >= 500) {
+          t = await store.current(t.id, path, scope);
+          cursor
+            ..reset()
+            ..start();
+        } else {
+          t = t.withCurrent(path);
+        }
         publish(t);
         // A server-wide throttle or revoked token must not turn every
         // unprocessed file into a failed result. Preserve the current batch.
@@ -233,7 +257,7 @@ class ScrapeEngine {
             );
           }
         }
-        t = await store.commit(t, outcomes, scope);
+        t = (await store.commit(t, outcomes, scope)).withCurrent(path);
         publish(t);
         i = end;
         if (playing()) await scope.delay(const Duration(milliseconds: 320));

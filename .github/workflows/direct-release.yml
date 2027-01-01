@@ -51,12 +51,14 @@ jobs:
       - name: Build and verify the unsigned ARM64 and ARMv7 APKs
         id: apk
         env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           staging="$RUNNER_TEMP/direct-input"
           bash tool/ci_build_direct_apks.sh "$staging" "$VERSION_NAME" "$VERSION_CODE"
+          unset TMDB_READ_ACCESS_TOKEN
           cp pubspec.yaml "$staging/pubspec.yaml"
           echo "artifact=direct-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -87,10 +89,11 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub get --enforce-lockfile
       - run: |
-          flutter build ios --release --no-codesign \
+          python3 tool/build_with_tmdb.py build ios --release --no-codesign \
             --dart-define="SENTRY_DSN=$SENTRY_DSN" \
             --build-name="$VERSION_NAME" --build-number="$VERSION_CODE"
         env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       - id: ipa
         run: |

@@ -42,13 +42,25 @@ class _SeriesDetailFixtureApi extends FixtureApi {
   ) async => MediaPage(episodeList, episodeList.length);
 }
 
+// Live tests keep the native drawable at its real resolution. Change the
+// logical test viewport so layout, rendering and semantics use the same scale.
+Future<void> _viewport(WidgetTester tester, Size size, {double top = 0}) async {
+  // These are fixed phone layouts. A physical Duo also reserves space for
+  // a side bar, which the real-device navigation test exercises separately.
+  final safeArea = FakeViewPadding(top: top * tester.view.devicePixelRatio);
+  tester.view.padding = safeArea;
+  tester.view.viewPadding = safeArea;
+  addTearDown(tester.view.resetPadding);
+  addTearDown(tester.view.resetViewPadding);
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+}
+
 void main() {
   testWidgets(
     'narrow library keeps selected filters reachable after scrolling',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 720);
-      addTearDown(tester.view.reset);
+      await _viewport(tester, const Size(320, 720));
       tester.platformDispatcher.textScaleFactorTestValue = 1.5;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       SharedPreferences.setMockInitialValues({});
@@ -96,9 +108,7 @@ void main() {
     testWidgets(
       'mobile season episode browse uses single-column landscape rows (container=$useContainer)',
       (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(390, 844);
-        addTearDown(tester.view.reset);
+        await _viewport(tester, const Size(390, 844));
         SharedPreferences.setMockInitialValues({});
         final episodes = List.generate(
           6,
@@ -172,9 +182,7 @@ void main() {
   testWidgets(
     'series detail and full season list use the same episode still cover',
     (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      addTearDown(tester.view.reset);
+      await _viewport(tester, const Size(390, 844));
       SharedPreferences.setMockInitialValues({});
       final series = MediaItem({
         'Id': 'series-1',
@@ -255,10 +263,7 @@ void testCollapsingHeader(
   int itemCount = 100,
 }) {
   testWidgets('$title header fades and buttons stay pinned', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(375, 810);
-    tester.view.padding = const FakeViewPadding(top: 24);
-    addTearDown(tester.view.reset);
+    await _viewport(tester, const Size(375, 810), top: 24);
     SharedPreferences.setMockInitialValues({});
     final api = FixtureApi()
       ..onQuery = (_, _) async => MediaPage(

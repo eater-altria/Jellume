@@ -45,6 +45,45 @@ raise 'Missing signing environment' unless jobs.dig('release', 'environment') ==
   raise "Wrong #{name} revision" unless checkout.dig('with', 'ref') == '${{ github.sha }}'
 end
 
+# Only release build steps may receive the optional repository secret.
+token = 'TMDB_READ_ACCESS_TOKEN'
+build_steps = {
+  'android-release' => {
+    'verify' => 'bash tool/ci_android_release.sh verify',
+    'play' => 'bash tool/ci_android_release.sh play'
+  },
+  'direct-release' => {
+    'build' => 'bash tool/ci_build_direct_apks.sh',
+    'ios' => 'python3 tool/build_with_tmdb.py build ios --release --no-codesign'
+  }
+}
+build_steps.each do |name, expected|
+  release = workflow(name)
+  triggers = release.fetch('on') { release.fetch(true) }
+  raise "Unexpected #{name} event" unless (triggers.keys - %w[push workflow_dispatch]).empty?
+  expected.each do |job, command|
+    matches = release.dig('jobs', job, 'steps').select { |step| step['run'].to_s.include?(command) }
+    raise "Expected one #{job} build" unless matches.size == 1
+    step = matches.first
+    secret = step.fetch('env').delete(token)
+    raise "Wrong #{job} build credential" unless secret == '${{ secrets.TMDB_READ_ACCESS_TOKEN }}'
+    step['run'] = step['run'].sub(/^unset TMDB_READ_ACCESS_TOKEN$/, '') if job == 'build'
+  end
+  raise "Unexpected credential use in #{name}" if release.to_s.include?(token)
+end
+Dir.glob(File.expand_path('../.github/workflows/*.{yml,yaml}', __dir__)).each do |path|
+  next if build_steps.key?(File.basename(path, '.yml'))
+  raise "Unexpected credential in #{path}" if File.read(path).include?(token)
+end
+{ 'ci_android_release.sh' => 'appbundle', 'ci_build_direct_apks.sh' => 'apk' }.each do |file, target|
+  script = File.read(File.join(__dir__, file))
+  raise "Missing wrapper in #{file}" unless script.include?("python3 tool/build_with_tmdb.py build #{target} --release")
+  raise "Unwrapped build in #{file}" if script.match?(/\bflutter build\b/)
+  uses = script.lines.select { |line| line.include?(token) }.map(&:strip)
+  exports = target == 'appbundle' ? 2 : 1
+  raise "Unexpected credential handling in #{file}" unless uses == ["export -n #{token}"] + ["export #{token}"] * exports
+end
+
 # Exercise draft publishing without contacting Git or GitHub.
 Dir.mktmpdir do |root|
   script = File.expand_path('publish_direct_release.sh', __dir__)

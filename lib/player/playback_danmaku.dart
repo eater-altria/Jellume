@@ -37,6 +37,10 @@ class PlaybackDanmaku extends ChangeNotifier {
   Object? error;
   bool loading = false;
 
+  // Direct catalog entries use the private file name as their display title.
+  bool get requiresKeyword =>
+      _server.isFileSource && _item.data['FileDirect'] == true;
+
   bool _current(RequestScope work) =>
       !work.cancelled && _server.sameLogin(_app.active);
 
@@ -103,6 +107,7 @@ class PlaybackDanmaku extends ChangeNotifier {
     // request later fails or returns an empty track.
     _autoLoadPending =
         _current(_scope) &&
+        !requiresKeyword &&
         _app.flag('danmakuEnabled') &&
         comments.isEmpty &&
         !loading;
@@ -111,12 +116,38 @@ class PlaybackDanmaku extends ChangeNotifier {
 
   Future<void> load({Json? choice, bool search = false}) async {
     if (!_current(_scope) || !canStart()) return;
+    if (requiresKeyword &&
+        (choice == null ||
+            (choice != selectedChoice && !choices.contains(choice)))) {
+      return;
+    }
     // Manual loads supersede open pickers. Automatic loads can run alongside them.
     _lastSelection = ++_nextRequest;
     await _loadSource(choice: choice, search: search);
   }
 
-  Future<void> _loadSource({Json? choice, bool search = false}) async {
+  Future<void> searchWithPrompt(Future<String?> Function() prompt) async {
+    final work = _scope;
+    if (!requiresKeyword || !_current(work) || !canStart()) return;
+    final address = _app.text('danmakuApiUrl');
+    final keyword = (await prompt())?.trim();
+    if (keyword == null ||
+        keyword.isEmpty ||
+        !_current(work) ||
+        !canStart() ||
+        address != _app.text('danmakuApiUrl')) {
+      return;
+    }
+    _lastSelection = ++_nextRequest;
+    await _loadSource(search: true, keyword: keyword);
+  }
+
+  Future<void> _loadSource({
+    Json? choice,
+    bool search = false,
+    String? keyword,
+  }) async {
+    if (requiresKeyword && choice == null && keyword == null) return;
     final work = _replaceWork();
     final source = search || choice != null ? null : _app.text('danmakuSource');
     final base = source == 'server' ? null : _app.text('danmakuApiUrl');
@@ -142,7 +173,7 @@ class PlaybackDanmaku extends ChangeNotifier {
         final parsed = await parseBoundedDanmaku(xml);
         if (current()) _setTrack(parsed);
       } else {
-        await _loadApi(base, current, choice, search);
+        await _loadApi(base, current, choice, search, keyword);
       }
     } catch (e) {
       if (current()) error = e;
@@ -159,7 +190,9 @@ class PlaybackDanmaku extends ChangeNotifier {
     bool Function() current,
     Json? choice,
     bool search,
+    String? keyword,
   ) async {
+    if (!current()) return;
     if (base.isEmpty) throw const FormatException('请先在设置 → 弹幕中填写 API 地址');
     final endpoint = normalizeAddress(base);
     if (_app.flag(networkSetting) &&
@@ -170,6 +203,11 @@ class PlaybackDanmaku extends ChangeNotifier {
       _approvedAddress = base;
     }
     final service = _service ??= createService();
+    if (keyword != null) {
+      final found = await service.search(base, keyword);
+      if (current()) choices = found;
+      return;
+    }
     final selected =
         choice ?? (search ? null : await service.match(base, _item));
     if (!current()) return;

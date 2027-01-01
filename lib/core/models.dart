@@ -168,7 +168,9 @@ enum SourceCapability {
 
 class Server {
   final FileConnection? fileSource;
-  bool get isFileSource => fileSource != null;
+  bool get isFileSource => supports(SourceCapability.files);
+  bool supports(SourceCapability capability) =>
+      capabilities.contains(capability);
   Set<SourceCapability> get capabilities => switch (fileSource?.protocol) {
     FileProtocol.smb => const {
       SourceCapability.files,

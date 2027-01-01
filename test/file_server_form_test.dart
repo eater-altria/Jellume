@@ -126,6 +126,43 @@ Finder _input(String label) => find.byWidgetPredicate(
 );
 
 void main() {
+  for (final smb in [true, false]) {
+    testWidgets('advanced file options reach the provider (SMB $smb)', (
+      tester,
+    ) async {
+      final app = await _mount(tester);
+      await _tap(tester, '添加服务器');
+      await _tap(tester, smb ? 'SMB' : 'WebDAV');
+      await tester.enterText(
+        _input(smb ? '主机' : '服务器地址'),
+        smb ? 'nas.invalid' : 'https://nas.invalid/dav/',
+      );
+      if (smb) {
+        await tester.enterText(_input('用户名'), 'fixture');
+        await tester.enterText(_input('共享名'), 'Media');
+      }
+      expect(_input('超时（秒）'), findsNothing);
+      await _tap(tester, '高级设置');
+      if (smb) {
+        await _tap(tester, '要求 SMB 加密');
+        await _tap(tester, '要求 SMB 签名');
+      } else {
+        expect(find.text('要求 SMB 加密'), findsNothing);
+      }
+      await tester.enterText(_input('超时（秒）'), '0');
+      await _tap(tester, '高级设置');
+      await _tap(tester, '测试连接');
+      expect(app.tested, isNull);
+      expect(find.text('超时应为 1 到 300 秒'), findsOneWidget);
+      await tester.enterText(_input('超时（秒）'), '31');
+      await _tap(tester, '高级设置');
+      await _tap(tester, '测试连接');
+      expect(app.tested?.timeoutSeconds, 31);
+      expect(app.tested?.signing, smb);
+      expect(app.tested?.encryption, smb);
+    });
+  }
+
   testWidgets('390px server chooser closes before opening a dedicated form', (
     tester,
   ) async {

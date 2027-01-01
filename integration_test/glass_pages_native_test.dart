@@ -275,7 +275,7 @@ void main() {
     await capture('server-types');
     expect(find.byType(ServerTypeChooser), findsOneWidget);
     expect(find.byType(ServerForm), findsNothing);
-    await tester.tap(find.widgetWithText(ListTile,'Emby'));
+    await tester.tap(find.widgetWithText(ListTile, 'Emby'));
     await capture('server-form');
     expect(find.byType(ServerTypeChooser), findsNothing);
     expect(find.byType(ServerForm), findsOneWidget);

@@ -126,6 +126,25 @@ class FileDatabase {
       await batch.commit(noResult: true);
     }
     if (old < 2 && next >= 2) {
+      if (old == 1) {
+        // Development builds of v1 existed both before and after the
+        // playback schema landed. Fresh installs already have these fields.
+        final files = await db.rawQuery('PRAGMA table_info(fc_file)');
+        if (files.isNotEmpty && !files.any((c) => c['name'] == 'revision')) {
+          await FileCatalog.upgradePlayback(db);
+        }
+        final videos = await db.rawQuery('PRAGMA table_info(scrape_video)');
+        if (videos.isNotEmpty) {
+          if (!videos.any((c) => c['name'] == 'revision')) {
+            await db.execute(
+              'ALTER TABLE scrape_video ADD COLUMN revision INTEGER NOT NULL DEFAULT 0',
+            );
+          }
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS scrape_result_page ON scrape_video(task,result,path)',
+          );
+        }
+      }
       // Null is valid for older checkpoints and servers without stable IDs.
       await db.execute(
         'ALTER TABLE scrape_directory ADD COLUMN remote_id TEXT',

@@ -35,6 +35,7 @@ extension _ScrapeRunner on FileMediaService {
       await _notifications.clear(id);
       _libraryChanged(t.serverId);
       _notify();
+      if (state.terminal) await _prune(t.serverId);
     });
   }
 
@@ -79,16 +80,9 @@ extension _ScrapeRunner on FileMediaService {
         prefetch: (match, scope) =>
             _prefetch(source, job.options, match, scope),
       );
-      final done = await engine.execute(job, scope);
+      await engine.execute(job, scope);
       scope.check();
-      final errors = done.failed + done.directoryErrors;
-      final state =
-          errors > 0 && done.success + done.skipped + done.pending == 0
-          ? ScrapeStatus.failed
-          : errors + done.pending > 0
-          ? ScrapeStatus.partiallyCompleted
-          : ScrapeStatus.completed;
-      await _finish(job.id, state, scope, error: done.error);
+      await _finish(job.id, scope);
     } on MetadataFailure catch (error) {
       final id = _running;
       if (id != null && !_disposed && !scope.cancelled) {
@@ -111,12 +105,7 @@ extension _ScrapeRunner on FileMediaService {
       final id = _running;
       if (id != null && !_disposed && !scope.cancelled) {
         try {
-          await _finish(
-            id,
-            ScrapeStatus.failed,
-            scope,
-            error: scrapeError(error),
-          );
+          await _finish(id, scope, error: scrapeError(error));
         } catch (_) {
           if (!scope.cancelled) await _storageError(id);
         }
@@ -129,35 +118,43 @@ extension _ScrapeRunner on FileMediaService {
     }
   }
 
-  Future<void> _finish(
-    String id,
-    ScrapeStatus state,
-    RequestScope scope, {
-    String? error,
-  }) => _serial(() async {
-    scope.check();
-    final updated = await _store.transition(
-      id,
-      state,
-      error: error,
-      scope: scope,
-    );
-    if (_disposed || !_jobs.containsKey(id)) return;
-    _jobs[id] = updated;
-    _libraryChanged(updated.serverId);
-    completed.value = updated;
-    _notify();
-    await _notifications.finish(updated, _strings());
+  Future<void> _finish(String id, RequestScope scope, {String? error}) =>
+      _serial(() async {
+        scope.check();
+        final updated = error == null
+            ? await _store.complete(id, scope)
+            : await _store.transition(
+                id,
+                ScrapeStatus.failed,
+                error: error,
+                scope: scope,
+              );
+        if (_disposed || !_jobs.containsKey(id)) return;
+        _jobs[id] = updated;
+        _libraryChanged(updated.serverId);
+        completed.value = updated;
+        _notify();
+        await _notifications.finish(updated, _strings());
+        await _prune(updated.serverId);
+      });
+
+  Future<void> _prune(String serverId) async {
     try {
-      for (final old in await _store.prune(updated.serverId)) {
+      final discarded = await _store.prune(serverId);
+      if (_disposed || discarded.isEmpty) return;
+      for (final old in discarded) {
         _jobs.remove(old);
+        _uncommitted.remove(old);
+      }
+      _notify();
+      for (final old in discarded) {
         await _notifications.clear(old);
       }
     } catch (_) {
-      // Cleanup can be retried after the next completion. Never rewrite a
-      // successful terminal state when retention maintenance fails.
+      // Retry on the next terminal state or launch. A cleanup failure does
+      // not change the result of a successful scan.
     }
-  });
+  }
 
   Future<void> _storageError(String id) async {
     // A full or temporarily unavailable volume must not cause a retry loop.

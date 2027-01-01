@@ -860,7 +860,7 @@ class PlaybackSession extends ChangeNotifier {
     bool useBitratePreset = false,
     PlaybackPreparation? preparation,
   }) {
-    if (server.isFileSource) {
+    if (!server.supports(SourceCapability.serverEncoding)) {
       maxBitrate = null;
       useBitratePreset = false;
     }
@@ -1663,6 +1663,19 @@ class PlaybackSession extends ChangeNotifier {
         await _releaseIosDolby();
         await _releaseAndroidDolby();
         await _tvSurface?.close();
+        // media_kit releases its Android Surface before deferred mpv teardown.
+        // Retire the TV texture output while that Surface still exists, just
+        // like the direct MediaCodec path does when handing the display back.
+        final backend = _defaultPlayer.platform;
+        if (server.isFileSource &&
+            Platform.isAndroid &&
+            androidTvDisplay != null &&
+            _tvSurface == null &&
+            backend is NativePlayer) {
+          await backend.setProperty('vid', 'no');
+          await backend.setProperty('vo', 'null');
+          await backend.setProperty('wid', '0');
+        }
       } finally {
         await _defaultPlayer.dispose();
       }

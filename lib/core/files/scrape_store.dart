@@ -245,7 +245,7 @@ class ScrapeStore {
       final rows = await tx.rawQuery(
         """SELECT id,total FROM scrape_task
         WHERE server=? AND state IN ('completed','partiallyCompleted','failed','cancelled')
-        ORDER BY created DESC,rowid DESC""",
+        ORDER BY finished DESC,created DESC,rowid DESC""",
         [serverId],
       );
       var kept = 0;
@@ -267,6 +267,11 @@ class ScrapeStore {
     });
   }
 
+  /// Derive the final status in the same transaction as the state change.
+  /// A manual edit can have committed since the last worker published.
+  Future<ScrapeTask> complete(String id, RequestScope scope) =>
+      _transition(id, null, scope: scope);
+
   /// Only the current execution can finish a task. A late worker must never
   /// overwrite a user's pause/cancel, including during the final transaction.
   Future<ScrapeTask> transition(
@@ -275,7 +280,17 @@ class ScrapeStore {
     String? error,
     RequestScope? scope,
   }) async {
-    final valid = switch (next) {
+    return _transition(id, next, error: error, scope: scope);
+  }
+
+  Future<ScrapeTask> _transition(
+    String id,
+    ScrapeStatus? requested, {
+    String? error,
+    RequestScope? scope,
+  }) async {
+    final valid = switch (requested) {
+      null => "'scraping'",
       ScrapeStatus.queued => "'paused','interrupted'",
       ScrapeStatus.paused => "'queued','scanning','scraping','interrupted'",
       ScrapeStatus.interrupted => "'scanning','scraping'",
@@ -287,12 +302,17 @@ class ScrapeStore {
     };
     return (await database.open()).transaction((tx) async {
       scope?.check();
+      final checkpoint = requested == null ? await task(id, tx) : null;
+      final next = requested ?? checkpoint!.outcome;
+      if (checkpoint != null && checkpoint.processed != checkpoint.total) {
+        throw const FileFailure(FileError.storage);
+      }
       final affected = await tx.update(
         'scrape_task',
         {
           'state': next.name,
           'current': null,
-          'error': error,
+          'error': error ?? checkpoint?.error,
           if (next.terminal) 'finished': _now,
         },
         where: 'id=? AND state IN ($valid)',
@@ -422,19 +442,19 @@ class ScrapeStore {
 
   /// Re-enumeration may see a different directory after a process restart.
   /// Only reset the uncommitted directory, keeping completed siblings intact.
-  Future<void> beginDirectory(
+  Future<int> beginDirectory(
     ScrapeTask t,
     String path,
     RequestScope scope,
   ) async {
-    await (await database.open()).transaction((tx) async {
+    return (await database.open()).transaction((tx) async {
       await _guard(tx, t.id, ScrapeStatus.scanning, scope);
       final prior = await tx.rawQuery(
         'SELECT 1 FROM scrape_directory WHERE task=? AND path=? AND done=0',
         [t.id, path],
       );
       if (prior.isEmpty) throw const Cancelled();
-      await tx.delete(
+      final removed = await tx.delete(
         'scrape_directory',
         where: 'task=? AND parent=? AND done=0',
         whereArgs: [t.id, path],
@@ -451,6 +471,7 @@ class ScrapeStore {
         );
       }
       scope.check();
+      return removed;
     });
   }
 
@@ -549,22 +570,31 @@ class ScrapeStore {
     return (await database.open()).transaction((tx) async {
       await _guard(tx, t.id, ScrapeStatus.scraping, scope);
       final marks = List.filled(outcomes.length, '?').join(',');
-      final current = (await tx.rawQuery(
-        '''SELECT f.path FROM fc_file f
+      final rows = await tx.rawQuery(
+        '''SELECT f.server,f.path,f.source,f.revision,f.available,f.locked,
+                  f.fingerprint,f.matched,f.direct_fingerprint
+        FROM fc_file f
         JOIN scrape_video v ON f.path=v.path AND f.revision=v.revision
         WHERE v.task=? AND f.server=? AND f.locked=0 AND f.available=1
         AND f.path IN ($marks)''',
         [t.id, t.serverId, ...outcomes.map((o) => o.file.path)],
-      )).map((row) => row['path']).toSet();
+      );
+      final current = {for (final row in rows) row['path']: row};
+      final matched = await catalog.writeScannedMatches(tx, t.serverId, [
+        for (final outcome in outcomes)
+          if (outcome.match case final match?)
+            if (current[outcome.file.path] case final row?)
+              (outcome.file, match, row),
+      ], scope.check);
       for (final outcome in outcomes) {
         scope.check();
         final path = outcome.file.path;
         String? item;
         var result = outcome.result;
-        if (!current.contains(path)) {
+        if (!current.containsKey(path)) {
           result = ResultKind.skipped;
-        } else if (outcome.match case final match?) {
-          item = await catalog.match(tx, t.serverId, outcome.file, match);
+        } else if (outcome.match != null) {
+          item = matched[path];
           if (item == null) result = ResultKind.skipped;
         }
         final changed = await tx.update(

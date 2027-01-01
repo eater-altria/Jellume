@@ -305,24 +305,37 @@ class SmbProvider extends FileSystemProvider {
   }
 
   @override
-  Future<List<RemoteFile>> listDirectory(
-    String path,
-    RequestScope scope,
-  ) => _run(scope, (token) async {
-    final full = _path(path);
-    final share = await _acquire(token);
-    if (full.isNotEmpty && !(await _inspect(share, full, token)).isDirectory) {
-      throw const FileFailure(FileError.notFound);
-    }
-    final entries = await share.list(full, token);
-    token.throwIfCancelled();
-    if (entries.length > 100000) {
-      throw const FileFailure(FileError.tooLarge);
-    }
-    return entries.length > 512
-        ? await compute(_convert, (path, entries), debugLabel: 'SMB listing')
-        : _convert((path, entries));
-  });
+  Future<List<RemoteFile>> listDirectory(String path, RequestScope scope) =>
+      _run(scope, (token) async {
+        final full = _path(path);
+        final share = await _acquire(token);
+        if (full.isNotEmpty &&
+            !(await _inspect(share, full, token)).isDirectory) {
+          throw const FileFailure(FileError.notFound);
+        }
+        final entries = await share.list(full, token);
+        token.throwIfCancelled();
+        if (entries.length > 100000) {
+          throw const FileFailure(FileError.tooLarge);
+        }
+        if (entries.length <= 512) return _convert((path, entries));
+        // The native client returns a whole directory. Bound the additional
+        // copy into the parsing isolate and check cancellation between batches.
+        // Never publish a partial directory (it would invalidate the missing
+        // file check during an incremental scan).
+        const batch = 2048;
+        final converted = <RemoteFile>[];
+        for (var offset = 0; offset < entries.length; offset += batch) {
+          final end = (offset + batch).clamp(0, entries.length);
+          final part = await compute(_convert, (
+            path,
+            entries.sublist(offset, end),
+          ), debugLabel: 'SMB listing');
+          token.throwIfCancelled();
+          converted.addAll(part);
+        }
+        return converted;
+      });
 
   @override
   Stream<List<int>> openRead(

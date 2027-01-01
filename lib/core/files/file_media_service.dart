@@ -41,9 +41,13 @@ class FileMediaService extends ChangeNotifier {
     FileDatabase? database,
     ArtworkCache? artwork,
     ScrapeNotifications? notifications,
+    String bundledToken = const String.fromEnvironment(
+      'TMDB_READ_ACCESS_TOKEN',
+    ),
     this._providerFactory = _defaultProvider,
     this._metadataFactory = _defaultMetadata,
-  }) : _database = database ?? FileDatabase(),
+  }) : _bundledToken = bundledToken.trim(),
+       _database = database ?? FileDatabase(),
        _artwork = artwork ?? ArtworkCache.instance {
     _notifications =
         notifications ??
@@ -68,6 +72,12 @@ class FileMediaService extends ChangeNotifier {
   final String Function(Server) _artworkAccount;
   final FileSystemProvider Function(FileConnection) _providerFactory;
   final TmdbClient Function(String) _metadataFactory;
+  // A distribution credential is replaceable at build time. Never copy it
+  // to the user's keychain, a library, a backup or an editable text field.
+  final String _bundledToken;
+  bool _personal = false;
+  bool get hasBundledToken => _bundledToken.isNotEmpty;
+  bool get hasPersonalToken => _personal;
   final FileDatabase _database;
   final ArtworkCache _artwork;
   late final FileCatalog catalog = FileCatalog(_database.open);
@@ -188,6 +198,10 @@ class FileMediaService extends ChangeNotifier {
         .toSet();
     if (owners.isNotEmpty) {
       await _store.restore(owners);
+      for (final owner in owners) {
+        _lifetime.check();
+        await _prune(owner);
+      }
       if (_mayRemoveOrphans?.call() == true) {
         await _artwork.retainFileSources(owners).catchError((Object _) {});
       }
@@ -199,9 +213,10 @@ class FileMediaService extends ChangeNotifier {
             .map((t) => MapEntry(t.id, t)),
       );
     }
-    if (secret != null && secret.trim().isNotEmpty) {
-      _metadata = _metadataFactory(secret);
-    }
+    final personal = secret?.trim() ?? '';
+    _personal = personal.isNotEmpty;
+    final effective = _personal ? personal : _bundledToken;
+    if (effective.isNotEmpty) _metadata = _metadataFactory(effective);
     _deliverOpen();
     _notify();
     _schedule();
@@ -288,6 +303,9 @@ class FileMediaService extends ChangeNotifier {
       if (value.isNotEmpty) {
         replacement = _metadataFactory(value);
         await replacement.testConnection(attempt);
+      } else if (hasBundledToken) {
+        // Clearing a personal override must also work while offline.
+        replacement = _metadataFactory(_bundledToken);
       }
       await _serial(() async {
         attempt.check();
@@ -302,6 +320,7 @@ class FileMediaService extends ChangeNotifier {
         _lifetime.check();
         final prior = _metadata;
         _metadata = replacement;
+        _personal = value.isNotEmpty;
         replacement = null;
         prior?.close();
         _work?.cancel();

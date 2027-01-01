@@ -38,6 +38,7 @@ jobs:
       - name: Build and verify Direct APKs and Play AAB
         run: bash tool/ci_android_release.sh verify
         env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
 
@@ -63,6 +64,7 @@ jobs:
         id: aab
         run: bash tool/ci_android_release.sh play
         env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
           SENTRY_DSN: ${{ vars.SENTRY_DSN }}
           RELEASE_TAG: ${{ inputs.release_tag }}
       - name: Sign and verify the bundle

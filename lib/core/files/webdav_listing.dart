@@ -92,9 +92,9 @@ abstract final class _LargeListings {
     slot.complete();
   }
 
-  static void _worker((_Listing, SendPort) job) {
+  static void _worker((_Listing, SendPort, TransferableTypedData) job) {
     try {
-      Isolate.exit(job.$2, job.$1.parse());
+      Isolate.exit(job.$2, job.$1.parse(job.$3.materialize().asUint8List()));
     } on FileFailure catch (failure) {
       Isolate.exit(job.$2, failure.code);
     } catch (_) {
@@ -104,13 +104,14 @@ abstract final class _LargeListings {
 
   static Future<List<RemoteFile>> parse(
     _Listing input,
+    TransferableTypedData body,
     RequestScope scope,
   ) async {
     final port = ReceivePort();
     try {
       final worker = await Isolate.spawn(
         _worker,
-        (input, port.sendPort),
+        (input, port.sendPort, body),
         onExit: port.sendPort,
         onError: port.sendPort,
       );
@@ -137,13 +138,12 @@ abstract final class _LargeListings {
 // This object crosses the isolate boundary. Never capture credentials, active
 // requests or the provider in the parsing closure.
 class _Listing {
-  _Listing(this.uri, this.path, this.list, this.bytes);
+  _Listing(this.uri, this.path, this.list);
   final Uri uri;
   final String path;
   final bool list;
-  final Uint8List bytes;
 
-  List<RemoteFile> parse() {
+  List<RemoteFile> parse(Uint8List bytes) {
     final xml = utf8.decode(bytes);
     if (xml.contains('<!DOCTYPE') || xml.contains('<!ENTITY')) {
       _fail(FileError.malformed);

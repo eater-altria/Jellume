@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject an APK or AAB containing a stale Dart AOT image or libdovi bridge."""
+"""Reject an APK or AAB with stale Dart AOT, libdovi or SMB code."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -48,6 +48,36 @@ def compiled_aot(root, variant, abi='arm64-v8a'):
     return root / 'build/app/intermediates/flutter' / variant / abi / 'app.so'
 
 
+def smb_image(data, abi):
+    """libsmb2-r28 has no build ID. Compare loaded sections across stripping."""
+    arm64 = abi == 'arm64-v8a'
+    if (data[:4] != b'\x7fELF' or data[4:6] != bytes([2 if arm64 else 1, 1])
+            or struct.unpack_from('<H', data, 18)[0] != (183 if arm64 else 40)):
+        raise ValueError(f'Unexpected SMB library ABI, expected {abi}')
+    word = 'Q' if arm64 else 'I'
+    start, = struct.unpack_from('<' + word, data, 40 if arm64 else 32)
+    stride, count = struct.unpack_from('<HH', data, 58 if arm64 else 46)
+    if stride < (64 if arm64 else 40) or start + count * stride > len(data):
+        raise ValueError('Truncated SMB library section table')
+    digest = hashlib.sha256()
+    executable = False
+    for index in range(count):
+        kind, flags, address, offset, length = struct.unpack_from(
+            '<I' + word * 4, data, start + index * stride + 4,
+        )
+        # Ignore debug, non-allocated sections and SHT_NOBITS (.bss).
+        if not flags & 2 or kind == 8 or not length:
+            continue
+        if offset + length > len(data):
+            raise ValueError('Truncated SMB library section')
+        executable |= bool(flags & 4)
+        digest.update(struct.pack('<QQ', address, length))
+        digest.update(data[offset:offset + length])
+    if not executable:
+        raise ValueError('No executable SMB library code')
+    return digest.hexdigest()
+
+
 def verify(archive, compiled, abi='arm64-v8a'):
     is_bundle = archive.suffix.lower() == '.aab'
     kind = 'AAB' if is_bundle else 'APK'
@@ -68,6 +98,12 @@ def verify(archive, compiled, abi='arm64-v8a'):
                 )
             print(f'{label} build ID matches: {current_id}')
             print(f'Packaged {name} SHA-256: {hashlib.sha256(packaged).hexdigest()}')
+        smb = native.with_name('libdart_smb2.so')
+        packaged = package.read(f'{lib_prefix}/{abi}/{smb.name}')
+        current = smb_image(smb.read_bytes(), abi)
+        if smb_image(packaged, abi) != current:
+            raise ValueError(f'STALE {kind}: compiled SMB code differs. Do not distribute this archive.')
+        print(f'Loaded SMB sections match: {current}')
 
 
 def main():

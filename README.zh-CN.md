@@ -89,11 +89,21 @@ Jellume 目前免费，使用 Flutter 开发，支持 iOS、iPadOS、Android、A
 
 **浏览。** 默认打开「文件」。直接点视频就能原画播放，无需 TMDB 账号。长按文件夹或点「…」可设为媒体库根目录、刮削或查看结果。电视用确认键打开，长按确认键显示菜单，返回后恢复焦点。「显示其他文件」可以展开辅助文件。「媒体库」按作品展示已匹配的影片，电视剧按季、集组织，支持选择文件版本。收藏、观看记录和续播位置按文件源保存在本机。
 
-**配置 TMDB。** 打开「设置 → 通用 → 文件服务器 → TMDB 设置」，从 TMDB 账号复制 [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application)，保存前应用会验证令牌。项目不内置密钥，编译时也无需提供密钥。选择「刮削此文件夹」后，可选自动识别、电影或电视剧，指定语言并选择仅未匹配、新增或变更、全部未锁定。默认包含子目录并缓存海报和背景图。TMDB 会收到从文件名和目录名提取的片名、语言、年份及编号，请避免在命名中加入私人信息。仅浏览和播放不会提交文件名查找作品。Jellume 使用 TMDB API，未经 TMDB 背书或认证。发布前请核对 [TMDB 署名和使用要求](https://developer.themoviedb.org/docs/faq)。
+**配置 TMDB。** 如果安装包已提供只读访问，可以直接刮削。打开「设置 → 通用 → 文件服务器 → TMDB 设置」可以填写个人 [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application)，通过验证后存入系统安全存储。个人令牌优先，清除后会恢复安装包提供的访问。未预置令牌的版本需要填写个人令牌才能刮削。选择「刮削此文件夹」后，可选自动识别、电影或电视剧，指定语言并选择仅未匹配、新增或变更、全部未锁定。默认包含子目录并缓存海报和背景图。TMDB 会收到从文件名和目录名提取的片名、语言、年份及编号，请避免在命名中加入私人信息。仅浏览和播放不会提交文件名查找作品。Jellume 使用 TMDB API，未经 TMDB 背书或认证。发布前请核对 [TMDB 署名和使用要求](https://developer.themoviedb.org/docs/faq)。
 
 **查看结果。** 点进度提示或打开「文件服务器 → 刮削任务」，可暂停、继续、取消、重试失败项和处理待确认项。可重新搜索，指定年份或作品编号，修正季集并锁定手动选择。后续刮削会保留已锁定的结果。目录读取不完整时不会把缺失文件标为不可用。扫描只读，不会在共享目录创建文件。删除连接、替换位置或账号会清除原连接的本地数据。文件源账号、本地媒体库和 TMDB 令牌不参与云端备份和扫码配置。Apple TV 在空间不足时可能清理缓存。
 
 **播放。** 本地中继按 HTTP 字节范围提供原始数据，复用 WebDAV 客户端或 SMB 会话。远距离跳转需要 WebDAV 服务支持 Range。若服务器忽略范围请求，最多顺序跳过 1 MiB。与视频同目录的 `Movie.zh.srt` 等外挂字幕按匹配设置加载。文件源暂不支持成对的 VobSub 外挂字幕、外部播放器、DLNA 发送或服务端转码。HDR、杜比视界和音频输出取决于封装格式、播放器和设备。
+
+**进度与后台限制。** 切换页面、开始播放或切换账号后，仍能从任务中心查看进度。电视端从主标签按上键进入。扫描阶段总数未知时只显示数量。每个视频只计入成功、失败、跳过、待确认中的一类，无法读取的目录单独统计。下次启动时会恢复中断的任务，手动暂停的任务仍保持暂停。
+
+| 平台 | 离开应用后 |
+| --- | --- |
+| Android 与 Android TV | 正在运行的任务可通过 `dataSync` 前台服务继续执行。允许通知后可查看静默进度和完成统计。[Android 14](https://developer.android.com/about/versions/14/behavior-changes-all) 起，系统允许用户划掉大部分持续通知。[Android 15 及以后版本](https://developer.android.com/develop/background-work/services/fgs/timeout) 对这类服务的后台运行时间设限，应用内同类服务每 24 小时共用 6 小时，回到前台后重置。任务中心仍可使用。 |
+| iPhone 与 iPad | [iOS 只授予有限的后台执行时间](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)。回到应用会从检查点继续。允许通知后，任务实际完成时可收到本地通知。 |
+| Apple TV | 使用应用内任务中心和完成提醒。应用挂起时暂停扫描，缓存完好的情况下返回后继续。 |
+
+未匹配文件的自定义弹幕搜索需要手动输入并确认关键词，应用不会自动提交原始文件名去匹配弹幕。未匹配文件支持观看历史和续播，匹配作品后可收藏。
 
 ### 资源徽章
 
@@ -633,7 +643,7 @@ keyAlias=REPLACE_WITH_KEY_ALIAS
 keyPassword=REPLACE_WITH_LOCAL_SECRET
 ```
 
-自发行版 APK 会生成在 `build/app/outputs/flutter-apk/app-direct-release.apk`。安装或交付前，检查包内 Dart AOT 和 libdovi 桥接库的 ELF Build ID 是否都与本次编译结果一致。校验不通过就不能分发。
+自发行版 APK 会生成在 `build/app/outputs/flutter-apk/app-direct-release.apk`。安装或交付前运行校验脚本，核对包内 Dart AOT 和 libdovi 桥接库的 ELF Build ID 是否都与本次编译结果一致。SMB 库没有 Build ID，脚本会逐节比对装载到内存的数据和代码。校验不通过就不能分发。
 
 ```sh
 flutter build apk --release --flavor direct --target-platform android-arm64
@@ -649,7 +659,7 @@ python3 tool/verify_android_release.py --abi armeabi-v7a
 
 交付时按架构区分文件名，例如 `Jellume-1.3.0-direct-armv7.apk`。
 
-Google Play 版本使用以下命令构建包含 ARMv7 和 ARM64 的 AAB，并逐个校验两种架构的 Dart AOT 和 libdovi 桥接库。iOS 的归档、签名和商店提交见 [iOS 发布指南](IOS_RELEASE.md)。
+Google Play 版本使用以下命令构建包含 ARMv7 和 ARM64 的 AAB，并逐个校验两种架构的 Dart AOT、libdovi 桥接库和 SMB 库。iOS 的归档、签名和商店提交见 [iOS 发布指南](IOS_RELEASE.md)。
 
 ```sh
 flutter build appbundle --release --flavor play --target-platform android-arm,android-arm64
@@ -657,6 +667,30 @@ for abi in armeabi-v7a arm64-v8a; do
   python3 tool/verify_android_release.py --flavor play --aab build/app/outputs/bundle/playRelease/app-play-release.aab --abi "$abi"
 done
 ```
+
+### 构建时配置 TMDB
+
+发布工作流只在打包步骤使用可选的 GitHub Actions 仓库密钥 `TMDB_READ_ACCESS_TOKEN`。本地打包使用 `python3 tool/build_with_tmdb.py build apk --release --flavor direct --target-platform android-arm64`，之后运行 `python3 tool/verify_android_release.py`。脚本同样支持 `appbundle`、`ios`、`ipa` 和 `tvos` 的原有构建选项。脚本优先读取环境变量，在非 CI 的 macOS 上还可读取服务名为 `app.altriayu.jellume.build.tmdb`、账号为 `Jellume` 的钥匙串通用密码。显式将变量设为空字符串可以关闭默认访问。直接运行 Flutter 不会读取这个钥匙串条目。
+
+仅使用应用只读令牌。拿到安装包的人可能提取其中的访问凭据。不要将令牌写入源码、命令参数、日志或上传的构建缓存。轮换和验证方法见[发布配置](CI_RELEASE.md#tmdb)。
+
+### 文件服务器测试
+
+在 tvOS 模拟器上使用[模拟器构建脚本](tool/tvos_simulator.py)选择 SMB 模拟器库。播放 4K 视频时，模拟器使用 MoltenVK 分阶段上传画面，开启硬件解码时使用 `videotoolbox-copy`。这些兼容措施仅对模拟器生效。成功解码 10 位画面仍需在电视上单独验证 HDR 输出。
+
+本次 Apple 芯片开发机上的 Android API 36 手机模拟器需要启用 ANGLE 驱动才能正常显示视频。Android TV API 34 模拟器通过了 4K HDR10 跳转测试，API 36 电视镜像能读到变化的解码画面，但 HDR10 样片的 GPU 输出仍为黑屏。iPadOS 26.2 模拟器的系统界面也存在中文缺字。已验收组合和真机验证范围见[验收记录](FILE_MEDIA_REPORT.md)。
+
+请使用专用模拟器。[测试服务](tool/file_media_fixture/) 需要 Docker Compose、Python 3、Bash、FFmpeg、ffprobe 和 uv。WebDAV 和 Samba 只读端口仅绑定开发机回环地址，合成媒体保存在容器中。可选的高码率视频约占 813 MB，大文件随机读使用稀疏文件。若要增加 4K HEVC HDR10 样片，启动测试服务时再设置 `UHD=1`，运行高级格式测试时添加 `--dart-define=FILE_TEST_UHD=true`。这些测试不需要 TMDB 密钥。匿名 WebDAV 路径 `/public/` 和 SMB 共享 `只读访客` 仅提供用于边界测试的合成文件。`/dav/` 和 `Media` 仍需认证。
+
+```sh
+ADVANCED=1 HIGH_BITRATE=1 STRESS=1 tool/file_media_fixture/run.sh up
+ADVANCED=1 HIGH_BITRATE=1 STRESS=1 tool/file_media_fixture/run.sh verify
+flutter test --dart-define=FILE_TEST_HOST=127.0.0.1 --dart-define=FILE_TEST_STRESS=true
+flutter test --dart-define=FILE_BENCH=true -r expanded test/file_performance_test.dart
+flutter test --dart-define=FILE_TEST_HOST=127.0.0.1 --dart-define=FILE_TEST_STRESS=true --dart-define=FILE_RELAY_BENCH=true --dart-define=FILE_RELAY_SECONDS=60 -r expanded test/file_relay_performance_test.dart
+```
+
+关闭测试服务前逐一运行原生测试。Android 用 `adb reverse` 转发 TCP 端口 5268 和 5445。iOS 和 tvOS 按下文的 drive 命令运行，附加 `--dart-define=FILE_TEST_HOST=127.0.0.1`。手机表单测试用 `integration_test/file_sources_ui_test.dart`，播放与刮削测试用 `integration_test/file_media_native_test.dart`，高级格式测试用 `integration_test/file_advanced_native_test.dart` 并添加 `--dart-define=FILE_TEST_ADVANCED=true`，覆盖 TrueHD、HDR10 和杜比视界。在播放与刮削测试中添加 `--dart-define=FILE_NATIVE_STRESS=true`，可检查边刮削边持续读取和跳转。各平台命令、实测数据和限制见[验收报告](FILE_MEDIA_REPORT.md)。完成后运行 `tool/file_media_fixture/run.sh down`。
 
 ## 原生集成测试
 

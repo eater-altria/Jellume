@@ -28,9 +28,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show MediaKit;
 import 'package:shared_preferences/shared_preferences.dart';
 
-// Dedicated portrait phone simulator. Android needs reverse forwarding for
-// both fixture ports. Keep this opt-in even on a machine running the fixtures.
+// Use a dedicated portrait phone or a full-width 11-inch tablet simulator.
+// Android needs reverse forwarding for both fixture ports.
 const _host = String.fromEnvironment('FILE_TEST_HOST');
+const _tablet = bool.fromEnvironment('FILE_TEST_TABLET');
 const _folder = '影片 中文';
 const _name = 'Film.2024.mp4';
 const _path = '$_folder/$_name';
@@ -254,7 +255,14 @@ class _Phone {
     final layout =
         tester.widget<SliverGrid>(grid).gridDelegate
             as SliverGridDelegateWithFixedCrossAxisCount;
-    expect(layout.crossAxisCount, 2);
+    final size = MediaQuery.sizeOf(tester.element(browser));
+    if (_tablet) {
+      expect(size.shortestSide, greaterThanOrEqualTo(800));
+      expect(layout.crossAxisCount, greaterThanOrEqualTo(3));
+    } else {
+      expect(size.shortestSide, lessThan(600));
+      expect(layout.crossAxisCount, 2);
+    }
     final folder = find.byKey(const ValueKey(_folder));
     await reveal(
       folder,
@@ -372,8 +380,17 @@ class _Phone {
       await wait('servers tab', () => present(bar.hitTestable(at: center)));
       await tester.tapAt(center.withinRect(tester.getRect(bar)));
       await tester.pump(const Duration(milliseconds: 250));
+    } else if (present(find.byType(NavigationRail))) {
+      // The home account switcher uses the same icon as the Servers tab.
+      final destination = find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('服务器'),
+      );
+      await shown(destination, 'servers rail');
+      await tester.tap(destination.hitTestable());
+      await tester.pump(const Duration(milliseconds: 250));
     } else {
-      // The Duo's vertical strip and the compact rail expose icons only.
+      // The Duo's vertical strip exposes icons only.
       final servers = find.byIcon(CupertinoIcons.square_stack_3d_up);
       await wait('servers icon', () => present(servers.hitTestable()));
       await tester.tap(servers.hitTestable().last);
@@ -386,7 +403,7 @@ class _Phone {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'phone adds DAV and SMB from the chooser and browses a scraped movie',
+    'add DAV and SMB from the chooser and browse a scraped movie',
     (tester) async {
       MediaKit.ensureInitialized();
       await Glass.initialize();

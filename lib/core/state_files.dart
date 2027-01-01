@@ -3,7 +3,8 @@ part of 'state.dart';
 extension FileAccounts on AppState {
   /// The v1 media-server backup and the paired TV editor never own NAS
   /// credentials or file indexes. Preserve the local file-source slots.
-  Iterable<Server> get mediaServers => servers.where((s) => !s.isFileSource);
+  Iterable<Server> get mediaServers =>
+      servers.where((s) => s.supports(SourceCapability.serverCatalog));
 
   List<Server> preserveFileSources(Iterable<Server> media) {
     final local = servers.where((s) => s.isFileSource);

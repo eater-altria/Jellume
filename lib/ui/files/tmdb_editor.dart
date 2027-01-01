@@ -23,21 +23,34 @@ class _TokenState extends _PageState<_Token> {
     ready = true;
   });
 
+  Future<void> clearPersonal() async {
+    if (busy || !current || !files.hasPersonalToken) return;
+    final question = files.hasBundledToken
+        ? '清除个人令牌并恢复使用应用提供的令牌？'
+        : '清除 TMDB 访问令牌？';
+    if (!await _confirm(context, context.tr(question), '清除') ||
+        !current ||
+        !files.hasPersonalToken) {
+      return;
+    }
+    await save(clear: true);
+  }
+
   Future<void> save({bool clear = false}) => run(() async {
-    final value = token.text.trim();
-    if (clear) {
-      if (!await _confirm(context, context.tr('清除 TMDB 访问令牌？'), '清除') ||
-          !current) {
-        return;
-      }
-    } else if (value.isEmpty) {
+    final value = clear ? '' : token.text.trim();
+    if (!clear && value.isEmpty) {
       failure = context.tr('请输入 TMDB 访问令牌');
       return;
     }
-    await files.saveToken(clear ? '' : value, scope);
+    await files.saveToken(value, scope);
     if (!mounted || !current) return;
     token.clear();
-    toast(context, context.tr(clear ? '已清除' : '已验证并保存'));
+    final message = clear && files.hasBundledToken
+        ? '已恢复使用应用提供的令牌'
+        : clear
+        ? '已清除'
+        : '已验证并保存';
+    toast(context, context.tr(message));
     Navigator.pop(context);
   });
 
@@ -51,16 +64,26 @@ class _TokenState extends _PageState<_Token> {
   Widget build(BuildContext context) => page('TMDB 设置', [
     if (ready)
       panel([
-        heading(context.tr(files.hasToken ? '已配置访问令牌' : '未配置访问令牌')),
+        heading(
+          context.tr(
+            files.hasPersonalToken
+                ? '正在使用个人访问令牌'
+                : files.hasBundledToken
+                ? '正在使用应用提供的访问令牌'
+                : '未配置访问令牌',
+          ),
+        ),
+        if (files.hasBundledToken && !files.hasPersonalToken)
+          Text(context.tr('无需额外配置。若要改用个人令牌，请在下方输入并验证。')),
         Text(context.tr('从 TMDB 账号的 API 设置复制 API Read Access Token。保存前会验证令牌。')),
         field('TMDB 访问令牌', token, secret: true, submit: save),
         FilledButton(
           onPressed: busy ? null : save,
           child: Text(context.tr('验证并保存')),
         ),
-        if (files.hasToken)
+        if (files.hasPersonalToken)
           OutlinedButton(
-            onPressed: busy ? null : () => save(clear: true),
+            onPressed: busy ? null : clearPersonal,
             child: Text(context.tr('清除令牌')),
           ),
       ])

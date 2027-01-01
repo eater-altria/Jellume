@@ -99,6 +99,10 @@ class _Files extends ChangeNotifier implements FileMediaService {
   @override
   bool get hasToken => true;
   @override
+  bool get hasPersonalToken => true;
+  @override
+  bool get hasBundledToken => false;
+  @override
   Server? server(String id) => fixtureServer;
   @override
   ScrapeTask? task(String id) => tasks.where((t) => t.id == id).firstOrNull;

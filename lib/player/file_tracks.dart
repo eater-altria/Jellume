@@ -5,6 +5,7 @@ import '../core/files/file_source.dart';
 import '../core/http_transport.dart';
 import '../core/models.dart';
 import 'matroska_ebml.dart';
+import 'hevc_parameters.dart';
 
 /// Read bounded container metadata only. All decoder candidates still go
 /// through the normal device and native stream checks.
@@ -38,7 +39,15 @@ Future<List<Json>> probeFileTracks(
     final box = _box(data, 0);
     if (box.end > size - start) break;
     if (box.id == 'moov') {
-      if (box.end > 2 * 1024 * 1024) break;
+      if (box.end > 2 * 1024 * 1024) {
+        final probe = _SparseMoov(provider, file, scope, start, box.end, data);
+        try {
+          final compact = await probe.collect('moov', box.start, box.end);
+          return mp4Tracks(compact);
+        } on FormatException {
+          return [];
+        }
+      }
       final buffer = box.end <= data.length
           ? data
           : await provider.readRange(file, start, box.end, scope);
@@ -48,6 +57,75 @@ Future<List<Json>> probeFileTracks(
     if (start >= head.length && n > 8) break;
   }
   return [];
+}
+
+/// Keep the synchronous parser as the only track decoder. For large moov
+/// boxes, copy only the metadata tree it needs, skipping sample tables
+/// by their declared lengths. All offsets are relative to the moov header.
+final class _SparseMoov {
+  _SparseMoov(
+    this.provider,
+    this.file,
+    this.scope,
+    this.base,
+    this.size,
+    this.window,
+  );
+  final FileSystemProvider provider;
+  final RemoteFile file;
+  final RequestScope scope;
+  final int base, size;
+  Uint8List window;
+  int windowStart = 0;
+  int requests = 8, remaining = 512 * 1024, boxes = 1024;
+
+  static const children = {
+    'moov': {'trak'},
+    'trak': {'tkhd', 'mdia', 'udta'},
+    'mdia': {'mdhd', 'hdlr', 'minf'},
+    'minf': {'stbl'},
+    'stbl': {'stsd'},
+    'udta': {'name'},
+  };
+
+  Future<Uint8List> _read(int start, int length) async {
+    scope.check();
+    if (length > 128 * 1024 || length > size - start) {
+      throw const FormatException();
+    }
+    if (start < windowStart || start - windowStart + length > window.length) {
+      final count = length.clamp(32 * 1024, 128 * 1024).clamp(0, size - start);
+      if (--requests < 0 || count > remaining) throw const FormatException();
+      remaining -= count;
+      window = await provider.readRange(file, base + start, count, scope);
+      scope.check();
+      if (window.length != count) throw const FormatException();
+      windowStart = start;
+    }
+    final relative = start - windowStart;
+    return Uint8List.sublistView(window, relative, relative + length);
+  }
+
+  Future<Uint8List> collect(String parent, int offset, int end) async {
+    final output = BytesBuilder(copy: false);
+    while (end - offset >= 8) {
+      if (--boxes < 0) throw const FormatException();
+      final header = await _read(offset, (end - offset).clamp(8, 16));
+      final box = _box(header, 0);
+      if (box.end > end - offset) throw const FormatException();
+      final start = offset + box.start;
+      offset += box.end;
+      if (!children[parent]!.contains(box.id)) continue;
+      final body = children.containsKey(box.id)
+          ? await collect(box.id, start, offset)
+          : await _read(start, offset - start);
+      final bytes = ByteData(8)..setUint32(0, body.length + 8);
+      output.add(bytes.buffer.asUint8List()..setRange(4, 8, box.id.codeUnits));
+      output.add(body);
+      if (parent == 'stbl' || parent == 'minf' || parent == 'udta') break;
+    }
+    return output.takeBytes();
+  }
 }
 
 void _dolby(Json track, Uint8List data) {
@@ -63,6 +141,100 @@ void _dolby(Json track, Uint8List data) {
     'VideoRangeType': 'DOVI',
     'VideoRange': 'HDR',
   });
+}
+
+// Container fields are fallback evidence. Apply once, independently of
+// whether the Dolby configuration appeared before or after the base layer.
+final class _Colour {
+  int? depth, primaries, transfer, matrix;
+  Uint8List? config;
+
+  void matroska(Uint8List data) {
+    if (data.length > 4096) return;
+    int? bits, p, t, m;
+    try {
+      var fields = 0;
+      for (final field in ebmlFields(data)) {
+        if (++fields > 64) return;
+        final value = field.bytes;
+        int code() => readUint(value, 0, value.length);
+        switch (field.id) {
+          case 0x55b1:
+            m = code();
+          case 0x55b2:
+            bits = code();
+          case 0x55ba:
+            t = code();
+          case 0x55bb:
+            p = code();
+        }
+      }
+    } on FormatException {
+      return;
+    }
+    depth = bits;
+    primaries = p;
+    transfer = t;
+    matrix = m;
+  }
+
+  void mp4(Uint8List data) {
+    if (data.length < 10) return;
+    final type = String.fromCharCodes(data, 0, 4);
+    if (type != 'nclc' && !(type == 'nclx' && data.length >= 11)) return;
+    primaries = readUint(data, 4, 2);
+    transfer = readUint(data, 6, 2);
+    matrix = readUint(data, 8, 2);
+  }
+
+  void apply(Json track) {
+    if (track['Type'] != 'Video') return;
+    final bytes = config;
+    final sps = track['Codec'] == 'hevc' && bytes != null
+        ? hevcParameters(bytes)
+        : null;
+    int? prefer(int? code, int? fallback) =>
+        code == null || code == 2 ? fallback : code;
+    final bits = sps?.depth ?? depth;
+    if (bits != null && bits >= 8 && bits <= 16) track['BitDepth'] = bits;
+    final p = prefer(sps?.primaries, primaries);
+    final t = prefer(sps?.transfer, transfer);
+    final m = prefer(sps?.matrix, matrix);
+    final gamut = switch (p) {
+      1 => 'bt709',
+      9 => 'bt2020',
+      12 => 'smpte432',
+      _ => null,
+    };
+    final space = switch (m) {
+      1 => 'bt709',
+      9 => 'bt2020nc',
+      10 => 'bt2020c',
+      _ => null,
+    };
+    final curve = switch (t) {
+      1 => 'bt709',
+      6 => 'smpte170m',
+      13 => 'iec61966-2-1',
+      14 => 'bt2020-10',
+      15 => 'bt2020-12',
+      16 => 'smpte2084',
+      18 => 'arib-std-b67',
+      _ => null,
+    };
+    if (gamut != null) track['ColorPrimaries'] = gamut;
+    if (space != null) track['ColorSpace'] = space;
+    if (curve == null) return;
+    track['ColorTransfer'] = curve;
+    if (track['DvProfile'] != null) return;
+    final hdr = t == 16 || t == 18;
+    track['VideoRange'] = hdr ? 'HDR' : 'SDR';
+    if (t == 16) {
+      if (bits == 10 && p == 9) track['VideoRangeType'] = 'HDR10';
+    } else {
+      track['VideoRangeType'] = t == 18 ? 'HLG' : 'SDR';
+    }
+  }
 }
 
 List<Json> matroskaTracks(Uint8List data) {
@@ -93,6 +265,7 @@ List<Json> matroskaTracks(Uint8List data) {
           'IsExternal': false,
           'IsDefault': true,
         };
+        final colour = _Colour();
         for (final field in ebmlFields(entry.bytes)) {
           final value = field.bytes;
           int integer() => readUint(value, 0, value.length);
@@ -100,6 +273,8 @@ List<Json> matroskaTracks(Uint8List data) {
               .decode(value.take(256).toList(), allowMalformed: true)
               .replaceAll('\x00', '');
           switch (field.id) {
+            case 0x63a2:
+              colour.config = value;
             case 0x83:
               track['Type'] = switch (integer()) {
                 1 => 'Video',
@@ -136,6 +311,9 @@ List<Json> matroskaTracks(Uint8List data) {
               track['IsCommentary'] = integer() == 1;
             case 0xe0 || 0xe1:
               for (final prop in ebmlFields(value)) {
+                if (field.id == 0xe0 && prop.id == 0x55b0) {
+                  colour.matroska(prop.bytes);
+                }
                 final key = switch (prop.id) {
                   0xb0 => 'Width',
                   0xba => 'Height',
@@ -164,6 +342,7 @@ List<Json> matroskaTracks(Uint8List data) {
               }
           }
         }
+        colour.apply(track);
         tracks.add(track);
       }
       return tracks;
@@ -245,6 +424,33 @@ String? _mp4Title(Uint8List trak, Uint8List handler) {
   return title;
 }
 
+// tkhd stores a, b, u, c, d, v, x, y, w in row order. Translation
+// varies with the frame size. A non-orthogonal or malformed transform is
+// represented by -1 so output routes requiring Rotation == 0 stay disabled.
+int? _rotation(Uint8List trak) {
+  for (final (name, data) in _children(trak)) {
+    if (name != 'tkhd') continue;
+    if (data.isEmpty) return -1;
+    final offset = switch (data.first) {
+      0 => 40,
+      1 => 52,
+      _ => -1,
+    };
+    if (offset < 0 || data.length < offset + 36) return -1;
+    final matrix = ByteData.sublistView(data, offset, offset + 36);
+    int at(int index) => matrix.getInt32(index * 4);
+    if (at(2) != 0 || at(5) != 0 || at(8) != 0x40000000) return -1;
+    return switch ((at(0), at(1), at(3), at(4))) {
+      (65536, 0, 0, 65536) => 0,
+      (0, 65536, -65536, 0) => 90,
+      (-65536, 0, 0, -65536) => 180,
+      (0, -65536, 65536, 0) => 270,
+      _ => -1,
+    };
+  }
+  return null;
+}
+
 List<Json> mp4Tracks(Uint8List moov) {
   final tracks = <Json>[];
   for (final (id, trak) in _children(moov)) {
@@ -279,14 +485,16 @@ List<Json> mp4Tracks(Uint8List moov) {
       },
     };
     if (type == 'Video') {
+      if (_rotation(trak) case final angle?) track['Rotation'] = angle;
       track['Width'] = readUint(entry, 24, 2);
       track['Height'] = readUint(entry, 26, 2);
+      final colour = _Colour();
       for (final (name, value) in _children(entry, offset: 78)) {
         if (name == 'dvcC' || name == 'dvvC') _dolby(track, value);
-        if (name == 'hvcC' && value.length >= 19) {
-          track['BitDepth'] = 8 + (value[17] & 7);
-        }
+        if (name == 'hvcC') colour.config = value;
+        if (name == 'colr') colour.mp4(value);
       }
+      colour.apply(track);
     } else if (type == 'Audio') {
       track['Channels'] = readUint(entry, 16, 2);
       if (_mp4Language(mdia) case final language?) track['Language'] = language;

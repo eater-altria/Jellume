@@ -137,6 +137,8 @@ class _FileServerFormState extends State<FileServerForm> {
   late bool guest = widget.smb && (old?.guest ?? false),
       signing = old?.signing ?? false,
       encryption = old?.encryption ?? false;
+  late bool advanced =
+      signing || encryption || (old?.timeoutSeconds ?? 20) != 20;
   late bool canReuse = old?.password.isNotEmpty == true && !guest;
   late bool reuse = canReuse;
   final focus = {for (final op in _Operation.values) op: FocusNode()};
@@ -337,6 +339,9 @@ class _FileServerFormState extends State<FileServerForm> {
       // The user backed out of a prompt or closed the editor.
     } catch (error) {
       if (current()) {
+        if (error is _InputError && error.key == '超时应为 1 到 300 秒') {
+          advanced = true;
+        }
         message = switch (error) {
           FileFailure() => error.message,
           _InputError() => error.key,
@@ -467,21 +472,39 @@ class _FileServerFormState extends State<FileServerForm> {
                 _SourceField(password, '密码', enabled: !busy, secret: true),
             ],
             if (widget.smb) ...[
-              if (!guest) toggle('要求 SMB 签名', signing, (v) => signing = v),
-              if (!guest)
-                toggle('要求 SMB 加密', encryption, (v) => encryption = v),
-              const SizedBox(height: 12),
               _SourceField(share, '共享名', enabled: !busy),
               action(_Operation.shares, '列出共享'),
               const SizedBox(height: 16),
             ],
             _SourceField(root, '根目录（可选）', hint: 'Movies/2024', enabled: !busy),
-            _SourceField(
-              timeout,
-              '超时（秒）',
-              enabled: !busy,
-              type: TextInputType.number,
+            Semantics(
+              expanded: advanced,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('高级设置')),
+                trailing: Icon(
+                  advanced
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.chevron_down,
+                  size: 18,
+                ),
+                enabled: !busy,
+                onTap: () => setState(() => advanced = !advanced),
+              ),
             ),
+            if (advanced) ...[
+              if (widget.smb && !guest) ...[
+                toggle('要求 SMB 签名', signing, (v) => signing = v),
+                toggle('要求 SMB 加密', encryption, (v) => encryption = v),
+                const SizedBox(height: 12),
+              ],
+              _SourceField(
+                timeout,
+                '超时（秒）',
+                enabled: !busy,
+                type: TextInputType.number,
+              ),
+            ],
             Text(
               context.tr('连接信息和凭据保存在本机安全存储中，不参与备份同步。'),
               style: TextStyle(color: secondaryText(context)),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show compute, mapEquals;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/files/file_source.dart';
@@ -29,6 +30,7 @@ class FileBrowserPage extends StatefulWidget {
     required this.bottomInset,
     required this.search,
     this.topShelf,
+    this.hiddenEntryLimit = 8192,
   });
 
   final Server server;
@@ -36,12 +38,15 @@ class FileBrowserPage extends StatefulWidget {
   final double bottomInset;
   final VoidCallback search;
   final TopShelfPublisher? topShelf;
+  // Aggregate retained rows across hidden directories of this browser.
+  final int hiddenEntryLimit;
 
   @override
   State<FileBrowserPage> createState() => _FileBrowserPageState();
 }
 
 class _FileBrowserPageState extends State<FileBrowserPage> {
+  late final _budget = _DirectoryBudget(widget.hiddenEntryLimit);
   bool library = false;
   bool visited = false;
   late final files = AppScope.read(context).files;
@@ -115,6 +120,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                   bottomInset: widget.bottomInset,
                   path: '',
                   ancestors: const {},
+                  budget: _budget,
                 ),
               ),
               if (visited)
@@ -185,6 +191,43 @@ enum _Action {
   folderInfo,
 }
 
+// Routes share this queue only while they belong to the same browser.
+// Visible and disposed routes never count against the retained row budget.
+class _DirectoryBudget {
+  _DirectoryBudget(this.limit) : assert(limit >= 0);
+  final int limit;
+  final _hidden = <_DirectoryState, int>{};
+  int _used = 0;
+
+  void remove(_DirectoryState page) {
+    _used -= _hidden.remove(page) ?? 0;
+  }
+
+  void retain(_DirectoryState page) {
+    remove(page);
+    final rows =
+        (page.entries?.length ?? 0) +
+        page.counts.length +
+        (page.roots?.length ?? 0) +
+        page.tasks.length;
+    if (rows == 0) return;
+    // A single oversized directory cannot fit even after clearing its peers.
+    if (rows > limit) {
+      page._releaseListing();
+      return;
+    }
+    while (_used + rows > limit) {
+      final oldest = _hidden.keys.first;
+      remove(oldest);
+      oldest._releaseListing();
+    }
+    _hidden[page] = rows;
+    _used += rows;
+  }
+}
+
+typedef _CardFocus = ({String path, int index, bool menu});
+
 class _Directory extends StatefulWidget {
   const _Directory({
     super.key,
@@ -192,12 +235,14 @@ class _Directory extends StatefulWidget {
     required this.active,
     required this.path,
     required this.ancestors,
+    required this.budget,
     this.bottomInset = 0,
   });
 
   final Server server;
   final bool active;
   final String path;
+  final _DirectoryBudget budget;
   final Map<String, ModalRoute<dynamic>> ancestors;
   final double bottomInset;
 
@@ -207,7 +252,20 @@ class _Directory extends StatefulWidget {
 
 class _DirectoryState extends State<_Directory>
     with PageVisibility<_Directory> {
+  static const _gridGap = 12.0;
+  static const _bottomGap = 20.0;
   final scroll = ScrollController();
+  final _focusAnchor = FocusNode(debugLabel: 'Restored file control');
+  String? _anchorPath;
+  bool _anchorMenu = false;
+  _CardFocus? _focused, _returnFocus;
+  double? _returnOffset;
+  int _visibility = 0;
+  bool _popped = false;
+  int _columns = 1;
+  double _stride = 0;
+  int get _visibleCount =>
+      showOther || mediaCount == 0 ? entries?.length ?? 0 : mediaCount;
   final folderAction = FocusNode(debugLabel: 'Folder scan');
   RequestScope? listing, opening;
   String? openingPath, error;
@@ -242,31 +300,111 @@ class _DirectoryState extends State<_Directory>
 
   @override
   void dispose() {
+    widget.budget.remove(this);
     files.removeListener(_changed);
     listing?.cancel();
     opening?.cancel();
+    _focusAnchor.dispose();
     folderAction.dispose();
     scroll.dispose();
     super.dispose();
   }
 
   @override
+  void didPop() {
+    _popped = true;
+    widget.budget.remove(this);
+    super.didPop();
+  }
+
+  void _releaseListing() {
+    if (!mounted || isPageActive) return;
+    _returnOffset ??= scroll.hasClients ? scroll.offset : 0;
+    _returnFocus ??= _focused;
+    _anchorPath = null;
+    _focused = null;
+    // A retained route may not lay out its offstage slivers until it returns.
+    setState(() {
+      entries = null;
+      mediaCount = 0;
+      roots = null;
+      counts = const {};
+      tasks = const {};
+    });
+  }
+
+  void _restoreListing(int epoch) {
+    final offset = _returnOffset;
+    if (offset == null) return;
+    final target = _returnFocus;
+    bool valid() => current && _visibility == epoch && _returnOffset != null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!valid() || !scroll.hasClients) return;
+      final position = scroll.position;
+      var destination = offset;
+      if (target != null && _visibleCount > 0) {
+        // A changed directory or orientation may put this path outside the
+        // previous viewport. Use the fixed grid pitch to mount that row.
+        final rows = (_visibleCount + _columns - 1) ~/ _columns;
+        final top =
+            position.maxScrollExtent +
+            position.viewportDimension -
+            widget.bottomInset -
+            _bottomGap -
+            (rows - target.index ~/ _columns) * _stride +
+            _gridGap;
+        if (top < offset ||
+            top + _stride - _gridGap > offset + position.viewportDimension) {
+          destination = top - (position.viewportDimension - _stride) / 2;
+        }
+      }
+      scroll.jumpTo(destination.clamp(0.0, position.maxScrollExtent));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!valid()) return;
+        _returnOffset = null;
+        _returnFocus = null;
+        if (target == null ||
+            !TvMode.of(context) ||
+            ModalRoute.isCurrentOf(context) != true) {
+          return;
+        }
+        if (_focusAnchor.context?.mounted == true &&
+            _focusAnchor.canRequestFocus) {
+          _focusAnchor.requestFocus();
+        } else {
+          tvRequestFocus(folderAction);
+        }
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
+  }
+
+  @override
   void visibilityChanged(bool active) {
+    final epoch = ++_visibility;
+    widget.budget.remove(this);
     if (!active) {
       generation++;
       listing?.cancel();
       opening?.cancel();
       listing = opening = null;
       openingPath = null;
+      // Tab changes can arrive during build. Eviction may rebuild a sibling.
+      scheduleMicrotask(() {
+        if (mounted && !_popped && epoch == _visibility && !isPageActive) {
+          widget.budget.retain(this);
+        }
+      });
       return;
     }
     scheduleMicrotask(() {
-      if (!current) return;
+      if (!current || epoch != _visibility) return;
       _changed(refresh: false);
       if (entries == null && listing == null) {
         _load();
       } else {
         _index();
+        if (entries != null) _restoreListing(epoch);
       }
     });
   }
@@ -330,20 +468,32 @@ class _DirectoryState extends State<_Directory>
       if (!current || scope.cancelled) return;
       await _sort(result, scope: scope);
     } catch (e) {
-      if (current && !scope.cancelled) setState(() => error = _message(e));
+      if (current && !scope.cancelled) {
+        setState(() => error = _message(e));
+        if (_returnFocus != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (current &&
+                error != null &&
+                ModalRoute.isCurrentOf(context) == true) {
+              tvRequestFocus(folderAction);
+            }
+          });
+        }
+      }
     } finally {
       if (mounted && listing == scope) setState(() => listing = null);
     }
   }
 
   Future<void> _sort(List<RemoteFile> result, {RequestScope? scope}) async {
+    final epoch = _visibility;
     final foldersFirst = AppScope.read(context).flag('sortFoldersSeparately');
     while (current && scope?.cancelled != true) {
       final request = (result, order, descending, foldersFirst);
       final (sorted, media) = result.length > 512
           ? await compute(_arrange, request, debugLabel: 'File directory sort')
           : _arrange(request);
-      if (!current || scope?.cancelled == true) return;
+      if (!current || epoch != _visibility || scope?.cancelled == true) return;
       // A refresh can replace the list while a sort from the menu is running.
       if (scope == null && entries != result) return;
       if ((order, descending) != (request.$2, request.$3)) {
@@ -353,7 +503,22 @@ class _DirectoryState extends State<_Directory>
       setState(() {
         entries = sorted;
         mediaCount = media;
+        final target = _returnFocus;
+        if (target != null && _visibleCount > 0) {
+          final found = sorted.indexWhere((f) => f.path == target.path);
+          final index = found >= 0 && found < _visibleCount
+              ? found
+              : math.min(target.index, _visibleCount - 1);
+          _anchorPath = sorted[index].path;
+          _anchorMenu = target.menu;
+          _returnFocus = (
+            path: sorted[index].path,
+            index: index,
+            menu: target.menu,
+          );
+        }
       });
+      _restoreListing(epoch);
       return;
     }
   }
@@ -361,7 +526,11 @@ class _DirectoryState extends State<_Directory>
   Future<void> _restore(Future<void> Function() action) async {
     final focus = FocusManager.instance.primaryFocus;
     await action();
-    if (!mounted || focus == null || !TvMode.of(context) || focus.hasFocus) {
+    if (!mounted ||
+        _returnOffset != null ||
+        focus == null ||
+        !TvMode.of(context) ||
+        focus.hasFocus) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -390,6 +559,7 @@ class _DirectoryState extends State<_Directory>
       if (RemotePath.contains(path, target)) path: ModalRoute.of(context)!,
     };
     final account = server;
+    final budget = widget.budget;
     await navigator.push<void>(
       MaterialPageRoute(
         builder: (_) => _Directory(
@@ -397,6 +567,7 @@ class _DirectoryState extends State<_Directory>
           active: true,
           path: target,
           ancestors: parents,
+          budget: budget,
         ),
       ),
     );
@@ -513,10 +684,11 @@ class _DirectoryState extends State<_Directory>
       selected: (order, descending),
     );
     if (!current || choice == null) return;
+    final epoch = _visibility;
     order = choice.$1;
     descending = choice.$2;
     if (entries case final currentEntries?) await _sort(currentEntries);
-    if (current && scroll.hasClients) scroll.jumpTo(0);
+    if (current && epoch == _visibility && scroll.hasClients) scroll.jumpTo(0);
   }
 
   Future<void> _menu(BuildContext trigger, [RemoteFile? file]) async {
@@ -656,9 +828,11 @@ class _DirectoryState extends State<_Directory>
   Widget _button(
     String label,
     IconData icon,
-    Future<void> Function(BuildContext) action,
-  ) => Builder(
+    Future<void> Function(BuildContext) action, {
+    FocusNode? focusNode,
+  }) => Builder(
     builder: (trigger) => IconButton(
+      focusNode: focusNode,
       tooltip: context.tr(label),
       icon: Icon(icon),
       onPressed: () => _restore(() => action(trigger)),
@@ -749,7 +923,19 @@ class _DirectoryState extends State<_Directory>
     ),
   );
 
-  Widget _card(RemoteFile file, bool tv) {
+  Widget _card(RemoteFile file, bool tv, int index) {
+    void remember(bool focused, bool menu) {
+      if (focused) {
+        _focused = (path: file.path, index: index, menu: menu);
+      } else if (mounted &&
+          isPageActive &&
+          ModalRoute.isCurrentOf(context) == true &&
+          _focused?.path == file.path &&
+          _focused?.menu == menu) {
+        _focused = null;
+      }
+    }
+
     final folder = file.isDirectory;
     final task = tasks[file.path];
     final metadata = _metadata(file);
@@ -785,6 +971,10 @@ class _DirectoryState extends State<_Directory>
               }
 
               final body = InkWell(
+                focusNode: !_anchorMenu && file.path == _anchorPath
+                    ? _focusAnchor
+                    : null,
+                onFocusChange: tv ? (value) => remember(value, false) : null,
                 borderRadius: BorderRadius.circular(20),
                 onTap: open,
                 onLongPress: more,
@@ -857,18 +1047,32 @@ class _DirectoryState extends State<_Directory>
                   ),
                 ),
               );
-              return tv
-                  ? TvLongPress(onTap: open, onLongPress: more, child: body)
-                  : body;
+              if (!tv) return body;
+              return CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(
+                    LogicalKeyboardKey.contextMenu,
+                    includeRepeats: false,
+                  ): more,
+                },
+                child: TvLongPress(onTap: open, onLongPress: more, child: body),
+              );
             },
           ),
           PositionedDirectional(
             top: 0,
             end: 0,
-            child: _button(
-              '更多',
-              CupertinoIcons.ellipsis,
-              (trigger) => _menu(trigger, file),
+            child: Focus(
+              canRequestFocus: false,
+              onFocusChange: tv ? (value) => remember(value, true) : null,
+              child: _button(
+                '更多',
+                CupertinoIcons.ellipsis,
+                (trigger) => _menu(trigger, file),
+                focusNode: _anchorMenu && file.path == _anchorPath
+                    ? _focusAnchor
+                    : null,
+              ),
             ),
           ),
         ],
@@ -908,6 +1112,9 @@ class _DirectoryState extends State<_Directory>
       }
       return const SizedBox.shrink();
     }
+    if (!isPageActive && _returnOffset != null && entries == null) {
+      return const SizedBox.shrink();
+    }
     final scale = MediaQuery.textScalerOf(context);
     final height =
         (tv ? 90 : 72) + 2.7 * (scale.scale(tv ? 19 : 15) + scale.scale(13));
@@ -923,6 +1130,8 @@ class _DirectoryState extends State<_Directory>
             : phone
             ? 2
             : math.max(2, (width / (tv ? 265 : 200)).floor());
+        _columns = columns;
+        _stride = height + _gridGap;
         return CustomScrollView(
           controller: scroll,
           physics: const AlwaysScrollableScrollPhysics(),
@@ -941,7 +1150,7 @@ class _DirectoryState extends State<_Directory>
                 pad,
                 0,
                 pad,
-                widget.bottomInset + 20,
+                widget.bottomInset + _bottomGap,
               ),
               sliver: SliverMainAxisGroup(
                 slivers: [
@@ -1017,18 +1226,20 @@ class _DirectoryState extends State<_Directory>
                       ],
                     ),
                   ),
-                  if (entries case final items?)
+                  if (entries != null)
                     SliverGrid.builder(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
                         mainAxisExtent: height,
                         crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
+                        mainAxisSpacing: _gridGap,
                       ),
-                      itemCount: showOther || mediaCount == 0
-                          ? items.length
-                          : mediaCount,
-                      itemBuilder: (_, index) => _card(items[index], tv),
+                      itemCount: _visibleCount,
+                      // Do not capture the list in the retained sliver delegate.
+                      itemBuilder: (_, index) {
+                        final file = entries?.elementAtOrNull(index);
+                        return file == null ? null : _card(file, tv, index);
+                      },
                     ),
                 ],
               ),

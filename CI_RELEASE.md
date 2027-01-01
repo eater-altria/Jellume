@@ -68,3 +68,13 @@ CI 通过后，工作流构建并校验 ARM64 和 ARMv7 两个 Direct APK。随�
 ## iOS
 
 GitHub Actions 负责运行模拟器构建和原生测试。TestFlight 发布仍按 [iOS 发布指南](IOS_RELEASE.md) 在本机归档和上传。Jellume 的 iOS App ID 已启用 Multicast Networking。归档前让 Xcode 自动更新描述文件，确认 `com.apple.developer.networking.multicast` 同时出现在描述文件和应用签名中。
+
+## TMDB
+
+发布构建可使用 TMDB 的 [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application)。在 GitHub 仓库的 Settings → Secrets and variables → Actions 中保存名为 `TMDB_READ_ACCESS_TOKEN` 的 Repository Secret。也可以在仓库目录运行 `gh secret set TMDB_READ_ACCESS_TOKEN`，按提示输入。不要填写 API Key、账号密码或用户会话。仓库不保存令牌值。
+
+只有受分支条件保护的 Direct APK、未签名 iOS IPA 和 Play AAB 的构建步骤接收这个变量。普通 CI、PR 和独立签名步骤不接收。打包脚本只把私有临时配置文件的路径传给 Flutter。构建后销毁临时文件。Flutter 的生成配置、缓存、调试资料和最终包仍可能包含令牌或可还原的编译参数。不要上传构建目录或把这些值输出到日志。
+
+在 macOS 上可以用「钥匙串访问」添加通用密码，服务名为 `app.altriayu.jellume.build.tmdb`，账号为 `Jellume`。也可以由本地凭据管理器设置同名环境变量。使用 `python3 tool/build_with_tmdb.py build` 加原有 Flutter 构建参数。环境变量优先，显式空值会禁用默认访问。tvOS 设备构建另需设置 `FLUTTER_DART_DATA_ASSETS=true` 并将项目使用的 `flutter-tvos` 加入 PATH。模拟器仍走 `python3 tool/tvos_simulator.py`。
+
+该凭据属于应用发行配置。安装包持有者可能提取凭据，[混淆也不能使其保密](https://docs.flutter.dev/deployment/obfuscate)。轮换时更新仓库密钥和打包机的钥匙串，重新构建，在未设置个人令牌的测试设备核对「TMDB 设置」中的来源并执行刮削。撤销旧应用令牌可能影响仍在运行的旧版本。用户设置的个人令牌会覆盖应用令牌，清除后恢复默认访问。发布前核对 [TMDB 署名和授权要求](https://developer.themoviedb.org/docs/faq)。

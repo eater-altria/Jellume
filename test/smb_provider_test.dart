@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:dart_smb2/dart_smb2.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,7 +21,39 @@ Smb2Stat _info({bool folder = false, int attributes = 0}) => Smb2Stat(
   fileId: 123,
 );
 
+class _Listing extends ListBase<Smb2DirEntry> {
+  _Listing(this.length, {this.onBatch});
+  @override
+  final int length;
+  final void Function()? onBatch;
+  final batches = <int>[];
+
+  @override
+  set length(int value) => throw UnsupportedError('read-only');
+
+  @override
+  Smb2DirEntry operator [](int index) {
+    RangeError.checkValidIndex(index, this);
+    return Smb2DirEntry(
+      name: index == 2048 ? 'link' : '电影 $index.mp4',
+      stat: _info(attributes: index == 2048 ? 0x400 : 0),
+    );
+  }
+
+  @override
+  void operator []=(int index, Smb2DirEntry value) =>
+      throw UnsupportedError('read-only');
+
+  @override
+  List<Smb2DirEntry> sublist(int start, [int? end]) {
+    batches.add((end ?? length) - start);
+    onBatch?.call();
+    return super.sublist(start, end);
+  }
+}
+
 class _Share implements SmbShare {
+  List<Smb2DirEntry>? listing;
   final paths = <String>[];
   final reads = <(String, int, int)>[];
   final tokens = <Smb2CancelToken>[];
@@ -41,6 +74,7 @@ class _Share implements SmbShare {
   @override
   Future<List<Smb2DirEntry>> list(String path, Smb2CancelToken token) async {
     paths.add(path);
+    if (listing case final entries?) return entries;
     return [
       for (final name in ['..', 'a/b', r'a\b', 'x:stream', '%2f', 'movie.mp4'])
         Smb2DirEntry(name: name, stat: _info()),
@@ -94,6 +128,40 @@ void main() {
     provider = SmbProvider.withConnector(connection, (_, _) async => share);
   });
   tearDown(() => provider.disconnect());
+
+  test(
+    'large listings preserve order and filter links across batches',
+    () async {
+      final listing = _Listing(4100);
+      share.listing = listing;
+      final result = await provider.listDirectory('中文', scope);
+      expect(listing.batches, [2048, 2048, 4]);
+      expect(result, hasLength(4099));
+      expect(result[2047].path, '中文/电影 2047.mp4');
+      expect(result[2048].path, '中文/电影 2049.mp4');
+      expect(result.last.path, '中文/电影 4099.mp4');
+    },
+  );
+
+  test(
+    'cancelled and oversized listings never expose a truncated scan',
+    () async {
+      final oversized = _Listing(100001);
+      share.listing = oversized;
+      await expectLater(
+        provider.listDirectory('', scope),
+        _failure(FileError.tooLarge),
+      );
+      expect(oversized.batches, isEmpty);
+      final cancelled = _Listing(10000, onBatch: scope.cancel);
+      share.listing = cancelled;
+      await expectLater(
+        provider.listDirectory('', scope),
+        throwsA(isA<Cancelled>()),
+      );
+      expect(cancelled.batches, [2048]);
+    },
+  );
 
   testWidgets('only an idle pool expires and a later lookup logs in again', (
     tester,

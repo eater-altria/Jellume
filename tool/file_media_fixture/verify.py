@@ -14,10 +14,12 @@ AUTH = 'Basic ' + base64.b64encode(b'fixture:fixture-pass').decode()
 FILM = '影片 中文/Film.2024.mp4'
 
 
-def dav(method, path, status, auth=AUTH, **headers):
+def dav(method, path, status, auth=AUTH, base='/dav/', **headers):
     client = http.client.HTTPConnection(HOST, 5268, timeout=10)
     try:
-        client.request(method, '/dav/' + quote(path), headers=dict(headers, Authorization=auth))
+        if auth:
+            headers['Authorization'] = auth
+        client.request(method, base + quote(path), headers=headers)
         response = client.getresponse()
         assert response.status == status, (method, path, response.status, status)
         return response.read()
@@ -29,10 +31,12 @@ def smb(path):
     return SHARE + '\\' + path.replace('/', '\\')
 
 
-def check_bandwidth():
-    path = 'bandwidth/Pattern.2026.mp4'
+def compare_stream(path, *, faststart=False):
     size = smbclient.stat(smb(path), port=5445).st_size
-    assert 800_000_000 < size < 825_000_000, size
+    if faststart:
+        assert 800_000_000 < size < 825_000_000, size
+    else:
+        assert size > 0
     # Compare the complete file without a second copy on disk or in memory.
     with smbclient.open_file(smb(path), mode='rb', port=5445) as stream:
         client = http.client.HTTPConnection(HOST, 5268, timeout=30)
@@ -44,13 +48,23 @@ def check_bandwidth():
             while offset < size:
                 chunk = response.read(min(1024 * 1024, size - offset))
                 assert chunk and stream.read(len(chunk)) == chunk, offset
-                if offset == 0:
+                if offset == 0 and faststart:
                     assert 0 < chunk.find(b'moov') < chunk.find(b'mdat'), 'faststart'
+                elif offset == 0:
+                    assert chunk.startswith(bytes.fromhex('1a45dfa3')), path
                 offset += len(chunk)
             assert not stream.read(1)
         finally:
             client.close()
-    print('WebDAV and SMB bandwidth file identical:', size, 'bytes')
+    print('WebDAV and SMB files identical:', path, size, 'bytes')
+
+
+def check_advanced(entries):
+    if os.getenv('ADVANCED') == '1' or os.getenv('UHD') == '1' or 'advanced' in entries:
+        for name in ('TrueHD.mkv', 'Dolby.mkv', 'HDR10.mkv'):
+            compare_stream('advanced/' + name)
+        if os.getenv('UHD') == '1' or 'UHD.mkv' in smbclient.listdir(smb('advanced'), port=5445):
+            compare_stream('advanced/UHD.mkv')
 
 
 def check():
@@ -69,6 +83,8 @@ def check():
     assert {'影片 中文', 'empty', 'denied', '剧集', 'edge'} <= set(entries)
     assert smbclient.listdir(smb('empty'), port=5445) == []
     dav('PROPFIND', '', 401, auth='', Depth='1')
+    assert b'zero.bin' in dav('PROPFIND', '', 207, auth='', base='/public/', Depth='1')
+    dav('PUT', 'probe', 403, auth='', base='/public/')
     dav('PROPFIND', 'denied/', 403, Depth='1')
     dav('PUT', 'probe', 403)
     for operation in (lambda: smbclient.listdir(smb('denied'), port=5445),
@@ -93,8 +109,9 @@ def check():
                 'h264', 'aac', 'mov_text'}
             subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', 'pipe:0',
                             '-f', 'null', '-'], input=content, check=True)
+    check_advanced(entries)
     if 'bandwidth' in entries or os.getenv('HIGH_BITRATE') == '1':
-        check_bandwidth()
+        compare_stream('bandwidth/Pattern.2026.mp4', faststart=True)
     if 'many' in entries:
         assert len(smbclient.listdir(smb('many'), port=5445)) == 10000
         assert dav('PROPFIND', 'many/', 207, Depth='1').count(b'.bin</') >= 10000

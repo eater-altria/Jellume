@@ -530,7 +530,8 @@ class PlaybackMenus {
     const Divider(),
     for (final rate in [
       null,
-      if (!session.server.isFileSource) ...fixedPlaybackBitrates,
+      if (session.server.supports(SourceCapability.serverEncoding))
+        ...fixedPlaybackBitrates,
     ])
       _choice(
         rate == null

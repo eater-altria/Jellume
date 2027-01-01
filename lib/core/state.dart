@@ -161,7 +161,9 @@ class AppState extends ChangeNotifier {
     trakt = TraktCoordinator(
       preferences,
       traktApi ?? TraktApi(this.secure),
-      () => active?.isFileSource == true ? null : active,
+      () => active?.supports(SourceCapability.serverCatalog) == true
+          ? active
+          : null,
       api,
     )..addListener(notifyListeners);
   }
@@ -192,7 +194,8 @@ class AppState extends ChangeNotifier {
   }
 
   late final clientIdentity = ClientIdentity(text);
-  MediaApi _createApi(Server server) => server.isFileSource
+  MediaApi _createApi(Server server) =>
+      server.supports(SourceCapability.localCatalog)
       ? FileLibraryApi(
           server,
           identity: clientIdentity,

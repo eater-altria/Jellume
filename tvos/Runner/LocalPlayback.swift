@@ -67,6 +67,11 @@ private final class LocalDecoder {
       "demuxer-max-bytes": "\(forward)MiB", "demuxer-max-back-bytes": "\(back)MiB",
       "sid": "no", "start": String(args["start"] as? Double ?? 0),
     ]
+    #if targetEnvironment(simulator)
+    // The portability extension set cannot import Metal decoder surfaces.
+    // Keep VideoToolbox decoding and stage its full-resolution output.
+    if hardwareRequested { options["hwdec"] = "videotoolbox-copy" }
+    #endif
     // libass needs a font file it can load with FreeType on tvOS. Naming
     // the system CJK font alone can still produce missing-glyph boxes.
     if let font = Bundle.main.url(forResource: "NotoSansSC-Regular", withExtension: "otf",
@@ -142,10 +147,11 @@ private final class LocalDecoder {
     }
     let decoder = loaded && number("dwidth") > 0 ? string("hwdec-current") : nil
     let decoderError = videoError
-    if decoder == "no" || decoder == "videotoolbox" { videoError = false }
+    let hardware = decoder == "videotoolbox" || decoder == "videotoolbox-copy"
+    if decoder == "no" || hardware { videoError = false }
     return [
       "decoderError": decoderError,
-      "decoder": decoder == "videotoolbox" ? "videotoolbox" : (decoder == "no" ? "software" : "pending"),
+      "decoder": hardware ? (decoder ?? "pending") : (decoder == "no" ? "software" : "pending"),
       "ready": loaded, "completed": completed || string("eof-reached") == "yes",
       "position": number("time-pos"), "duration": number("duration"),
       "width": number("dwidth"), "height": number("dheight"),
@@ -191,6 +197,13 @@ final class LocalPlayback: NSObject, FlutterPlatformViewFactory {
   private var players: [Int: LocalDecoder] = [:]
 
   func register(_ registrar: FlutterApplicationRegistrar) {
+    #if targetEnvironment(simulator)
+    // MTLSimDriver can trap when importing a 4K software frame via
+    // VK_EXT_external_memory_host. Advertise WSI (2) and portability (4)
+    // so MoltenVK stages these uploads. Leave hardware builds untouched
+    // and respect an explicit setting in the Xcode scheme.
+    setenv("MVK_CONFIG_ADVERTISE_EXTENSIONS", "6", 0)
+    #endif
     registrar.register(self, withId: "app.altriayu.jellume/mpv-view")
     let channel = FlutterMethodChannel(name: "app.altriayu.jellume/mpv", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { [self] call, result in

@@ -127,25 +127,44 @@ class WebDavProvider extends FileSystemProvider {
     if (response.statusCode != 207) _status(response.statusCode);
     const limit = 16 * 1024 * 1024;
     if (response.contentLength > limit) _fail(FileError.tooLarge);
-    final buffer = BytesBuilder(copy: false);
+    final chunks = <Uint8List>[];
+    final small = BytesBuilder();
+    int received = 0;
     final timer = Stopwatch()..start();
     Completer<void>? slot;
     try {
       await for (final b in response.timeout(connection.timeout)) {
         op.scope.check();
         if (timer.elapsed > connection.timeout * 3) _fail(FileError.timeout);
-        if (buffer.length + b.length > limit) _fail(FileError.tooLarge);
-        if (slot == null && buffer.length + b.length >= 65536) {
+        received += b.length;
+        if (received > limit) _fail(FileError.tooLarge);
+        if (slot == null && received >= 65536) {
           slot = await _LargeListings.acquire(op.scope);
           op.scope.check();
         }
-        buffer.add(b);
+        // Coalesce tiny fragments to keep the chunk table bounded even
+        // when the peer sends a single byte per HTTP chunk.
+        if (b is Uint8List && b.length >= 4096) {
+          if (small.isNotEmpty) chunks.add(small.takeBytes());
+          chunks.add(b);
+        } else {
+          small.add(b);
+          if (small.length >= 4096) chunks.add(small.takeBytes());
+        }
       }
       op.recycle();
       op.scope.check();
-      final input = _Listing(uri, path, list, buffer.takeBytes());
-      if (slot == null) return input.parse();
-      return await _LargeListings.parse(input, op.scope);
+      if (small.isNotEmpty) chunks.add(small.takeBytes());
+      final input = _Listing(uri, path, list);
+      if (slot == null) {
+        final bytes = BytesBuilder(copy: false);
+        chunks.forEach(bytes.add);
+        return input.parse(bytes.takeBytes());
+      }
+      // Assemble the document once, directly into transferable storage.
+      final body = TransferableTypedData.fromList(chunks);
+      chunks.clear();
+      return await _LargeListings.parse(input, body, op.scope);
     } finally {
       if (slot != null) _LargeListings.release(slot);
     }

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
+import 'package:jellume/core/subtitles.dart';
 import 'package:jellume/player/session.dart';
 import 'package:jellume/player/subtitle_sync/matcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -38,6 +39,9 @@ class _Session implements PlaybackSession {
   bool closed = false;
   @override
   Json? source = {'Id': 'source', 'Path': '/library/movie.mkv'};
+  @override
+  Future<Uint8List> readSubtitle(ServerSubtitle track, RequestScope work) =>
+      app.api(server).subtitleBytes(track.uri, work);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

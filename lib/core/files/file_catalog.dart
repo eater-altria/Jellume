@@ -7,6 +7,8 @@ import '../models.dart';
 import 'file_source.dart';
 import 'metadata_models.dart';
 
+typedef _DirectTransfer = ({String source, String first, Set<String> episodes});
+
 /// Writes accepting an executor participate in the caller's task transaction.
 /// A plain database is also supported for standalone operations.
 class FileCatalog {
@@ -434,7 +436,39 @@ class FileCatalog {
     bool locked = false,
   }) => _atomic(db, (tx) async {
     final row = await _lookup(tx, serverId, file.path);
-    if (row == null ||
+    if (row == null) return null;
+    final batch = tx.batch();
+    final transfers = <_DirectTransfer>[];
+    final playable = _stageMatch(
+      transfers,
+      batch,
+      serverId,
+      file,
+      match,
+      row,
+      manual: manual,
+      locked: locked,
+    );
+    if (playable != null) {
+      await _mergeDirect(tx, batch, serverId, transfers);
+      await batch.commit(noResult: true);
+    }
+    return playable;
+  });
+
+  static String? _stageMatch(
+    List<_DirectTransfer> transfers,
+    Batch batch,
+    String serverId,
+    RemoteFile file,
+    MediaMatch match,
+    Json row, {
+    bool manual = false,
+    bool locked = false,
+    Map<String, Json>? parents,
+  }) {
+    if (row['server'] != serverId ||
+        row['path'] != file.path ||
         row['available'] != 1 ||
         row['fingerprint'] != file.fingerprint ||
         (!manual && row['locked'] == 1)) {
@@ -444,18 +478,21 @@ class FileCatalog {
     final work = match.work;
     final tv = match.kind == MediaKind.tv;
     final workId = _id(serverId, tv ? 'series' : 'movie', match.tmdbId);
-    final batch = tx.batch();
     batch.delete(
       'fc_link',
       where: 'server=? AND source=?',
       whereArgs: [serverId, source],
     );
-    void add(String id, Json data) {
-      _put(batch, serverId, id, data);
+    void add(String id, Json data, {bool parent = false}) {
+      if (parent && parents != null) {
+        parents[id] = data;
+      } else {
+        _put(batch, serverId, id, data);
+      }
       _link(batch, serverId, source, id);
     }
 
-    add(workId, {...work, 'ParentId': tv ? 'tvshows' : 'movies'});
+    add(workId, {...work, 'ParentId': tv ? 'tvshows' : 'movies'}, parent: tv);
     String? playable = tv ? null : workId;
     final episodeIds = <String>{};
     if (tv) {
@@ -482,7 +519,7 @@ class FileCatalog {
             'Type': 'Season',
             'IndexNumber': sn,
             'ParentId': workId,
-          });
+          }, parent: true);
         }
         final id = _id(serverId, 'episode', [match.tmdbId, sn, ep]);
         playable ??= id;
@@ -517,36 +554,84 @@ class FileCatalog {
         'UPDATE fc_playback SET item=? WHERE server=? AND source=? AND item=? AND fingerprint=?',
         [playable, serverId, source, source, file.fingerprint],
       );
-      final previous = (await tx.query(
-        'fc_item',
-        columns: ['userdata'],
-        where: 'server=? AND id=? AND userdata IS NOT NULL',
-        whereArgs: [serverId, source],
-      )).firstOrNull;
-      if (previous != null) {
-        final data = _userData(previous);
-        _saveUser(batch, serverId, playable, data, onlyEmpty: true);
-        // A whole file may have finished before the scraper identified its
-        // episodes. A manual single-item mark never fans out.
-        if (tv && data['Played'] == true && number(data['PlayCount']) > 0) {
-          for (final id in episodeIds.where((id) => id != playable)) {
-            _saveUser(batch, serverId, id, {
-              for (final key in [
-                'Played',
-                'PlayCount',
-                'PlaybackPositionTicks',
-                'PlayedPercentage',
-                'LastPlayedDate',
-              ])
-                if (data.containsKey(key)) key: data[key],
-            }, onlyEmpty: true);
-          }
-        }
+      transfers.add((source: source, first: playable, episodes: episodeIds));
+    }
+    return playable;
+  }
+
+  static const _historyFields = {
+    'Played',
+    'PlayCount',
+    'PlaybackPositionTicks',
+    'PlayedPercentage',
+    'LastPlayedDate',
+  };
+
+  // Read both ends together before the staged writes. Only files with a
+  // previous direct registration need this lookup, regardless of episode count.
+  static Future<void> _mergeDirect(
+    DatabaseExecutor tx,
+    Batch batch,
+    String server,
+    List<_DirectTransfer> transfers,
+  ) async {
+    if (transfers.isEmpty) return;
+    final ids = <String>{
+      for (final t in transfers) ...[t.source, t.first, ...t.episodes],
+    }.toList();
+    final stored = <String, Json>{};
+    for (var offset = 0; offset < ids.length; offset += 200) {
+      final chunk = ids.skip(offset).take(200).toList();
+      final rows = await tx.rawQuery(
+        '''SELECT id,userdata FROM fc_item WHERE server=? AND userdata IS NOT NULL
+           AND id IN (${_marks(chunk.length)})''',
+        [server, ...chunk],
+      );
+      for (final row in rows) {
+        stored[row['id'] as String] = _userData(row);
       }
     }
-    await batch.commit(noResult: true);
-    return playable;
-  });
+
+    // Existing playback (including an explicit unplayed mark) takes priority.
+    // A favorite alone does not claim playback. If several direct versions
+    // converge in one commit, take a single checkpoint, never sum their counts.
+    final pending = <String, Json>{};
+    int watched(Json data) =>
+        DateTime.tryParse(string(data['LastPlayedDate']))
+            ?.microsecondsSinceEpoch ??
+        0;
+    void offer(String id, Json data) {
+      final existing = stored[id] ?? const <String, dynamic>{};
+      if (_historyFields.any(existing.containsKey)) return;
+      final prior = pending[id];
+      if (prior != null &&
+          _historyFields.any(prior.containsKey) &&
+          (!_historyFields.any(data.containsKey) ||
+              watched(prior) >= watched(data))) {
+        return;
+      }
+      pending[id] = {...data, ...existing};
+    }
+
+    for (final t in transfers) {
+      final data = stored[t.source];
+      if (data == null) continue;
+      offer(t.first, data);
+      if (data['Played'] != true || number(data['PlayCount']) <= 0) continue;
+      // No favorite, measured duration or other version-specific fields
+      // should propagate from the first episode to its siblings.
+      final history = {
+        for (final key in _historyFields)
+          if (data.containsKey(key)) key: data[key],
+      };
+      for (final id in t.episodes) {
+        if (id != t.first) offer(id, history);
+      }
+    }
+    for (final entry in pending.entries) {
+      _saveUser(batch, server, entry.key, entry.value);
+    }
+  }
 
   /// A manual mark applies to one item. A completed playback applies to the
   /// playable entries backed by the actual selected file, not other versions.
@@ -656,13 +741,7 @@ class FileCatalog {
     await batch.commit(noResult: true);
   });
 
-  static void _saveUser(
-    Batch batch,
-    String serverId,
-    String id,
-    Json data, {
-    bool onlyEmpty = false,
-  }) {
+  static void _saveUser(Batch batch, String serverId, String id, Json data) {
     final date = DateTime.tryParse(string(data['LastPlayedDate']));
     final duration = data['RunTimeTicks'];
     batch.update(
@@ -676,9 +755,7 @@ class FileCatalog {
         'last_played': date?.millisecondsSinceEpoch ?? 0,
         if (duration is int && duration > 0) 'measured': duration,
       },
-      where: onlyEmpty
-          ? 'server=? AND id=? AND userdata IS NULL'
-          : 'server=? AND id=?',
+      where: 'server=? AND id=?',
       whereArgs: [serverId, id],
     );
   }
@@ -807,6 +884,47 @@ class FileCatalog {
             if (row['category'] == key) row['value'],
         ],
     };
+  }
+}
+
+/// Only called with revision-checked rows read in the current transaction.
+/// Keep the last accepted metadata for each series and season, just as
+/// sequential matches would. Links and playable state remain per source.
+extension ScrapeCatalogWrites on FileCatalog {
+  Future<Map<String, String>> writeScannedMatches(
+    Transaction tx,
+    String serverId,
+    Iterable<(RemoteFile, MediaMatch, Json)> matches,
+    void Function() check,
+  ) async {
+    final batch = tx.batch();
+    final transfers = <_DirectTransfer>[];
+    final parents = <String, Json>{};
+    final items = <String, String>{};
+    for (final (file, match, row) in matches) {
+      check();
+      final path = RemotePath.validate(file.path);
+      final id = FileCatalog._stageMatch(
+        transfers,
+        batch,
+        serverId,
+        file,
+        match,
+        row,
+        parents: parents,
+      );
+      if (id != null) items[path] = id;
+    }
+    if (items.isNotEmpty) {
+      check();
+      for (final entry in parents.entries) {
+        FileCatalog._put(batch, serverId, entry.key, entry.value);
+      }
+      await FileCatalog._mergeDirect(tx, batch, serverId, transfers);
+      check();
+      await batch.commit(noResult: true);
+    }
+    return items;
   }
 }
 
