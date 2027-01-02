@@ -121,21 +121,23 @@ void showPeople(BuildContext context, List<Json> people, Server server) {
   );
   sheet(
     context,
-    Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SheetHeader(context.tr('全部演职人员')),
-        Flexible(
-          child: Builder(
-            builder: (context) => _watchDetailLogin(context, server)
-                ? grid
-                : Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(context.tr('操作已取消')),
-                  ),
+    ConnectNavigationArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetHeader(context.tr('全部演职人员')),
+          Flexible(
+            child: Builder(
+              builder: (context) => _watchDetailLogin(context, server)
+                  ? grid
+                  : Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(context.tr('操作已取消')),
+                    ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

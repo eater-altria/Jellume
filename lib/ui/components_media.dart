@@ -196,7 +196,7 @@ class MediaCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final bool landscape, horizontal, badgesBelowArtwork;
-  final bool showEpisodeSeason, tvLongPress;
+  final bool showEpisodeSeason, showSeriesName, tvLongPress, resumePreview;
   const MediaCard({
     super.key,
     required this.server,
@@ -206,7 +206,9 @@ class MediaCard extends StatelessWidget {
     this.landscape = false,
     this.horizontal = false,
     this.badgesBelowArtwork = false,
+    this.resumePreview = false,
     this.showEpisodeSeason = false,
+    this.showSeriesName = true,
     this.tvLongPress = false,
   });
 
@@ -254,7 +256,18 @@ class MediaCard extends StatelessWidget {
 
     final image = _artwork(media, [
       _preview(app, media),
-      if (!badgesInLabel) ...[
+      if (resumePreview)
+        const Positioned(
+          left: 10,
+          bottom: 12,
+          child: Icon(
+            CupertinoIcons.play_fill,
+            size: 16,
+            color: Colors.white,
+            shadows: [Shadow(blurRadius: 5)],
+          ),
+        )
+      else if (!badgesInLabel) ...[
         if (favorite)
           const Positioned(
             left: 7,
@@ -278,10 +291,12 @@ class MediaCard extends StatelessWidget {
       ],
       if (progress > 0)
         Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
+          left: resumePreview ? 9 : 0,
+          right: resumePreview ? 9 : 0,
+          bottom: resumePreview ? 6 : 0,
           child: LinearProgressIndicator(
+            color: resumePreview ? Colors.white : null,
+            borderRadius: resumePreview ? BorderRadius.circular(2) : null,
             value: progress,
             minHeight: 3,
             backgroundColor: Colors.white30,
@@ -306,7 +321,7 @@ class MediaCard extends StatelessWidget {
         ? _horizontalLayout(image, label)
         : _column([
             TvFocusArtwork(radius: _radius, child: image),
-            const SizedBox(height: 9),
+            SizedBox(height: resumePreview ? 5 : 9),
             label,
           ]);
   }
@@ -326,7 +341,9 @@ class MediaCard extends StatelessWidget {
   }
 
   Widget _artwork(MediaItem media, List<Widget> layers) => AspectRatio(
-    aspectRatio: landscape
+    aspectRatio: resumePreview
+        ? 1.89
+        : landscape
         ? 16 / 9
         : horizontal && media.type == 'MusicAlbum'
         ? 1
@@ -355,25 +372,45 @@ class MediaCard extends StatelessWidget {
     List<Widget> badges,
   ) {
     final color = secondaryText(context);
-    final caption = [
-      if (media.isEpisode)
-        media.localizedEpisodeSummary(strings, includeSeason: showEpisodeSeason)
-      else if (media.year > 0)
-        '${media.year}',
-      ...listMetadata(media, app, strings),
-    ].where((part) => part.isNotEmpty).join(' · ');
+    final remaining = resumePreview && media.positionTicks > 0
+        ? ((media.ticks - media.positionTicks) /
+                  (Duration.microsecondsPerSecond *
+                      Duration.secondsPerMinute *
+                      10))
+              .ceil()
+        : 0;
+    final caption = remaining > 0
+        ? remaining >= 60
+              ? strings.text('剩余 {0} 小时 {1} 分钟', [
+                  remaining ~/ 60,
+                  remaining % 60,
+                ])
+              : strings.text('剩余 {0} 分钟', [remaining])
+        : [
+            if (media.isEpisode)
+              media.localizedEpisodeSummary(
+                strings,
+                includeSeason: showEpisodeSeason,
+                includeSeries: showSeriesName,
+              )
+            else if (media.year > 0)
+              '${media.year}',
+            ...listMetadata(media, app, strings),
+          ].where((part) => part.isNotEmpty).join(' · ');
     final historyProgress = media.localizedWatchHistoryProgress(strings);
     final style = TextStyle(fontSize: 13, color: color, height: 1.4);
     return _column([
       Text(
-        landscape && !horizontal && media.seriesName.isNotEmpty
+        resumePreview
+            ? media.localizedDisplayTitle(strings)
+            : landscape && !horizontal && media.seriesName.isNotEmpty
             ? media.seriesName
             : media.localizedName(strings),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
-          fontWeight: FontWeight.w500,
+          fontWeight: resumePreview ? FontWeight.w600 : FontWeight.w500,
           height: 1.35,
         ),
       ),
@@ -382,12 +419,14 @@ class MediaCard extends StatelessWidget {
           padding: const EdgeInsets.only(top: 4),
           child: Text(
             caption,
-            maxLines: media.isEpisode && showEpisodeSeason ? null : 2,
+            maxLines: media.isEpisode && showEpisodeSeason && showSeriesName
+                ? null
+                : 2,
             overflow: TextOverflow.ellipsis,
             style: style,
           ),
         ),
-      if (historyProgress.isNotEmpty)
+      if (!resumePreview && historyProgress.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: DefaultTextStyle(
@@ -495,13 +534,15 @@ Future<void> mediaActions(
   await sheet(
     context,
     SingleChildScrollView(
-      child: _MediaActions(
-        app: app,
-        server: server,
-        item: item,
-        onRestart: onRestart,
-        showFavorite: showFavorite && canFavoriteMedia(server, item),
-        fromFavorites: fromFavorites,
+      child: ConnectNavigationArea(
+        child: _MediaActions(
+          app: app,
+          server: server,
+          item: item,
+          onRestart: onRestart,
+          showFavorite: showFavorite && canFavoriteMedia(server, item),
+          fromFavorites: fromFavorites,
+        ),
       ),
     ),
   );
@@ -633,9 +674,11 @@ class _MediaActionsState extends State<_MediaActions> {
     );
     if (!tv) return tile;
     // The tile can change while the remote stays on the same action.
-    return Focus(
-      canRequestFocus: false,
-      child: TvFocusHighlight(radius: 18, child: tile),
+    return ConnectPhysicalOnly(
+      child: Focus(
+        canRequestFocus: false,
+        child: TvFocusHighlight(radius: 18, child: tile),
+      ),
     );
   }
 
@@ -650,15 +693,17 @@ class _MediaActionsState extends State<_MediaActions> {
       children: [
         SheetHeader(item.localizedName(context.strings)),
         if (widget.onRestart case final restart?)
-          ListTile(
-            enabled: !busy,
-            leading: const Icon(CupertinoIcons.restart),
-            title: Text(context.tr('从头播放')),
-            onTap: () {
-              if (_actionLogin == null) return;
-              Navigator.pop(context);
-              restart();
-            },
+          ConnectNavigationArea.play(
+            child: ListTile(
+              enabled: !busy,
+              leading: const Icon(CupertinoIcons.restart),
+              title: Text(context.tr('从头播放')),
+              onTap: () {
+                if (_actionLogin == null) return;
+                Navigator.pop(context);
+                restart();
+              },
+            ),
           ),
         if (widget.showFavorite)
           _statusAction(

@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
+import 'browse.dart' show BrowsePage, FilterSheet;
+import 'connect/input.dart';
+import 'connect/scope.dart';
 
 class TvMode extends InheritedWidget {
   const TvMode({
@@ -439,6 +442,7 @@ class TvAction extends StatelessWidget {
     required this.child,
     required this.onPressed,
     this.radius = 16,
+    this.focusNode,
     this.showFocus = true,
   });
 
@@ -446,9 +450,11 @@ class TvAction extends StatelessWidget {
   final VoidCallback? onPressed;
   final double radius;
   final bool showFocus;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) => FocusableActionDetector(
+    focusNode: focusNode,
     enabled: onPressed != null,
     actions: {
       ActivateIntent: CallbackAction<ActivateIntent>(
@@ -569,6 +575,10 @@ class TvKeyboardTarget extends StatelessWidget {
     this.enabled = true,
     this.onSubmitted,
     this.validator,
+    this.connectField,
+    this.connectEnabled,
+    this.onConnectSubmitted,
+    this.focusNode,
   });
 
   final String label;
@@ -578,16 +588,48 @@ class TvKeyboardTarget extends StatelessWidget {
   final List<TextInputFormatter>? inputFormatters;
   // A revealed password or API key is still sensitive.
   final bool obscureText, sensitive, enabled;
-  final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onSubmitted, onConnectSubmitted;
   final String? Function(String)? validator;
 
+  final ConnectField? connectField;
+  final bool Function()? connectEnabled;
+  final FocusNode? focusNode;
+
+  ConnectField? remoteField(BuildContext context) {
+    if (!enabled ||
+        sensitive ||
+        obscureText ||
+        inputFormatters != null ||
+        keyboardType != null ||
+        validator != null ||
+        connectEnabled?.call() == false) {
+      return null;
+    }
+    if (connectField != null) return connectField;
+    // The only ordinary editable controls opted in are local facet filters.
+    if (child is TextField &&
+        (child as TextField).controller == controller &&
+        !(child as TextField).obscureText &&
+        (context.findAncestorWidgetOfExactType<BrowsePage>() != null ||
+            context.findAncestorWidgetOfExactType<FilterSheet>() != null)) {
+      return ConnectField.text;
+    }
+    return null;
+  }
+
   Future<void> _edit(BuildContext context) async {
-    final value = await showDialog<String>(
+    final type = remoteField(context);
+    var remote = false;
+    final value = await showDialog<TextEditingValue>(
       context: context,
+      routeSettings: type == null ? null : RouteSettings(arguments: type),
       animationStyle: TvMode.animationStyleOf(context),
       builder: (_) => _TvKeyboardDialog(
         label: label,
         initialValue: controller.text,
+        remoteSubmit: () => remote = true,
+        connectField: type,
+        connectEnabled: connectEnabled,
         keyboardType: keyboardType,
         inputFormatters: inputFormatters,
         obscureText: obscureText,
@@ -595,23 +637,48 @@ class TvKeyboardTarget extends StatelessWidget {
         validator: validator,
       ),
     );
-    if (!context.mounted || value == null) return;
-    controller.text = value;
-    onSubmitted?.call(value);
+    if (!context.mounted || value == null || connectEnabled?.call() == false) {
+      return;
+    }
+    controller.value = value;
+    (remote ? onConnectSubmitted ?? onSubmitted : onSubmitted)?.call(
+      value.text,
+    );
   }
 
   @override
-  Widget build(BuildContext context) => TvAction(
-    radius: 20,
-    onPressed: enabled ? () => _edit(context) : null,
-    child: ExcludeFocus(child: IgnorePointer(child: child)),
-  );
+  Widget build(BuildContext context) {
+    final action = TvAction(
+      focusNode: focusNode,
+      radius: 20,
+      onPressed: enabled ? () => _edit(context) : null,
+      child: ExcludeFocus(child: IgnorePointer(child: child)),
+    );
+    final field = remoteField(context);
+    if (field == null || ConnectScope.maybeOf(context)?.television != true) {
+      return action;
+    }
+    return ConnectInputTarget(
+      type: field,
+      label: label,
+      controller: controller,
+      enabled: connectEnabled,
+      submit: (value) {
+        controller.value = value;
+        (onConnectSubmitted ?? onSubmitted)?.call(value.text);
+      },
+      child: action,
+    );
+  }
 }
 
 class _TvKeyboardDialog extends StatefulWidget {
   const _TvKeyboardDialog({
     required this.label,
     required this.initialValue,
+    required this.remoteSubmit,
+    required this.connectField,
+    required this.connectEnabled,
     required this.keyboardType,
     required this.inputFormatters,
     required this.obscureText,
@@ -620,6 +687,9 @@ class _TvKeyboardDialog extends StatefulWidget {
   });
 
   final String label, initialValue;
+  final VoidCallback remoteSubmit;
+  final ConnectField? connectField;
+  final bool Function()? connectEnabled;
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final bool obscureText, sensitive;
@@ -642,7 +712,11 @@ class _TvKeyboardDialogState extends State<_TvKeyboardDialog> {
       inputFocus.requestFocus();
       return;
     }
-    Navigator.pop(context, input.text);
+    if (!input.value.composing.isCollapsed) {
+      inputFocus.requestFocus();
+      return;
+    }
+    Navigator.pop(context, input.value);
   }
 
   @override
@@ -654,50 +728,82 @@ class _TvKeyboardDialogState extends State<_TvKeyboardDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.label),
-    scrollable: true,
-    content: SizedBox(
-      width: 420,
-      // When the keyboard leaves an arrow for the app, let it reach the
-      // dialog buttons instead of editing a single-line caret.
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.arrowDown):
-              confirmFocus.requestFocus,
+  Widget build(BuildContext context) {
+    Widget withInput(Widget child) {
+      final field = widget.connectField;
+      if (field == null || ConnectScope.maybeOf(context)?.television != true) {
+        return child;
+      }
+      return ConnectInputTarget(
+        type: field,
+        label: widget.label,
+        controller: input,
+        focus: inputFocus,
+        enabled: widget.connectEnabled,
+        submit: (value) {
+          widget.remoteSubmit();
+          input.value = value;
+          submit();
         },
-        child: TextField(
-          autofocus: true,
-          focusNode: inputFocus,
-          controller: input,
-          keyboardType: widget.keyboardType,
-          inputFormatters: widget.inputFormatters,
-          obscureText: widget.obscureText,
-          autocorrect: false,
-          // Android maps disabled suggestions to a visible-password input.
-          enableSuggestions: !widget.sensitive,
-          enableIMEPersonalizedLearning: false,
-          textInputAction: TextInputAction.done,
-          decoration: InputDecoration(errorText: error, errorMaxLines: 4),
-          onChanged: (_) {
-            if (error != null) setState(() => error = null);
+        child: child,
+      );
+    }
+
+    return AlertDialog(
+      title: Text(widget.label),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        // When the keyboard leaves an arrow for the app, let it reach the
+        // dialog buttons instead of editing a single-line caret.
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.arrowDown):
+                confirmFocus.requestFocus,
           },
-          onSubmitted: (_) => submit(),
+          child: withInput(
+            TextField(
+              autofocus: true,
+              focusNode: inputFocus,
+              controller: input,
+              keyboardType: widget.keyboardType,
+              inputFormatters: widget.inputFormatters,
+              obscureText: widget.obscureText,
+              autocorrect: false,
+              // Android maps disabled suggestions to a visible-password input.
+              enableSuggestions: !widget.sensitive,
+              enableIMEPersonalizedLearning: false,
+              textInputAction: TextInputAction.done,
+              decoration: InputDecoration(errorText: error, errorMaxLines: 4),
+              onChanged: (_) {
+                if (error != null) setState(() => error = null);
+              },
+              onSubmitted: (_) => submit(),
+            ),
+          ),
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.tr('取消')),
-      ),
-      FilledButton(
-        focusNode: confirmFocus,
-        onPressed: submit,
-        child: Text(context.tr('确认')),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.tr('取消')),
+        ),
+        FilledButton(
+          focusNode: confirmFocus,
+          onPressed: submit,
+          child: Text(context.tr('确认')),
+        ),
+      ],
+    );
+  }
+}
+
+void tvRemotePress(BuildContext context, {required bool long}) {
+  final target = context.findAncestorStateOfType<_TvLongPressState>();
+  if (target == null || target._timer != null) {
+    throw const ConnectFailure('busy');
+  }
+  (long ? target.widget.onLongPress : target.widget.onTap)();
 }
 
 class TvLongPress extends StatefulWidget {
@@ -740,7 +846,8 @@ class _TvLongPressState extends State<TvLongPress> {
         _timer = null;
         if (node.hasFocus) widget.onLongPress();
       });
-    } else if (event is KeyUpEvent && _timer != null) {
+    } else if (event is KeyUpEvent) {
+      if (_timer == null) return KeyEventResult.handled;
       _cancel();
       widget.onTap();
     }

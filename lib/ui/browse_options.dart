@@ -92,7 +92,7 @@ Future<T?> _browseOptions<T>(
         useRootNavigator: false,
         useSafeArea: false,
         animationStyle: TvMode.animationStyleOf(context),
-        builder: (_) => child,
+        builder: (_) => ConnectNavigationArea(child: child),
       )
     : sheet<T>(context, child, trigger: trigger);
 
@@ -177,7 +177,12 @@ Icon _sortIcon(String order) => Icon(
 );
 
 class _SortSheet extends StatefulWidget {
-  const _SortSheet({required this.title, required this.initial});
+  const _SortSheet({
+    required this.title,
+    required this.initial,
+    required this.onConfirm,
+  });
+  final VoidCallback onConfirm;
   final String title;
   final _BrowseSort initial;
 
@@ -235,7 +240,10 @@ class _SortSheetState extends State<_SortSheet> {
   Widget build(BuildContext context) {
     final title = context.tr('排序方式');
     final done = FilledButton(
-      onPressed: () => Navigator.pop(context, (field: field, order: order)),
+      onPressed: () {
+        widget.onConfirm();
+        Navigator.pop(context, (field: field, order: order));
+      },
       child: Text(context.tr('完成')),
     );
     if (TvMode.of(context)) {

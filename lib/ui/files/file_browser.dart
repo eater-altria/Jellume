@@ -15,6 +15,10 @@ import '../../core/top_shelf.dart';
 import '../../l10n/strings.dart';
 import '../../player/player_page.dart';
 import '../components.dart';
+import '../connect/entry.dart';
+import '../connect/navigation.dart';
+import '../connect/media.dart';
+import '../connect/scope.dart' show ConnectScope;
 import '../detail.dart';
 import '../home.dart';
 import '../page_visibility.dart';
@@ -30,7 +34,6 @@ class FileBrowserPage extends StatefulWidget {
     required this.server,
     required this.active,
     required this.bottomInset,
-    required this.search,
     this.topShelf,
     this.hiddenEntryLimit = 8192,
   });
@@ -38,7 +41,6 @@ class FileBrowserPage extends StatefulWidget {
   final Server server;
   final bool active;
   final double bottomInset;
-  final VoidCallback search;
   final TopShelfPublisher? topShelf;
   // Aggregate retained rows across hidden directories of this browser.
   final int hiddenEntryLimit;
@@ -100,7 +102,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
               const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
                   tvRequestFocus(_sortFocus),
           },
-          child: tabs,
+          child: ConnectNavigationArea(child: tabs),
         ),
         Expanded(
           child: IndexedStack(
@@ -128,7 +130,6 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                     topShelf: widget.topShelf,
                     server: widget.server,
                     active: widget.active && library,
-                    search: widget.search,
                     bottomInset: widget.bottomInset,
                   ),
                 ),
@@ -185,6 +186,7 @@ enum _Action {
   remove,
   task,
   play,
+  chooseDevice,
   details,
   folderInfo,
 }
@@ -590,8 +592,13 @@ class _DirectoryState extends State<_Directory>
     );
   }
 
-  Future<void> _video(RemoteFile file, {bool details = false}) async {
+  Future<void> _video(
+    RemoteFile file, {
+    bool details = false,
+    bool chooseDevice = false,
+  }) async {
     if (!current || opening != null) return;
+    final remote = ConnectNavigation.remoteActivation;
     final scope = RequestScope();
     setState(() {
       opening = scope;
@@ -609,6 +616,25 @@ class _DirectoryState extends State<_Directory>
       final source = item.sources
           .where((s) => s['Path'] == file.path)
           .firstOrNull;
+      if (!details && !TvMode.of(context)) {
+        if (!await chooseMediaTarget(
+          context,
+          account,
+          item,
+          source?['Id'] as String?,
+          fileRow: true,
+          showMenu: chooseDevice,
+          owner: scope,
+        )) {
+          return;
+        }
+        if (!mounted ||
+            !current ||
+            scope.cancelled ||
+            ModalRoute.isCurrentOf(context) != true) {
+          return;
+        }
+      }
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
@@ -619,6 +645,7 @@ class _DirectoryState extends State<_Directory>
                   initialSourceId: source?['Id'] as String?,
                 )
               : PlayerPage(
+                  remoteActivation: remote,
                   server: account,
                   item: item,
                   sourceId: source?['Id'] as String?,
@@ -644,6 +671,7 @@ class _DirectoryState extends State<_Directory>
     String title,
     Map<T, String> options, {
     T? selected,
+    Widget Function(T, Widget)? guard,
     String? subtitle,
   }) => sheet<T>(
     context,
@@ -661,22 +689,27 @@ class _DirectoryState extends State<_Directory>
               child: Text(subtitle),
             ),
           if (options.isEmpty)
-            TextButton(
-              autofocus: TvMode.of(dialog),
-              onPressed: () => Navigator.pop(dialog),
-              child: Text(dialog.tr('关闭')),
+            ConnectNavigationArea(
+              child: TextButton(
+                autofocus: TvMode.of(dialog),
+                onPressed: () => Navigator.pop(dialog),
+                child: Text(dialog.tr('关闭')),
+              ),
             ),
           for (final entry in options.entries)
-            ListTile(
-              autofocus:
-                  TvMode.of(dialog) &&
-                  entry.key == (selected ?? options.keys.first),
-              selected: entry.key == selected,
-              trailing: entry.key == selected
-                  ? const Icon(CupertinoIcons.checkmark)
-                  : null,
-              title: Text(entry.value),
-              onTap: () => Navigator.pop(dialog, entry.key),
+            (guard ?? (_, child) => ConnectNavigationArea(child: child))(
+              entry.key,
+              ListTile(
+                autofocus:
+                    TvMode.of(dialog) &&
+                    entry.key == (selected ?? options.keys.first),
+                selected: entry.key == selected,
+                trailing: entry.key == selected
+                    ? const Icon(CupertinoIcons.checkmark)
+                    : null,
+                title: Text(entry.value),
+                onTap: () => Navigator.pop(dialog, entry.key),
+              ),
             ),
         ],
       ),
@@ -736,8 +769,18 @@ class _DirectoryState extends State<_Directory>
           _Action.folderInfo: context.tr('查看详情'),
         } else if (file!.isVideo) ...{
           _Action.play: context.tr('播放'),
+          if (!TvMode.of(context) && ConnectScope.read(context) != null)
+            _Action.chooseDevice: context.tr('选择播放设备'),
           _Action.details: context.tr('查看详情'),
         },
+      },
+      guard: (action, tile) => switch (action) {
+        _Action.open ||
+        _Action.refresh ||
+        _Action.folderInfo => ConnectNavigationArea(child: tile),
+        _Action.details => ConnectNavigationArea.media(child: tile),
+        _Action.play => ConnectNavigationArea.play(child: tile),
+        _ => ConnectPhysicalOnly(child: tile),
       },
       subtitle: [
         if (target.contains('/')) target,
@@ -755,6 +798,8 @@ class _DirectoryState extends State<_Directory>
           await _openDirectory(target);
         case _Action.play:
           await _video(file!);
+        case _Action.chooseDevice:
+          await _video(file!, chooseDevice: true);
         case _Action.details:
           await _video(file!, details: true);
         case _Action.folderInfo:
@@ -918,6 +963,8 @@ class _DirectoryState extends State<_Directory>
         mainAxisSize: MainAxisSize.min,
         spacing: tv ? 10 : 4,
         children: [
+          if (root && !tv && ConnectScope.maybeOf(context) != null)
+            const ConnectButton(),
           _button(
             '排序方式',
             CupertinoIcons.arrow_up_arrow_down,
@@ -942,7 +989,8 @@ class _DirectoryState extends State<_Directory>
       ),
     );
     final stack =
-        width - start - 168 < MediaQuery.textScalerOf(context).scale(size) * 4;
+        width - start - (root && !tv ? 220 : 168) <
+        MediaQuery.textScalerOf(context).scale(size) * 4;
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
         start,
@@ -1020,21 +1068,23 @@ class _DirectoryState extends State<_Directory>
     );
   }
 
-  Widget _taskTile(ScrapeTask task) => Glass(
-    effect: GlassEffect.scrolling,
-    padding: EdgeInsets.zero,
-    child: ListTile(
-      title: Text(
-        [
-          _status(task),
-          if (task.total > 0) '${task.processed}/${task.total}',
-        ].join(' · '),
+  Widget _taskTile(ScrapeTask task) => ConnectPhysicalOnly(
+    child: Glass(
+      effect: GlassEffect.scrolling,
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        title: Text(
+          [
+            _status(task),
+            if (task.total > 0) '${task.processed}/${task.total}',
+          ].join(' · '),
+        ),
+        subtitle: task.active
+            ? LinearProgressIndicator(value: task.progress)
+            : null,
+        trailing: const Icon(CupertinoIcons.chevron_right),
+        onTap: () => showScrapeTasks(context, taskId: task.id),
       ),
-      subtitle: task.active
-          ? LinearProgressIndicator(value: task.progress)
-          : null,
-      trailing: const Icon(CupertinoIcons.chevron_right),
-      onTap: () => showScrapeTasks(context, taskId: task.id),
     ),
   );
 
@@ -1094,7 +1144,11 @@ class _DirectoryState extends State<_Directory>
               includeRepeats: false,
             ): more,
           },
-          child: TvLongPress(onTap: open, onLongPress: more, child: tile),
+          child: ConnectNavigationArea(
+            launch: file.isVideo && !file.isDirectory,
+            playback: file.isVideo && !file.isDirectory,
+            child: TvLongPress(onTap: open, onLongPress: more, child: tile),
+          ),
         );
       },
     );
@@ -1278,7 +1332,9 @@ class _DirectoryState extends State<_Directory>
       },
     );
     final child = tv
-        ? TvScrollNavigation(controller: scroll, child: content)
+        ? ConnectNavigationArea(
+            child: TvScrollNavigation(controller: scroll, child: content),
+          )
         : ios
         ? content
         : RefreshIndicator(

@@ -4,6 +4,7 @@ import video_player_tvos
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var connect: ConnectBridge?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -44,6 +45,8 @@ import video_player_tvos
     }
     LocalPlayback().register(engineBridge.applicationRegistrar)
     let messenger = engineBridge.applicationRegistrar.messenger()
+    connect?.close()
+    connect = ConnectBridge(messenger)
     let videoPlugin = engineBridge.pluginRegistry.valuePublished(byPlugin: "VideoPlayerPlugin") as? VideoPlayerPlugin
     let diagnostics = PlaybackDiagnostics(plugin: videoPlugin)
     diagnostics.register(with: messenger)

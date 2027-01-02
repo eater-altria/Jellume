@@ -45,6 +45,7 @@ class _DetailEpisodeShelf extends StatelessWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child: GlassPicker<String>(
                     title: context.tr('选择季'),
+                    remoteMedia: true,
                     showTitle: false,
                     value: model?.season.id,
                     options: {
@@ -80,12 +81,14 @@ class _DetailEpisodeShelf extends StatelessWidget {
               retry: model?.retry,
             ),
           if (items.isNotEmpty && model != null)
-            _EpisodeStrip(
-              key: ObjectKey(pager),
-              episodes: model,
-              items: items,
-              target: model.scrollTarget,
-              width: width,
+            ConnectNavigationArea.media(
+              child: _EpisodeStrip(
+                key: ObjectKey(pager),
+                episodes: model,
+                items: items,
+                target: model.scrollTarget,
+                width: width,
+              ),
             )
           else if (pager?.loading == true || pager?.interrupted == true)
             const Padding(

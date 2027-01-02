@@ -152,6 +152,8 @@ flutter {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
     // The FFmpeg audio extension is built for this exact Media3 release.
     // Only the Dolby Vision player registers it. Keep a single playback clock.
     val media3 = "1.11.2"

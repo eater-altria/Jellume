@@ -9,6 +9,10 @@ import '../core/models.dart';
 import '../core/api.dart';
 import '../core/pagination.dart';
 import 'browse.dart';
+import 'connect/scope.dart';
+import 'connect/navigation.dart';
+import 'connect/input.dart';
+import 'connect/entry.dart';
 import 'components.dart';
 import 'page_visibility.dart';
 import 'servers.dart';
@@ -384,7 +388,16 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     return Column(
       children: [
         if (!widget.history && TvMode.of(context))
-          _TvSearchHeader(controller: query, onSearch: search)
+          _TvSearchHeader(
+            controller: query,
+            onSearch: search,
+            focus: inputFocus,
+            files: widget.server!.isFileSource,
+            enabled: () =>
+                mounted &&
+                widget.active &&
+                widget.server!.sameLogin(AppScope.read(context).active),
+          )
         else if (widget.history && TvMode.of(context))
           _TvHistoryTitle(
             refreshFocus: _historyFocus.refresh,
@@ -415,12 +428,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                       : null,
                 )
               : pager == null
-              ? FeedbackPane(
-                  bottomInset: widget.bottomInset,
-                  title: context.tr('找一部想看的'),
-                  message: context.tr('搜索当前服务器中的电影、剧集与合集'),
-                  icon: CupertinoIcons.search,
-                )
+              ? _searchHint(context)
               : pager!.items.isEmpty && pager!.loading
               ? const Center(child: CircularProgressIndicator())
               : pager!.items.isEmpty &&
@@ -448,6 +456,58 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _searchHint(BuildContext context) {
+    final title = context.tr('找一部想看的');
+    final message = context.tr('搜索当前服务器中的电影、剧集与合集');
+    final full = FeedbackPane(
+      bottomInset: widget.bottomInset,
+      title: title,
+      message: message,
+      icon: CupertinoIcons.search,
+    );
+    if (!TvMode.of(context)) return full;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+        if (bounds.maxHeight >= 230 * scale) return full;
+        // A short TV viewport leaves no room for the large decorative icon.
+        // Keep guidance in sight without requiring focus on a static panel.
+        final describe = bounds.maxHeight >= 114 * scale;
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Semantics(
+              hint: describe ? null : message,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  ),
+                  if (describe) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

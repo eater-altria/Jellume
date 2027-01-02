@@ -3,16 +3,20 @@ part of 'components.dart';
 class PageTitle extends StatelessWidget {
   final String title;
   final String? subtitle;
+  final Widget? subtitleTrailing;
+  final double bottomSpacing;
   final List<Widget> actions;
   const PageTitle(
     this.title, {
     super.key,
     this.subtitle,
+    this.subtitleTrailing,
+    this.bottomSpacing = 20,
     this.actions = const [],
   });
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(22, 14, 16, 20),
+    padding: EdgeInsets.fromLTRB(22, 14, 16, bottomSpacing),
     child: Row(
       children: [
         Expanded(
@@ -28,9 +32,23 @@ class PageTitle extends StatelessWidget {
               ),
               if (subtitle != null) ...[
                 const SizedBox(height: 6),
-                Text(
-                  subtitle!,
+                DefaultTextStyle.merge(
                   style: TextStyle(color: secondaryText(context), fontSize: 13),
+                  child: subtitleTrailing == null
+                      ? Text(subtitle!)
+                      : Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                subtitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            subtitleTrailing!,
+                          ],
+                        ),
                 ),
               ],
             ],

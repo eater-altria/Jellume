@@ -421,12 +421,14 @@ class MediaItem {
   String localizedEpisodeSummary(
     AppStrings strings, {
     bool includeSeason = false,
+    bool includeSeries = true,
   }) {
     final position = _localizedEpisodePosition(
       strings,
       includeSeason ? seasonNumber : null,
       episodeNumber,
     );
+    if (!includeSeries) return position;
     final parts = [
       if (seriesName.isNotEmpty) seriesName,
       if (position.isNotEmpty) position,

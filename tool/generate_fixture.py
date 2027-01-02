@@ -33,6 +33,25 @@ draw.text((26, 2), 'O R B I T', fill='white')
 logo.resize((340, 80), Image.Resampling.NEAREST).save(root / 'orbit-logo.png')
 if not (root / 'sample.mp4').exists():
     subprocess.run(['ffmpeg', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '60', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-c:a', 'aac', '-movflags', '+faststart', str(root / 'sample.mp4')], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# Only the dedicated Connect item uses this file. Keep the original video
+# and first AAC stream unchanged, and give both tracks distinct languages.
+connect_video = root / 'connect-tracks.mp4'
+if not connect_video.exists():
+    pending = root / 'connect-tracks.partial.mp4'
+    subprocess.run([
+        'ffmpeg', '-y', '-loglevel', 'error', '-i', str(root / 'sample.mp4'),
+        '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000:duration=60',
+        '-map', '0:v:0', '-map', '0:a:0', '-map', '1:a:0',
+        '-c:v', 'copy', '-c:a:0', 'copy', '-c:a:1', 'aac',
+        '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=jpn',
+        '-disposition:a:0', 'default', '-disposition:a:1', '0',
+        '-movflags', '+faststart', str(pending),
+    ], check=True)
+    pending.replace(connect_video)
+(root / 'connect-tracks.srt').write_text(''.join(
+    f'{i+1}\n00:00:{i:02},000 --> 00:00:{i:02},999\nCONNECT CAPTION {i+1}\n\n'
+    for i in range(60)
+), encoding='utf-8')
 if not (root / 'embedded-subtitle.mkv').exists():
     cues = ''.join(
         f'{i+1}\n00:00:{i:02},000 --> 00:00:{i:02},999\nSYNTHETIC EMBEDDED CAPTION {i+1}\n\n'

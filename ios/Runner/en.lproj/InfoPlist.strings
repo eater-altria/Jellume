@@ -1,1 +1,2 @@
-"NSLocalNetworkUsageDescription" = "Discover DLNA TVs and connect to your Jellyfin, Emby, WebDAV and SMB servers on the local network.";
+"NSLocalNetworkUsageDescription" = "Discover Jellume and DLNA TVs and connect to Jellyfin, Emby, WebDAV and SMB servers on your local network.";
+"NSCameraUsageDescription" = "Scan the QR code on your TV to pair with Jellume. Images stay on this device.";

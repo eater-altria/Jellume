@@ -114,6 +114,8 @@ extension _TvPlayback on PlaybackSession {
     Object? terminalCause,
     bool softwareOnly = false,
     bool retryAac = false,
+    bool automaticFallback = false,
+    Future<void> Function()? beforeConnectDecoder,
   }) {
     if (closed) return Future.value();
     if (minimumStage == TvPlaybackStage.direct && !retryAac) {
@@ -122,10 +124,10 @@ extension _TvPlayback on PlaybackSession {
     if (terminalCause == null) _tvFailureDetail = null;
     resetCaptions();
     importedCaptions.clear();
-    final generation = ++_generation;
+    final generation = _advanceGeneration(automaticFallback: automaticFallback);
     appleTvPlayer?.cancelOpening();
     _openScope.cancel();
-    final work = _openScope = _PlaybackScope();
+    final work = _openScope = _PlaybackScope(beforeConnectDecoder);
     final target = sourceId ?? (source?['Id'] as String?) ?? requestedSource;
     final sameSource = source != null && target == source?['Id'];
     if (!sameSource) _syncSources.clear();
@@ -256,6 +258,10 @@ extension _TvPlayback on PlaybackSession {
             return;
           }
         }
+        if (request.scope.awaitingDecoder) {
+          await request.scope.claimDecoder();
+          if (!current()) return;
+        }
         final preferHardware = !softwareOnly && app.flag('preferHwDecode');
         selection = _bindTvPlan(plan, request, preferHardware);
         try {
@@ -370,6 +376,7 @@ extension _TvPlayback on PlaybackSession {
       }
       unawaited(
         _scheduleTvOpen(
+          automaticFallback: true,
           sourceId: pinned,
           maxBitrate: request.maxBitrate,
           position: lastPosition,

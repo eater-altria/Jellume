@@ -127,9 +127,7 @@ void main() {
         AppScope(
           state: app,
           child: MaterialApp(
-            home: Scaffold(
-              body: HomePage(server: fixtureServer, search: () {}),
-            ),
+            home: Scaffold(body: HomePage(server: fixtureServer)),
           ),
         ),
       );
@@ -181,26 +179,23 @@ void main() {
       }
     },
   );
-  test(
-    'full library uses raw offsets, deduplicates, exhausts capped unknown totals',
-    () async {
-      final api = FixtureApi();
-      api.onQuery = (query, scope) async => switch (query['StartIndex']) {
-        0 => MediaPage([media('a'), media('b')], null, rawCount: 3),
-        3 => MediaPage([media('b'), media('c')], null),
-        _ => MediaPage([], null),
-      };
-      final result = await loadLibraryPosters(api, library, RequestScope());
-      expect(result.map((i) => i.id), ['a', 'b', 'c']);
-      expect(api.calls.map((c) => c.params['StartIndex']), [0, 3, 5]);
-      for (final call in api.calls) {
-        expect(call.params['ParentId'], library.id);
-        expect(call.params['IncludeItemTypes'], 'Movie');
-        expect(call.params['Recursive'], true);
-        expect(call.params.containsKey('Filters'), false);
-      }
-    },
-  );
+  test('full library uses raw offsets, deduplicates, exhausts capped unknown totals', () async {
+    final api = FixtureApi();
+    api.onQuery = (query, scope) async => switch (query['StartIndex']) {
+      0 => MediaPage([media('a'), media('b')], null, rawCount: 3),
+      3 => MediaPage([media('b'), media('c')], null),
+      _ => MediaPage([], null),
+    };
+    final result = await loadLibraryPosters(api, library, RequestScope());
+    expect(result.map((i) => i.id), ['a', 'b', 'c']);
+    expect(api.calls.map((c) => c.params['StartIndex']), [0, 3, 5]);
+    for (final call in api.calls) {
+      expect(call.params['ParentId'], library.id);
+      expect(call.params['IncludeItemTypes'], 'Movie');
+      expect(call.params['Recursive'], true);
+      expect(call.params.containsKey('Filters'), false);
+    }
+  });
 
   test(
     'TV library exports series, repeated pages and premature ends fail',

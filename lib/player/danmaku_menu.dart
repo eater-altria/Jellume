@@ -10,6 +10,8 @@ import '../core/models.dart';
 import '../core/state.dart';
 import '../l10n/strings.dart';
 import '../ui/tv_mode.dart';
+import '../ui/connect/input.dart';
+import '../ui/connect/navigation.dart';
 import 'playback_danmaku.dart';
 import 'player_page_menu_sheet.dart';
 
@@ -99,79 +101,85 @@ class DanmakuMenu extends StatelessWidget {
           return _ChoiceKey((id, occurrence), position);
         }
 
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (controller.loading) const LinearProgressIndicator(),
-            if (controller.error case final error?)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(switch (error) {
-                  ApiException(status: 404) => context.tr(
-                    '服务器未提供此视频的弹幕，可导入 XML 或更换来源。',
-                  ),
-                  PersistenceError() => context.tr('设置保存失败'),
-                  _ => readableError(error, context.strings),
-                }),
-              ),
-            ListTile(
-              title: Text(context.tr('{0} 条弹幕', [controller.comments.length])),
-              subtitle: Text(
-                selected == null
-                    ? context.tr(manual ? '未匹配的文件不会自动搜索弹幕。' : '服务器插件 / 当前导入')
-                    : '${selected['episode']} · ${selected['title']}',
-              ),
-            ),
-            if (!manual || selected != null)
+        return ConnectNavigationArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (controller.loading) const LinearProgressIndicator(),
+              if (controller.error case final error?)
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text(switch (error) {
+                    ApiException(status: 404) => context.tr(
+                      '服务器未提供此视频的弹幕，可导入 XML 或更换来源。',
+                    ),
+                    PersistenceError() => context.tr('设置保存失败'),
+                    _ => readableError(error, context.strings),
+                  }),
+                ),
               ListTile(
-                key: const ValueKey('danmaku-reload'),
-                title: Text(context.tr('重新获取弹幕')),
-                leading: const Icon(CupertinoIcons.arrow_clockwise),
-                onTap: manual
-                    ? () => controller.load(choice: selected)
-                    : controller.load,
-              ),
-            ListTile(
-              key: _searchKey,
-              title: Text(context.tr('搜索自定义 API 来源')),
-              leading: const Icon(CupertinoIcons.search),
-              onTap: manual
-                  ? () => controller.searchWithPrompt(() async {
-                      final value = await showPlaybackDialog<String>(
-                        context,
-                        const _KeywordDialog(),
-                      );
-                      if (!context.mounted ||
-                          ModalRoute.isCurrentOf(context) != true) {
-                        return null;
-                      }
-                      return value;
-                    })
-                  : () => controller.load(search: true),
-            ),
-            if (!appleTv)
-              ListTile(
-                key: const ValueKey('danmaku-import'),
-                title: Text(context.tr('导入 XML 文件')),
-                leading: const Icon(CupertinoIcons.folder),
-                onTap: () => controller.importFile(
-                  _pickFile,
-                  menuCurrent: () =>
-                      context.mounted &&
-                      ModalRoute.isCurrentOf(context) == true,
+                title: Text(
+                  context.tr('{0} 条弹幕', [controller.comments.length]),
+                ),
+                subtitle: Text(
+                  selected == null
+                      ? context.tr(manual ? '未匹配的文件不会自动搜索弹幕。' : '服务器插件 / 当前导入')
+                      : '${selected['episode']} · ${selected['title']}',
                 ),
               ),
-            for (final (position, choice) in controller.choices.indexed)
+              if (!manual || selected != null)
+                ListTile(
+                  key: const ValueKey('danmaku-reload'),
+                  title: Text(context.tr('重新获取弹幕')),
+                  leading: const Icon(CupertinoIcons.arrow_clockwise),
+                  onTap: manual
+                      ? () => controller.load(choice: selected)
+                      : controller.load,
+                ),
               ListTile(
-                key: choiceKey(choice, position),
-                title: Text(string(choice['episode'])),
-                subtitle: Text(string(choice['title'])),
-                trailing: choice['id'] == selected?['id']
-                    ? const Icon(CupertinoIcons.checkmark)
-                    : null,
-                onTap: () => controller.load(choice: choice),
+                key: _searchKey,
+                title: Text(context.tr('搜索自定义 API 来源')),
+                leading: const Icon(CupertinoIcons.search),
+                onTap: manual
+                    ? () => controller.searchWithPrompt(() async {
+                        final value = await showPlaybackDialog<String>(
+                          context,
+                          const _KeywordDialog(),
+                        );
+                        if (!context.mounted ||
+                            ModalRoute.isCurrentOf(context) != true) {
+                          return null;
+                        }
+                        return value;
+                      })
+                    : () => controller.load(search: true),
               ),
-          ],
+              if (!appleTv)
+                ConnectPhysicalOnly(
+                  child: ListTile(
+                    key: const ValueKey('danmaku-import'),
+                    title: Text(context.tr('导入 XML 文件')),
+                    leading: const Icon(CupertinoIcons.folder),
+                    onTap: () => controller.importFile(
+                      _pickFile,
+                      menuCurrent: () =>
+                          context.mounted &&
+                          ModalRoute.isCurrentOf(context) == true,
+                    ),
+                  ),
+                ),
+              for (final (position, choice) in controller.choices.indexed)
+                ListTile(
+                  key: choiceKey(choice, position),
+                  title: Text(string(choice['episode'])),
+                  subtitle: Text(string(choice['title'])),
+                  trailing: choice['id'] == selected?['id']
+                      ? const Icon(CupertinoIcons.checkmark)
+                      : null,
+                  onTap: () => controller.load(choice: choice),
+                ),
+            ],
+          ),
         );
       },
     ),
@@ -188,10 +196,12 @@ class _KeywordDialog extends StatefulWidget {
 class _KeywordDialogState extends State<_KeywordDialog> {
   final confirm = FocusNode();
   final cancel = FocusNode();
+  final controller = TextEditingController();
   String keyword = '';
 
   @override
   void dispose() {
+    controller.dispose();
     confirm.dispose();
     cancel.dispose();
     super.dispose();
@@ -213,44 +223,58 @@ class _KeywordDialogState extends State<_KeywordDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: Text(context.tr('搜索自定义 API 来源')),
-    content: SizedBox(
-      width: 420,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.arrowDown): focusAction,
-        },
-        child: TextField(
-          autofocus: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          enableIMEPersonalizedLearning: false,
-          textInputAction: TextInputAction.done,
-          decoration: InputDecoration(
-            labelText: context.tr('弹幕搜索关键词'),
-            helperText: context.tr('确认搜索后，关键词会发送至自定义弹幕 API。'),
-            helperMaxLines: 4,
+  Widget build(BuildContext context) => ConnectNavigationArea(
+    child: AlertDialog(
+      scrollable: true,
+      title: Text(context.tr('搜索自定义 API 来源')),
+      content: SizedBox(
+        width: 420,
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.arrowDown): focusAction,
+          },
+          child: ConnectInputTarget(
+            type: ConnectField.danmaku,
+            controller: controller,
+            label: context.tr('弹幕搜索关键词'),
+            submit: (value) {
+              if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+              controller.value = value;
+              setState(() => keyword = value.text.trim());
+              focusAction();
+            },
+            child: TextField(
+              controller: controller,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              textInputAction: TextInputAction.done,
+              decoration: InputDecoration(
+                labelText: context.tr('弹幕搜索关键词'),
+                helperText: context.tr('确认搜索后，关键词会发送至自定义弹幕 API。'),
+                helperMaxLines: 4,
+              ),
+              onChanged: (text) => setState(() => keyword = text.trim()),
+              onSubmitted: (_) => focusAction(),
+            ),
           ),
-          onChanged: (text) => setState(() => keyword = text.trim()),
-          onSubmitted: (_) => focusAction(),
         ),
       ),
+      actions: [
+        TextButton(
+          focusNode: cancel,
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.tr('取消')),
+        ),
+        FilledButton(
+          focusNode: confirm,
+          onPressed: keyword.isEmpty
+              ? null
+              : () => Navigator.pop(context, keyword),
+          child: Text(context.tr('搜索')),
+        ),
+      ],
     ),
-    actions: [
-      TextButton(
-        focusNode: cancel,
-        onPressed: () => Navigator.pop(context),
-        child: Text(context.tr('取消')),
-      ),
-      FilledButton(
-        focusNode: confirm,
-        onPressed: keyword.isEmpty
-            ? null
-            : () => Navigator.pop(context, keyword),
-        child: Text(context.tr('搜索')),
-      ),
-    ],
   );
 }

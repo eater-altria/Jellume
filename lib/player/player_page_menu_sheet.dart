@@ -100,8 +100,9 @@ Future<T?> showPlaybackDialog<T>(
   BuildContext context,
   Widget dialog, {
   Color? barrierColor,
+  PlaybackMenuRoutes? menuRoutes,
 }) {
-  final owner = ModalRoute.settingsOf(context)?.arguments;
+  final owner = menuRoutes ?? ModalRoute.settingsOf(context)?.arguments;
   final routes = owner is PlaybackMenuRoutes ? owner : PlaybackMenuRoutes();
   final navigator = Navigator.of(context);
   return routes._push(

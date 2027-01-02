@@ -72,6 +72,18 @@ class ProgressRecovery {
     if (_checking == id && identical(_server, server)) _request?.cancel();
   }
 
+  // The receiving device owns progress now. Discard this route's offline
+  // checkpoint without touching a newer local session for the same item.
+  Future<void> relinquish(Server server, String id, Object owner) async {
+    final key = _key(server);
+    final route = (key, id);
+    if (!identical(_playing[route], owner)) return;
+    _playing.remove(route);
+    final queue = _read(key);
+    if (queue.remove(id) != null) await _write(key, queue);
+    _schedule();
+  }
+
   Future<void> record(
     Server server,
     Object owner,

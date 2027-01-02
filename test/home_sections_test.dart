@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/core/top_shelf.dart';
 import 'package:jellume/l10n/strings.dart';
+import 'package:jellume/main.dart';
 import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/connect/entry.dart';
+import 'package:jellume/ui/tab_bar_glass.dart';
 import 'package:jellume/ui/home.dart';
 import 'package:jellume/ui/library_cover_collage.dart';
 import 'package:jellume/ui/page_control.dart';
@@ -61,7 +65,6 @@ void main() {
               server: app.active,
               active: active,
               topShelf: topShelf,
-              search: () {},
             ),
           ),
         ),
@@ -216,22 +219,33 @@ void main() {
       'name': 'Other',
     });
     app.servers.add(other);
-    await show(tester, app);
+    FlutterSecureStorage.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 2670);
+    tester.view.devicePixelRatio = 3.25;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(JellumeApp(app: app));
+    await tester.pumpAndSettle();
+    final heading = find.byType(PageTitle);
+    expect(tester.widget<PageTitle>(heading).actions, [isA<ConnectButton>()]);
+    expect(find.byType(ConnectButton).hitTestable(), findsOneWidget);
+    expect(find.byTooltip('选择服务器'), findsNothing);
+    expect(find.byTooltip('搜索'), findsNothing);
+    final tabs = find.byType(TabBarGlass);
+    expect(tester.widget<TabBarGlass>(tabs).count, 5);
     final stale = Completer<MediaPage>();
     api.onViews = (_) => stale.future;
     final pending = tester
         .widget<RefreshIndicator>(find.byType(RefreshIndicator))
         .onRefresh();
     final oldRequest = api.calls.last.scope;
-    await tester.tap(find.byTooltip('Select server'));
+    await tester.tap(find.descendant(of: tabs, matching: find.text('服务器')));
     await tester.pumpAndSettle();
+    api.onViews = null;
+    api.onQuery = (_, _) async => MediaPage([media('new')], 1);
     await tester.tap(find.text('Other'));
     await tester.pumpAndSettle();
     expect(app.active, same(other));
-
-    api.onViews = null;
-    api.onQuery = (_, _) async => MediaPage([media('new')], 1);
-    await show(tester, app);
+    expect(tester.widget<TabBarGlass>(tabs).index, 0);
     expect(oldRequest.cancelled, isTrue);
     stale.complete(MediaPage([], 0));
     await pending;

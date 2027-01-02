@@ -7,6 +7,21 @@ Json? _findPlaybackSource(Iterable<Json> sources, String? id) =>
 // Cancel other work immediately, but give that response a bounded chance to
 // arrive so even a superseded open can release the encoder.
 final class _PlaybackScope extends RequestScope {
+  _PlaybackScope([this._beforeDecoder]);
+
+  Future<void> Function()? _beforeDecoder;
+  bool get awaitingDecoder => _beforeDecoder != null;
+
+  // A remote replacement negotiates while the old player is still usable.
+  // A fallback within this open must never run the handover a second time.
+  Future<void> claimDecoder() async {
+    check();
+    final claim = _beforeDecoder!;
+    _beforeDecoder = null;
+    await claim();
+    check();
+  }
+
   void Function()? _expire;
   Timer? _deadline;
 
@@ -45,6 +60,7 @@ final class _PlaybackScope extends RequestScope {
   @override
   void cancel() {
     if (cancelled) return;
+    _beforeDecoder = null;
     super.cancel();
     if (_expire case final expire?) {
       _deadline = Timer(const Duration(seconds: 1), expire);
@@ -82,7 +98,7 @@ extension _PlaybackOpening on PlaybackSession {
     _startLog?.dispose();
     _probe?.dispose();
     _leavePlayback();
-    _generation++;
+    _advanceGeneration();
     _audioChoiceRevision++;
     _reporter?.pauseTimer();
     _errorTimer?.cancel();

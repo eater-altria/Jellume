@@ -15,6 +15,9 @@
 
 ### Google Play 提交前检查
 
+- 对照 [Connect 验收指南](CONNECT.md) 检查相机仅在主动扫码时申请，合并清单中的相机、自动对焦和触摸屏均为可选硬件。用 Android TV 验证没有相机也能扫码配对。核对连接通知、锁屏媒体信息、电视撤权和本机播放优先级。
+- 核对 APK 和 AAB 包含同版本离线网页。运行 `npm ci --prefix tool/connect_web`、`node tool/connect_web/bundle.mjs --check` 和浏览器互操作测试。真实网络验收同时检查服务关闭后端口不可用、配置独立授权及媒体原画请求。
+
 - 在勾选 `publish_play` 前完成 [Play Console 应用内容检查](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en)。核对隐私政策、广告、目标受众、内容分级、应用访问权限和数据安全表。按[审核访问步骤](IOS_RELEASE.md#审核访问)在控制台填写英文说明和专用账号，覆盖手机及 Android TV。不要把凭据写进版本说明、仓库或 Actions 日志。
 - 在本次 Play AAB 的合并清单中核对目标 API、网络、音频和唤醒锁等权限。检查 `tool/ci_android_release.sh` 的权限校验结果，确认未引入 `USE_BIOMETRIC`、`USE_FINGERPRINT` 或 Direct 专用的 `REQUEST_INSTALL_PACKAGES`。从 Play 测试轨道安装后验证没有 APK 自更新入口，并用 Play 应用签名证书核对 Google 登录的 OAuth 配置。
 - 依照 [Android 16 KB 页面大小指南](https://developer.android.com/guide/practices/page-sizes)检查 AAB 的打包配置、生成 APK 的 ZIP 对齐和 ARM64 原生库的 ELF 加载段对齐，覆盖 Flutter、mpv、libdovi 桥接库和 JNI 依赖。用 16 KB 环境验证冷启动和播放。ELF Build ID 校验只能确认编译产物是否一致。
@@ -27,6 +30,7 @@
 | --- | --- |
 | Jellyfin / Emby | 登录凭据、账号与设备标识、搜索、播放进度和观看记录分别发往哪里。核对外部封面、字幕和弹幕请求是否携带媒体服务器凭据。 |
 | WebDAV / SMB 文件源 | 核对本机安全存储、文件源与备份的隔离、目录与媒体只读访问、HTTP 确认、重定向以及 SMB 签名和加密。检查删除连接后的本地索引、凭据和图片缓存。 |
+| Jellume Connect | 复核局域网发现的设备名称和随机标识、相机画面本机处理、输入文字、缩略图、相对路径、播放状态、锁屏显示及设备配对密钥的存放与撤销。区分遥控、独立配置和 DLNA 三种数据流。 |
 | TMDB | 用户保存令牌时通过 HTTPS 验证，刮削和手动搜索会提交从文件名、文件夹名或用户输入获得的片名、编号、年份、季集和语言。检查图片请求、查询词隐私提示及令牌清除。核对 [TMDB 署名要求](https://developer.themoviedb.org/docs/faq) 和实际用途所需的授权。 |
 | 刮削进度 | 核实通知权限、锁屏可见内容、取消及超时恢复。Android 发布前按实际的 dataSync 前台服务用途检查 [Play Console 申报](https://support.google.com/googleplay/android-developer/answer/13392821)。 |
 | AI 字幕 | 获取模型、测试和翻译分别核对授权范围、服务地址、API 密钥、示例文本、字幕及上下文。检查拒绝、撤回和更换服务后是否停止未经授权的发送。 |

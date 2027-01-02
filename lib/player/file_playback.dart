@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:uuid/uuid.dart';
 
+import '../core/connect/media_resolver.dart'
+    show checkConnectFile, connectFileStamp;
 import '../core/files/file_catalog.dart';
 import '../core/files/file_library_api.dart';
 import '../core/files/file_source.dart';
@@ -67,11 +69,13 @@ final class FilePlayback {
       string(selected['Id']),
     );
     work.check();
+    checkConnectFile(selected, indexed);
     final file = await api.provider.resolvePlaybackSource(indexed.path, work);
     work.check();
     if (!file.isVideo || file.path != indexed.path) {
       throw const FileFailure(FileError.unsafePath);
     }
+    checkConnectFile(selected, file);
     final range = FileRangeSource(api.provider, file);
     final media = <String, dynamic>{
       ...selected,
@@ -80,7 +84,7 @@ final class FilePlayback {
       'Size': file.size,
       'SupportsDirectPlay': true,
       'SupportsTranscoding': false,
-    };
+    }..remove(connectFileStamp);
     // Supplemental probes must never make the video depend on permission
     // to enumerate siblings or on a successful container parse.
     final optional = RequestScope.linked([work]);
@@ -254,6 +258,11 @@ final class FileProgress {
   }
 
   void pause() => _timer?.cancel();
+
+  void handoff() {
+    pause();
+    _pending.clear();
+  }
 
   void replay() {
     if (!_completed) return;

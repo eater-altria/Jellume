@@ -12,8 +12,12 @@
     <key>NSAllowsLocalNetworking</key>
     <true/>
   </dict>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_jellume._tcp</string>
+  </array>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Connect to your Jellyfin, Emby, WebDAV and SMB servers and let your phone configure this Apple TV on the local network.</string>
+  <string>Connect to Jellyfin, Emby, WebDAV and SMB servers and let nearby phones find, configure and control Jellume on this Apple TV.</string>
   <key>CFBundleExecutable</key>
   <string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key>

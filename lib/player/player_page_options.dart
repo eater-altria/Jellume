@@ -17,52 +17,54 @@ extension _PlayerPageOptions on _PlayerPageState {
     bool saving = false;
     _presentMenu(
       context.tr('本季片头片尾时长'),
-      StatefulBuilder(
-        builder: (sheet, refresh) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(sheet.tr('仅在缺少标记和明确章节时使用，设为 0 秒停用。')),
-              for (final kind in SegmentKind.values) ...[
-                Text(
-                  sheet.tr(
-                    kind == SegmentKind.intro ? '片头 {0} 秒' : '片尾 {0} 秒',
-                    [seconds[kind.name]!],
+      ConnectPhysicalOnly(
+        child: StatefulBuilder(
+          builder: (sheet, refresh) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(sheet.tr('仅在缺少标记和明确章节时使用，设为 0 秒停用。')),
+                for (final kind in SegmentKind.values) ...[
+                  Text(
+                    sheet.tr(
+                      kind == SegmentKind.intro ? '片头 {0} 秒' : '片尾 {0} 秒',
+                      [seconds[kind.name]!],
+                    ),
                   ),
-                ),
-                tvSliderNavigation(
-                  sheet,
-                  Slider(
-                    max: 600,
-                    divisions: 600,
-                    value: seconds[kind.name]!.toDouble(),
-                    onChanged: (value) {
-                      if (!saving) {
-                        refresh(() => seconds[kind.name] = value.round());
+                  tvSliderNavigation(
+                    sheet,
+                    Slider(
+                      max: 600,
+                      divisions: 600,
+                      value: seconds[kind.name]!.toDouble(),
+                      onChanged: (value) {
+                        if (!saving) {
+                          refresh(() => seconds[kind.name] = value.round());
+                        }
+                      },
+                    ),
+                  ),
+                ],
+                FilledButton(
+                  onPressed: () async {
+                    if (saving || !_canUseMenu(s)) return;
+                    saving = true;
+                    try {
+                      await s.app.setSetting(key, Map.of(seconds));
+                      if (sheet.mounted &&
+                          ModalRoute.of(sheet)?.isCurrent == true) {
+                        Navigator.pop(sheet);
                       }
-                    },
-                  ),
+                    } catch (_) {
+                      if (sheet.mounted) toast(sheet, sheet.tr('设置保存失败'));
+                    } finally {
+                      saving = false;
+                    }
+                  },
+                  child: Text(sheet.tr('保存')),
                 ),
               ],
-              FilledButton(
-                onPressed: () async {
-                  if (saving || !_canUseMenu(s)) return;
-                  saving = true;
-                  try {
-                    await s.app.setSetting(key, Map.of(seconds));
-                    if (sheet.mounted &&
-                        ModalRoute.of(sheet)?.isCurrent == true) {
-                      Navigator.pop(sheet);
-                    }
-                  } catch (_) {
-                    if (sheet.mounted) toast(sheet, sheet.tr('设置保存失败'));
-                  } finally {
-                    saving = false;
-                  }
-                },
-                child: Text(sheet.tr('保存')),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -80,11 +82,13 @@ extension _PlayerPageOptions on _PlayerPageState {
         if (season != null) context.tr('第{0}季', [season]),
       ].join(' · '),
       Builder(
-        builder: (sheet) => PlaybackEpisodeList(
-          queue: queue!,
-          playing: item,
-          onSelected: (episode) =>
-              _afterMenu(sheet, () => _switchTo(episode), parent: settings),
+        builder: (sheet) => ConnectNavigationArea.play(
+          child: PlaybackEpisodeList(
+            queue: queue!,
+            playing: item,
+            onSelected: (episode) =>
+                _afterMenu(sheet, () => _switchTo(episode), parent: settings),
+          ),
         ),
       ),
       trigger,
@@ -143,23 +147,25 @@ extension _PlayerPageOptions on _PlayerPageState {
     final changes = Listenable.merge([s, queue, playbackWindow, s.app]);
     _presentMenu(
       context.tr('播放设置'),
-      StreamBuilder(
-        stream: s.player.stream.rate,
-        builder: (_, _) => ListenableBuilder(
-          listenable: changes,
-          builder: (sheet, _) => SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final option in _moreOptions(sheet, s))
-                  if (_tv)
-                    Focus(
-                      canRequestFocus: false,
-                      child: TvFocusHighlight(radius: 16, child: option),
-                    )
-                  else
-                    option,
-              ],
+      ConnectNavigationArea(
+        child: StreamBuilder(
+          stream: s.player.stream.rate,
+          builder: (_, _) => ListenableBuilder(
+            listenable: changes,
+            builder: (sheet, _) => SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in _moreOptions(sheet, s))
+                    if (_tv)
+                      Focus(
+                        canRequestFocus: false,
+                        child: TvFocusHighlight(radius: 16, child: option),
+                      )
+                    else
+                      option,
+                ],
+              ),
             ),
           ),
         ),
@@ -177,13 +183,43 @@ extension _PlayerPageOptions on _PlayerPageState {
       subtitles,
     );
     return [
+      if (_connect.bus != null) ...[
+        ConnectPhysicalOnly(
+          child: ListTile(
+            leading: const Icon(Icons.devices),
+            title: const Text('Jellume Connect'),
+            onTap: () => _afterMenu(sheet, () => openConnect(context)),
+          ),
+        ),
+        if (!_connect.bus!.television &&
+            (!_connect.bus!.client.connected ||
+                _connect.bus!.client.permissions.containsAll({
+                  ConnectPermission.mediaLaunch,
+                  ConnectPermission.playbackControl,
+                  ConnectPermission.playbackInfo,
+                })))
+          ListTile(
+            leading: const Icon(Icons.tv),
+            title: Text(context.tr('接续到电视播放')),
+            onTap: _canControlPlayback
+                ? () => _afterMenu(
+                    sheet,
+                    () => _connect.bus?.client.connected == true
+                        ? handoffToTv(context)
+                        : openConnect(context),
+                  )
+                : null,
+          ),
+      ],
       if (subtitlesFirst) subtitleButton,
       if (s.app.flag('danmakuInMenu'))
-        SwitchListTile.adaptive(
-          secondary: const Icon(CupertinoIcons.text_bubble),
-          title: Text(context.tr('弹幕')),
-          value: s.app.flag('danmakuEnabled'),
-          onChanged: _setDanmaku,
+        ConnectPhysicalOnly(
+          child: SwitchListTile.adaptive(
+            secondary: const Icon(CupertinoIcons.text_bubble),
+            title: Text(context.tr('弹幕')),
+            value: s.app.flag('danmakuEnabled'),
+            onChanged: _setDanmaku,
+          ),
         ),
       if (!_tv && playbackWindow.supported && s.app.flag('pipInMenu'))
         ListTile(
@@ -269,10 +305,12 @@ extension _PlayerPageOptions on _PlayerPageState {
       if (s.app.flag('skipSegmentButton') &&
           _canUseMenu(s) &&
           s.seasonKey != null)
-        playbackSubmenu(
-          CupertinoIcons.forward_end,
-          context.tr('本季片头片尾时长'),
-          (trigger) => _seasonDurations(s, trigger),
+        ConnectPhysicalOnly(
+          child: playbackSubmenu(
+            CupertinoIcons.forward_end,
+            context.tr('本季片头片尾时长'),
+            (trigger) => _seasonDurations(s, trigger),
+          ),
         ),
       if (item.chapters.isNotEmpty)
         playbackSubmenu(
@@ -296,13 +334,15 @@ extension _PlayerPageOptions on _PlayerPageState {
       if (!_appleTv &&
           s.applePlayer == null &&
           s.app.flag('showScreenshotButton'))
-        ListTile(
-          leading: const Icon(CupertinoIcons.camera),
-          title: Text(context.tr('视频截图')),
-          onTap: () {
-            Navigator.pop(context);
-            screenshot();
-          },
+        ConnectPhysicalOnly(
+          child: ListTile(
+            leading: const Icon(CupertinoIcons.camera),
+            title: Text(context.tr('视频截图')),
+            onTap: () {
+              Navigator.pop(context);
+              screenshot();
+            },
+          ),
         ),
       playbackSubmenu(
         CupertinoIcons.info_circle,
@@ -318,16 +358,57 @@ extension _PlayerPageOptions on _PlayerPageState {
         _switchOption(sheet, -1, context.tr('上一个视频')),
         _switchOption(sheet, 1, context.tr('下一个视频')),
       ],
-      if (!_appleTv) _volumeControl(),
+      if (_connect.bus?.television == true) ...[
+        StreamBuilder<double>(
+          stream: s.player.stream.volume,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(context.tr('播放器音量')),
+              ),
+              tvSliderNavigation(
+                context,
+                Slider(
+                  key: const ValueKey('connect-player-volume'),
+                  value: s.player.state.volume.clamp(0.0, 100.0),
+                  max: 100,
+                  onChanged: !_canControlPlayback
+                      ? null
+                      : (value) async {
+                          if (!_canUseMenu(s)) return;
+                          try {
+                            await s.player.setVolume(value);
+                          } catch (_) {
+                            if (context.mounted) {
+                              toast(context, context.tr('调节失败，请重试'));
+                            }
+                          }
+                        },
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!_appleTv)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Text(context.tr('系统媒体音量')),
+          ),
+      ],
+      if (!_appleTv) ConnectPhysicalOnly(child: _volumeControl()),
     ];
   }
 
   Widget _switchOption(BuildContext sheet, int direction, String title) {
     final action = _switchAction(direction);
-    return ListTile(
-      title: Text(title),
-      enabled: action != null,
-      onTap: action == null ? null : () => _afterMenu(sheet, action),
+    return ConnectNavigationArea.play(
+      child: ListTile(
+        title: Text(title),
+        enabled: action != null,
+        onTap: action == null ? null : () => _afterMenu(sheet, action),
+      ),
     );
   }
 

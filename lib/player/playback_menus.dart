@@ -12,12 +12,17 @@ import '../core/xunlei_subtitles.dart';
 import '../core/playback_quality.dart';
 import '../l10n/strings.dart';
 import '../ui/components.dart';
+import '../ui/connect/navigation.dart'
+    show ConnectNavigation, ConnectPhysicalOnly, ConnectNavigationArea;
 import '../ui/tv_mode.dart';
 import 'caption_panel.dart';
 import 'session.dart';
 import 'subtitle_search.dart';
 import 'subtitle_sync_dialog.dart';
 import 'subtitle_timing.dart';
+
+export '../ui/connect/navigation.dart'
+    show ConnectNavigation, ConnectPhysicalOnly, ConnectNavigationArea;
 
 typedef _MenuChoice<T> = ({T value, String title, String? subtitle});
 
@@ -131,7 +136,10 @@ class PlaybackMenus {
     }
 
     menu(title, [
-      ListenableBuilder(listenable: session, builder: build),
+      ConnectNavigationArea(
+        available: () => T != AudioTrack || !session.transcode,
+        child: ListenableBuilder(listenable: session, builder: build),
+      ),
     ], trigger);
   }
 
@@ -188,7 +196,7 @@ class PlaybackMenus {
     context.tr('播放速度'),
     trigger,
     choices: (_) => [
-      for (final rate in const [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0])
+      for (final rate in playbackRates)
         (value: rate, title: '$rate×', subtitle: null),
     ],
     selected: (rate) => session.player.state.rate == rate,
@@ -226,9 +234,11 @@ class PlaybackMenus {
   void subtitles([BuildContext? trigger]) {
     subtitleError = null;
     menu(context.tr('字幕'), [
-      ListenableBuilder(
-        listenable: Listenable.merge([session, _subtitleLoading]),
-        builder: (_, _) => StatefulBuilder(builder: _subtitleOptions),
+      ConnectNavigationArea(
+        child: ListenableBuilder(
+          listenable: Listenable.merge([session, _subtitleLoading]),
+          builder: (_, _) => StatefulBuilder(builder: _subtitleOptions),
+        ),
       ),
     ], trigger);
   }
@@ -240,17 +250,19 @@ class PlaybackMenus {
     final ready = !subtitleLoading && s.ready && !s.closed;
     return Column(
       children: [
-        ListTile(
-          leading: const Icon(Icons.translate),
-          title: Text(translation),
-          subtitle: Text(
-            captions == null
-                ? sheet.tr('主字幕与副字幕')
-                : captionStatus(sheet, captions),
+        ConnectPhysicalOnly(
+          child: ListTile(
+            leading: const Icon(Icons.translate),
+            title: Text(translation),
+            subtitle: Text(
+              captions == null
+                  ? sheet.tr('主字幕与副字幕')
+                  : captionStatus(sheet, captions),
+            ),
+            onTap: subtitleLoading
+                ? null
+                : () => menu(translation, [CaptionPanel(session: s)], sheet),
           ),
-          onTap: subtitleLoading
-              ? null
-              : () => menu(translation, [CaptionPanel(session: s)], sheet),
         ),
         Builder(
           builder: (trigger) => ListTile(
@@ -281,10 +293,12 @@ class PlaybackMenus {
           ),
         ..._subtitleTracks(sheet, update, ready: ready),
         if (s.appleTvPlayer == null)
-          ListTile(
-            title: Text(sheet.tr('导入字幕文件')),
-            leading: const Icon(CupertinoIcons.folder),
-            onTap: ready ? () => _importLocal(sheet, update) : null,
+          ConnectPhysicalOnly(
+            child: ListTile(
+              title: Text(sheet.tr('导入字幕文件')),
+              leading: const Icon(CupertinoIcons.folder),
+              onTap: ready ? () => _importLocal(sheet, update) : null,
+            ),
           ),
       ],
     );
@@ -344,6 +358,29 @@ class PlaybackMenus {
         _currentSession(s) && s.ready && s.mediaGeneration == generation;
   }
 
+  Future<void> searchFromPlayer() async {
+    final current = _mediaGuard(session);
+    SubtitleDownload? selected;
+    await menu(context.tr('搜索字幕'), [
+      ConnectNavigationArea(
+        child: SubtitleSearch(
+          initialQuery: subtitleQuery(item),
+          isCurrent: current,
+          onSelected: (value) => selected = value,
+        ),
+      ),
+    ]);
+    final file = selected;
+    if (file == null || !current() || !context.mounted) return;
+    try {
+      await _importDownload(context, file, current);
+    } catch (error) {
+      if (context.mounted && current()) {
+        toast(context, readableError(error, context.strings));
+      }
+    }
+  }
+
   Future<void> _searchSubtitles(
     BuildContext sheet,
     StateSetter update,
@@ -352,10 +389,12 @@ class PlaybackMenus {
     final current = _mediaGuard(session);
     SubtitleDownload? selected;
     await menu(sheet.tr('搜索字幕'), [
-      SubtitleSearch(
-        initialQuery: subtitleQuery(item),
-        isCurrent: current,
-        onSelected: (result) => selected = result,
+      ConnectNavigationArea(
+        child: SubtitleSearch(
+          initialQuery: subtitleQuery(item),
+          isCurrent: current,
+          onSelected: (result) => selected = result,
+        ),
       ),
     ], trigger);
     final file = selected;
@@ -470,82 +509,100 @@ class PlaybackMenus {
 
   void chapters([BuildContext? trigger]) => menu(context.tr('章节'), [
     for (final chapter in item.chapters)
-      ListTile(
-        leading: SizedBox(
-          width: 88,
-          height: 50,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Artwork(
-              url: chapter['ImageTag'] != null
-                  ? session.app
-                        .api(session.server)
-                        .image(
-                          item.id,
-                          'Chapter',
-                          index: item.chapters.indexOf(chapter),
-                          tag: chapter['ImageTag'],
-                          width: 180,
-                        )
-                  : session.app.api(session.server).artwork(item, 'Thumb'),
+      ConnectNavigationArea(
+        child: ListTile(
+          leading: SizedBox(
+            width: 88,
+            height: 50,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Artwork(
+                url: chapter['ImageTag'] != null
+                    ? session.app
+                          .api(session.server)
+                          .image(
+                            item.id,
+                            'Chapter',
+                            index: item.chapters.indexOf(chapter),
+                            tag: chapter['ImageTag'],
+                            width: 180,
+                          )
+                    : session.app.api(session.server).artwork(item, 'Thumb'),
+              ),
             ),
           ),
-        ),
-        title: Text(
-          string(
-            chapter['Name'],
-            context.tr('章节 {0}', [item.chapters.indexOf(chapter) + 1]),
-          ),
-        ),
-        subtitle: Text(
-          clockTime(
-            Duration(
-              microseconds:
-                  (chapter['StartPositionTicks'] as num? ?? 0).toInt() ~/ 10,
+          title: Text(
+            string(
+              chapter['Name'],
+              context.tr('章节 {0}', [item.chapters.indexOf(chapter) + 1]),
             ),
           ),
-        ),
-        onTap: () {
-          session.seek(
-            Duration(
-              microseconds:
-                  (chapter['StartPositionTicks'] as num? ?? 0).toInt() ~/ 10,
+          subtitle: Text(
+            clockTime(
+              Duration(
+                microseconds:
+                    (chapter['StartPositionTicks'] as num? ?? 0).toInt() ~/ 10,
+              ),
             ),
-          );
-          Navigator.pop(context);
-        },
+          ),
+          onTap: () {
+            session.seek(
+              Duration(
+                microseconds:
+                    (chapter['StartPositionTicks'] as num? ?? 0).toInt() ~/ 10,
+              ),
+            );
+            Navigator.pop(context);
+          },
+        ),
       ),
   ], trigger);
-  void versions([BuildContext? trigger]) => menu(context.tr('媒体版本与码率'), [
-    for (final source in item.sources)
-      _choice(
-        string(source['Name'], context.tr('原始版本')),
-        selected: source['Id'] == session.source?['Id'],
-        onTap: () {
-          final position = session.player.state.position;
-          session.selectSource(string(source['Id']), position);
-          Navigator.pop(context);
-        },
-      ),
-    const Divider(),
-    for (final rate in [
-      null,
-      if (session.server.supports(SourceCapability.serverEncoding))
-        ...fixedPlaybackBitrates,
-    ])
-      _choice(
-        rate == null
-            ? context.tr('原画 · 直接播放')
-            : context.tr('{0} Mbps · 服务器转码', [rate ~/ 1000000]),
-        selected: session.bitrate == rate,
-        onTap: () {
-          session.open(
-            maxBitrate: rate,
-            sourceId: session.source?['Id'] as String?,
-            position: session.player.state.position,
-          );
-          Navigator.pop(context);
-        },
-      ),
-  ], trigger);
+  void versions([BuildContext? trigger]) {
+    Widget guard(Widget choice, bool physical) => physical
+        ? ConnectPhysicalOnly(child: choice)
+        : ConnectNavigationArea.play(child: choice);
+    menu(context.tr('媒体版本与码率'), [
+      for (final source in item.sources)
+        guard(
+          _choice(
+            string(source['Name'], context.tr('原始版本')),
+            selected: source['Id'] == session.source?['Id'],
+            onTap: () {
+              session.selectSource(
+                string(source['Id']),
+                session.player.state.position,
+                remoteActivation: ConnectNavigation.remoteActivation,
+              );
+              Navigator.pop(context);
+            },
+          ),
+          session.bitrate != null || session.retryMayTranscode,
+        ),
+      const Divider(),
+      for (final rate in [
+        null,
+        if (!session.connectLaunch &&
+            session.server.supports(SourceCapability.serverEncoding))
+          ...fixedPlaybackBitrates,
+      ])
+        guard(
+          _choice(
+            rate == null
+                ? context.tr('原画 · 直接播放')
+                : context.tr('{0} Mbps · 服务器转码', [rate ~/ 1000000]),
+            selected: session.bitrate == rate,
+            onTap: () {
+              if (rate != null && ConnectNavigation.remoteActivation) return;
+              session.open(
+                maxBitrate: rate,
+                sourceId: session.source?['Id'] as String?,
+                position: session.player.state.position,
+              );
+              Navigator.pop(context);
+            },
+          ),
+          rate != null,
+        ),
+    ], trigger);
+  }
 }

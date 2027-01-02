@@ -15,6 +15,8 @@ class PlaybackReporter {
   (Json, DateTime)? _pending;
   Future<void>? _running, _finished;
   Completer<void>? _interrupt;
+  RequestScope? _active;
+  bool _handedOff = false;
   static const _closingBudget = Duration(milliseconds: 500);
 
   void start(Json Function() snapshot) {
@@ -49,7 +51,7 @@ class PlaybackReporter {
     final sent = await _send(
       (scope) => _api.post(path, body: body, scope: scope),
     );
-    if (recovery != null) {
+    if (!_handedOff && recovery != null) {
       await recovery!.record(
         _api.server,
         this,
@@ -73,6 +75,36 @@ class PlaybackReporter {
       );
     }
     _running = null;
+  }
+
+  // A confirmed receiver has already reported its position. End only this
+  // server session, never submit a checkpoint or retry this stop offline.
+  Future<void> finishHandoff(Json body) => _finished ??= _handoff(body);
+
+  Future<void> _handoff(Json body) async {
+    _handedOff = true;
+    pauseTimer();
+    _pending = null;
+    _active?.cancel();
+    _interrupt?.complete();
+    final release = recovery?.relinquish(
+      _api.server,
+      string(body['ItemId']),
+      this,
+    );
+    await _running;
+    await release;
+    if (_periodic == null || string(body['PlaySessionId']).isEmpty) return;
+    await _send(
+      (scope) => _api.post(
+        '/Sessions/Playing/Stopped',
+        body: {
+          for (final key in ['ItemId', 'MediaSourceId', 'PlaySessionId'])
+            if (body[key] != null) key: body[key],
+        },
+        scope: scope,
+      ),
+    );
   }
 
   Future<void> finish(Json body, {required bool encoded}) =>
@@ -112,7 +144,7 @@ class PlaybackReporter {
   }
 
   Future<bool> _send(Future<Object?> Function(RequestScope) send) async {
-    final scope = RequestScope();
+    final scope = _active = RequestScope();
     final interrupt = _interrupt = Completer<void>();
     try {
       return await Future.any<bool>([
@@ -125,6 +157,7 @@ class PlaybackReporter {
       return false;
     } finally {
       _interrupt = null;
+      _active = null;
       scope.cancel();
     }
   }

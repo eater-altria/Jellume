@@ -8,6 +8,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 
 import '../l10n/strings.dart';
 import '../core/api.dart';
+import '../core/connect/media_resolver.dart' show completeConnectSources;
 import '../core/badge_pack.dart';
 import 'source_badge.dart';
 import '../core/models.dart';
@@ -19,6 +20,8 @@ import '../player/playback_diagnostics.dart';
 import '../player/playback_timing.dart';
 import '../sync/trakt_coordinator.dart';
 import 'browse.dart';
+import 'connect/media.dart';
+import 'connect/navigation.dart';
 import 'detail_episodes.dart';
 import 'page_visibility.dart';
 import 'report_dialog.dart';
@@ -72,11 +75,13 @@ class DetailPage extends StatefulWidget {
   final Server server;
   final MediaItem initial;
   final String? initialSourceId;
+  final bool requireConnectSource;
   const DetailPage({
     super.key,
     required this.server,
     required this.initial,
     this.initialSourceId,
+    this.requireConnectSource = false,
   });
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -99,7 +104,9 @@ class _DetailPageState extends State<DetailPage>
   List<MediaItem> similar = [];
   // Seed once. Later loads validate the viewer's current selection.
   late String? sourceId = widget.initialSourceId;
-  bool _preparing = false;
+  bool _preparing = false, _selectingTarget = false;
+  bool get _cannotPlay =>
+      loading || widget.requireConnectSource && error != null;
 
   // Trakt and the API cache follow the current instance even after a rename.
   Server? get _login {
@@ -172,13 +179,24 @@ class _DetailPageState extends State<DetailPage>
     });
     final app = AppScope.read(context);
     try {
-      final item = await app.api(server).item(media.id, work);
+      var item = await app.api(server).item(media.id, work);
       server = _activeLogin(work);
       if (server == null) return;
+      if (widget.requireConnectSource) {
+        if (item.id != media.id) throw const FormatException('找不到对应的媒体文件');
+        item = await completeConnectSources(app, server, item, work);
+        server = _activeLogin(work);
+        if (server == null) return;
+        if (sourceId == null ||
+            item.sources.where((s) => s['Id'] == sourceId).length != 1) {
+          throw const FormatException('服务器没有返回可用的媒体版本');
+        }
+      }
       setState(() {
         media = item;
         loading = false;
-        if (!item.sources.any((s) => s['Id'] == sourceId)) {
+        if (!widget.requireConnectSource &&
+            !item.sources.any((s) => s['Id'] == sourceId)) {
           sourceId = item.sources.firstOrNull?['Id'];
         }
       });
@@ -232,6 +250,7 @@ class _DetailPageState extends State<DetailPage>
 
   _PlayLabel _playLabel(MediaItem? target, bool resume) {
     _PlayLabel plain(String text) => (text: text, semantics: text);
+    if (_selectingTarget) return plain(context.tr('选择播放设备'));
     if (_preparing) return plain(context.tr('正在核对进度'));
     if (!resume || target == null) {
       final play = context.tr('播放');
@@ -249,10 +268,15 @@ class _DetailPageState extends State<DetailPage>
     return plain(context.tr('继续 {0}', [time]));
   }
 
-  Future<void> play({bool restart = false, MediaItem? item}) async {
+  Future<void> play({
+    bool restart = false,
+    MediaItem? item,
+    bool chooseDevice = false,
+  }) async {
+    final remote = ConnectNavigation.remoteActivation;
     final work = scope;
     final server = _activeLogin(work);
-    if (_preparing || work == null || server == null) return;
+    if (_cannotPlay || _preparing || work == null || server == null) return;
     if (TvMode.of(context) && ModalRoute.of(context)?.isCurrent != true) return;
     final app = AppScope.read(context);
     var target = item ?? media;
@@ -266,6 +290,29 @@ class _DetailPageState extends State<DetailPage>
     }
     final restoreRestart = restart && _restartFocus.hasFocus;
     final selectedSource = target.id == media.id ? sourceId : null;
+    if (!TvMode.of(context) && (chooseDevice || hasPreferredTv(context))) {
+      setState(() => _preparing = _selectingTarget = true);
+      try {
+        if (!await chooseMediaTarget(
+          context,
+          server,
+          target,
+          selectedSource,
+          showMenu: chooseDevice,
+          restart: restart,
+          owner: work,
+        )) {
+          return;
+        }
+      } finally {
+        if (mounted) setState(() => _preparing = _selectingTarget = false);
+      }
+      if (!mounted ||
+          _activeLogin(work) == null ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+    }
     final preparation = app.reports == null ? null : PlaybackPreparation();
     TraktPlan? plan;
     if (app.trakt.appliesTo(server)) {
@@ -326,6 +373,7 @@ class _DetailPageState extends State<DetailPage>
             return _cancelledDetailRoute(context);
           }
           return PlayerPage(
+            remoteActivation: remote,
             preparation: preparation,
             server: active,
             item: target,
@@ -477,12 +525,20 @@ class _DetailPageState extends State<DetailPage>
         _metadata(item, genres),
         const SizedBox(height: 20),
         controls,
+        if (!tv)
+          MediaTargetButton(
+            onPressed: _cannotPlay || _preparing
+                ? null
+                : () => play(chooseDevice: true),
+          ),
         if (error != null) _loadError(error!, load),
-        if (hasSource)
-          _SourceList(
-            item: item,
-            selected: sourceId,
-            onChanged: _preparing ? null : _selectSource,
+        if (hasSource && !(widget.requireConnectSource && error != null))
+          ConnectNavigationArea.media(
+            child: _SourceList(
+              item: item,
+              selected: sourceId,
+              onChanged: _preparing ? null : _selectSource,
+            ),
           ),
         if (!tv && genres.isNotEmpty)
           Padding(
@@ -566,7 +622,9 @@ class _DetailPageState extends State<DetailPage>
               server,
               item,
               showFavorite: showFavorite,
-              onRestart: resume ? null : () => play(restart: true),
+              onRestart: resume || _cannotPlay
+                  ? null
+                  : () => play(restart: true),
             );
           },
           icon: const Icon(CupertinoIcons.ellipsis),
@@ -583,8 +641,8 @@ class _DetailPageState extends State<DetailPage>
   ) {
     final label = _playLabel(target, resume);
     final restart = resume ? context.tr('从头观看') : null;
-    final onPlay = loading ? null : () => play();
-    final onRestart = loading ? null : () => play(restart: true);
+    final onPlay = _cannotPlay ? null : () => play();
+    final onRestart = _cannotPlay ? null : () => play(restart: true);
     return LayoutBuilder(
       builder: (context, constraints) {
         final tv = TvMode.of(context);
@@ -616,24 +674,31 @@ class _DetailPageState extends State<DetailPage>
           runSpacing: 10,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            playButton,
+            ConnectNavigationArea.play(child: playButton),
             if (restart != null)
-              GlassActionButton(
-                focusNode: _restartFocus,
-                onPressed: onRestart,
-                icon: const Icon(CupertinoIcons.restart, size: _actionIconSize),
-                label: Text(restart),
+              ConnectNavigationArea.play(
+                child: GlassActionButton(
+                  focusNode: _restartFocus,
+                  onPressed: onRestart,
+                  icon: const Icon(
+                    CupertinoIcons.restart,
+                    size: _actionIconSize,
+                  ),
+                  label: Text(restart),
+                ),
               ),
             if (favorite != null)
-              GlassActionButton(
-                onPressed: () => toggleFavorite(item),
-                icon: Icon(
-                  item.favorite
-                      ? CupertinoIcons.star_fill
-                      : CupertinoIcons.star,
-                  size: _actionIconSize,
+              ConnectPhysicalOnly(
+                child: GlassActionButton(
+                  onPressed: () => toggleFavorite(item),
+                  icon: Icon(
+                    item.favorite
+                        ? CupertinoIcons.star_fill
+                        : CupertinoIcons.star,
+                    size: _actionIconSize,
+                  ),
+                  label: Text(favorite),
                 ),
-                label: Text(favorite),
               ),
             more,
           ],
@@ -819,14 +884,16 @@ class _DetailPageState extends State<DetailPage>
       body: tv
           ? Ambient.detail(
               image: backdrop,
-              child: TvScrollNavigation(
-                controller: _scroll,
-                // Each shelf already accounts for the horizontal safe area.
-                child: SafeArea(
-                  left: false,
-                  right: false,
-                  bottom: false,
-                  child: content,
+              child: ConnectNavigationArea(
+                child: TvScrollNavigation(
+                  controller: _scroll,
+                  // Each shelf already accounts for the horizontal safe area.
+                  child: SafeArea(
+                    left: false,
+                    right: false,
+                    bottom: false,
+                    child: content,
+                  ),
                 ),
               ),
             )

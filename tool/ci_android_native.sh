@@ -19,7 +19,7 @@ if ! curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-de
 fi
 adb -s "$device" reverse tcp:5277 tcp:5277
 
-for test in webdav_restore_native dlna_native; do
+for test in webdav_restore_native dlna_native connect_mobile_native; do
   flutter drive --flavor direct --debug --no-dds --driver=test_driver/integration_test.dart \
     --use-application-binary=".tmp/native-apks/$test.apk" \
     --target="integration_test/${test}_test.dart" -d "$device"

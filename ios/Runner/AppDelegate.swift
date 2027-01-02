@@ -10,6 +10,7 @@ import video_player_avfoundation
   private var exportResult: FlutterResult?
   private var batteryStreamHandler: BatteryStreamHandler?
   private let playbackNetworkMonitor = NWPathMonitor()
+  private var connect: ConnectBridge?
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -151,6 +152,8 @@ import video_player_avfoundation
     }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
+    connect?.close()
+    connect = ConnectBridge(messenger)
     let video = engineBridge.pluginRegistry.valuePublished(byPlugin: "VideoPlayerPlugin") as? VideoPlayerPlugin
     let diagnostics = PlaybackDiagnostics(plugin: video)
     diagnostics.register(with: messenger)

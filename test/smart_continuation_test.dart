@@ -368,11 +368,7 @@ void main() {
         AppScope(
           state: app,
           child: MaterialApp(
-            home: HomePage(
-              server: fixtureServer,
-              active: active,
-              search: () {},
-            ),
+            home: HomePage(server: fixtureServer, active: active),
           ),
         ),
       );

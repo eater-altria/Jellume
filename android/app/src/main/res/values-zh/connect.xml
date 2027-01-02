@@ -1,0 +1,11 @@
+<resources>
+    <string name="connect_previous">上一集</string>
+    <string name="connect_play">播放</string>
+    <string name="connect_pause">暂停</string>
+    <string name="connect_next">下一集</string>
+    <string name="connect_scan_title">Jellume Connect</string>
+    <string name="connect_scan_aim">对准电视上的二维码</string>
+    <string name="connect_scan_network">请将此设备和电视连接到同一局域网。</string>
+    <string name="connect_scan_cancel">取消</string>
+    <string name="connect_scan_cancel_description">取消扫码</string>
+</resources>

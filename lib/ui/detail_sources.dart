@@ -95,33 +95,35 @@ class _SourceListState extends State<_SourceList> {
   Future<void> _showAll(List<_SourceOption> options) async {
     final result = await sheet<_SourceOption>(
       context,
-      Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SheetHeader(context.tr('资源')),
-          Flexible(
-            child: ListView.builder(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
-              itemCount: options.length,
-              itemBuilder: (dialog, i) {
-                final option = options[i];
-                return ListTile(
-                  autofocus: TvMode.of(dialog) && i == 0,
-                  selected: option.selected,
-                  title: Text(option.title),
-                  subtitle: _SourceSpecs(option.info),
-                  trailing: option.selected
-                      ? const Icon(CupertinoIcons.checkmark)
-                      : null,
-                  onTap: option.enabled
-                      ? () => Navigator.pop(dialog, option)
-                      : null,
-                );
-              },
+      ConnectNavigationArea.media(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SheetHeader(context.tr('资源')),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+                itemCount: options.length,
+                itemBuilder: (dialog, i) {
+                  final option = options[i];
+                  return ListTile(
+                    autofocus: TvMode.of(dialog) && i == 0,
+                    selected: option.selected,
+                    title: Text(option.title),
+                    subtitle: _SourceSpecs(option.info),
+                    trailing: option.selected
+                        ? const Icon(CupertinoIcons.checkmark)
+                        : null,
+                    onTap: option.enabled
+                        ? () => Navigator.pop(dialog, option)
+                        : null,
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       effect: GlassEffect.panel,
     );
@@ -188,7 +190,9 @@ class _SourceListState extends State<_SourceList> {
         if (options.length > 1)
           TextButton(
             focusNode: _all,
-            onPressed: widget.onChanged == null ? null : () => _showAll(options),
+            onPressed: widget.onChanged == null
+                ? null
+                : () => _showAll(options),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -1,13 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
-// The package publishes resolved strip geometry, but its native edge signal
-// distinguishes UIKit's strip from ordinary asymmetric screen insets.
-// ignore: implementation_imports
-import 'package:liquid_glass_widgets/src/widgets/surfaces/vertical_bar_regions.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/distribution.dart';
@@ -16,6 +9,10 @@ import '../core/state.dart';
 import '../core/top_shelf.dart';
 import '../l10n/strings.dart';
 import 'components.dart';
+import 'connect/entry.dart';
+import 'connect/scope.dart';
+import 'connect/tabs.dart';
+import 'connect/navigation.dart';
 import 'files/file_browser.dart';
 import 'home.dart';
 import 'page_visibility.dart';
@@ -50,10 +47,12 @@ class MobileShell extends StatefulWidget {
   final DistributionPolicy? distribution;
   const MobileShell({super.key, this.distribution});
   @override
-  State<MobileShell> createState() => _MobileShellState();
+  State<MobileShell> createState() => MobileShellState();
 }
 
-class _MobileShellState extends State<MobileShell> {
+class MobileShellState extends State<MobileShell> {
+  void showLibrary() => _select(_ShellTab.home);
+
   bool _promptScheduled = false;
   final _liveBackdrop = SnapshotController();
   late _ShellTab _selected;
@@ -106,7 +105,6 @@ class _MobileShellState extends State<MobileShell> {
           key: accountKey(),
           server: server,
           active: active,
-          search: () => _select(_ShellTab.search),
         ),
       _ShellTab.home => HomePage(
         bottomInset: bottomInset,
@@ -114,7 +112,6 @@ class _MobileShellState extends State<MobileShell> {
         server: server,
         active: active,
         topShelf: _topShelf,
-        search: () => _select(_ShellTab.search),
       ),
       _ShellTab.servers => ServersPage(
         bottomInset: bottomInset,
@@ -139,7 +136,14 @@ class _MobileShellState extends State<MobileShell> {
     };
     return TickerMode(
       enabled: active,
-      child: tv ? ExcludeFocus(excluding: !active, child: page) : page,
+      child: tv
+          ? ExcludeFocus(
+              excluding: !active,
+              child: tab == _ShellTab.servers
+                  ? ConnectPhysicalOnly(child: page)
+                  : page,
+            )
+          : page,
     );
   }
 
@@ -167,29 +171,10 @@ class _MobileShellState extends State<MobileShell> {
   Widget build(BuildContext context) {
     final app = AppScope.select(context, (s) => (s.active, s.reports))!;
     _scheduleReportPrompt(app);
-    if (kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.iOS ||
-        TvMode.isTelevision(context)) {
-      return _buildShell(context, app.active);
-    }
-    return ValueListenableBuilder(
-      valueListenable: VerticalBarRegions.instance.edge,
-      builder: (context, nativeEdge, _) {
-        final bar = nativeEdge == null
-            ? null
-            : liquid.GlassVerticalBar.maybeOf(context);
-        final matchesNativeStrip =
-            bar != null &&
-            bar.edge == nativeEdge &&
-            bar.width >=
-                liquid.GlassVerticalBarMetrics.controlExtent +
-                    liquid.GlassVerticalBarMetrics.inset;
-        return _buildShell(
-          context,
-          app.active,
-          verticalBar: matchesNativeStrip ? bar : null,
-        );
-      },
+    if (TvMode.isTelevision(context)) return _buildShell(context, app.active);
+    return withJellumeStrip(
+      context,
+      (strip) => _buildShell(context, app.active, verticalBar: strip),
     );
   }
 

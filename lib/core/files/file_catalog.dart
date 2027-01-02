@@ -7,6 +7,8 @@ import '../models.dart';
 import 'file_source.dart';
 import 'metadata_models.dart';
 
+typedef LinkedVideos = ({RemoteFile file, List<MediaItem> items});
+
 typedef _DirectTransfer = ({String source, String first, Set<String> episodes});
 
 /// Writes accepting an executor participate in the caller's task transaction.
@@ -268,6 +270,40 @@ class FileCatalog {
     if (row == null || row['available'] != 1) return null;
     return row['matched'] as String?;
   }
+
+  /// Read a single snapshot of the file and all its playable links. The
+  /// matched column alone omits direct plays and all but the first episode.
+  Future<LinkedVideos?> linkedVideos(String serverId, String path) async =>
+      (await _open()).transaction((tx) async {
+        final row = await _lookup(tx, serverId, path);
+        if (row == null || row['available'] != 1) return null;
+        final file = RemoteFile.fromJson(
+          object(jsonDecode(row['payload'] as String)),
+        );
+        final fingerprint = row['matched'] == null
+            ? row['direct_fingerprint']
+            : row['matched_fingerprint'];
+        if (!file.isVideo ||
+            file.path != path ||
+            file.fingerprint != row['fingerprint'] ||
+            fingerprint != null && fingerprint != file.fingerprint) {
+          throw const FileFailure(FileError.changed);
+        }
+        final rows = await tx.rawQuery(
+          '''
+        SELECT i.* FROM fc_link l JOIN fc_item i
+          ON i.server=l.server AND i.id=l.item
+        WHERE l.server=? AND l.source=? AND i.kind IN ('Movie','Episode')
+        ORDER BY i.sn,i.ep,i.id''',
+          [serverId, row['source']],
+        );
+        if (rows.isEmpty) return null;
+        if (fingerprint == null ||
+            rows.any((r) => (r['direct'] == 1) != (row['matched'] == null))) {
+          throw const FileFailure(FileError.changed);
+        }
+        return (file: file, items: await _project(tx, serverId, rows));
+      });
 
   Future<RemoteFile> fileForSource(String serverId, String sourceId) async {
     final row = (await (await _open()).query(

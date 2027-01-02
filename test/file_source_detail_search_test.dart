@@ -219,12 +219,7 @@ void main() {
   ) async {
     await mount(
       tester,
-      FileBrowserPage(
-        server: _source,
-        active: true,
-        bottomInset: 0,
-        search: () {},
-      ),
+      FileBrowserPage(server: _source, active: true, bottomInset: 0),
     );
     await tester.longPress(find.text('B.mkv'));
     await tester.pumpAndSettle();

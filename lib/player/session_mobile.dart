@@ -16,6 +16,7 @@ extension _MobilePlayback on PlaybackSession {
     String? audioChoice,
     bool play = true,
     bool usePreset = false,
+    Future<void> Function()? beforeConnectDecoder,
   }) {
     _mobileRequest = (
       bitrate: maxBitrate,
@@ -28,11 +29,11 @@ extension _MobilePlayback on PlaybackSession {
     _openScope.cancel();
     // A remembered server subtitle can still be blocking the opening queue.
     _cancelSubtitleSelection();
-    final work = _openScope = _PlaybackScope();
+    final work = _openScope = _PlaybackScope(beforeConnectDecoder);
     resetCaptions();
     importedCaptions.clear();
     _syncSources.clear();
-    final generation = ++_generation;
+    final generation = _advanceGeneration();
     return _queueOpen(
       generation,
       () => _openMobile(work, generation, audioChoice: audioChoice, play: play),
@@ -103,8 +104,13 @@ extension _MobilePlayback on PlaybackSession {
         media = await _bindMobileSource(api, result, selectedId, maxBitrate);
         if (!current()) return;
       }
+      if (scope.awaitingDecoder) {
+        await scope.claimDecoder();
+        if (!current()) return;
+      }
       final resume = request.position ?? _initialPosition(media.source);
-      if (!server.isFileSource &&
+      if (!connectLaunch &&
+          !server.isFileSource &&
           await _tryExternalPlayback(api, media, resume, generation)) {
         return;
       }

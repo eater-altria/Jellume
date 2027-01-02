@@ -5,6 +5,8 @@ import 'api.dart';
 import 'models.dart';
 import 'network_policy.dart';
 
+const playbackRates = <double>[.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+
 const fixedPlaybackBitrates = [
   80000000,
   40000000,

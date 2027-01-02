@@ -172,7 +172,6 @@ Future<_Files> _mount(
               server: _server,
               active: true,
               bottomInset: 80,
-              search: () {},
             ),
           ),
         ),

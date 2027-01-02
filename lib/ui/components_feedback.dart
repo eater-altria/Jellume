@@ -24,20 +24,22 @@ class GlassConfirmation extends StatelessWidget {
     final accepted = await showDialog<bool>(
       context: context,
       animationStyle: TvMode.animationStyleOf(context),
-      builder: (dialog) => GlassConfirmation(
-        title: Text(dialog.tr(title)),
-        content: Text(dialog.tr(message)),
-        actions: [
-          TextButton(
-            autofocus: tv,
-            onPressed: () => Navigator.pop(dialog, false),
-            child: Text(dialog.tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: Text(dialog.tr(confirmLabel ?? '确认')),
-          ),
-        ],
+      builder: (dialog) => ConnectPhysicalOnly(
+        child: GlassConfirmation(
+          title: Text(dialog.tr(title)),
+          content: Text(dialog.tr(message)),
+          actions: [
+            TextButton(
+              autofocus: tv,
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(dialog.tr('取消')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(dialog.tr(confirmLabel ?? '确认')),
+            ),
+          ],
+        ),
       ),
     );
     return accepted == true;

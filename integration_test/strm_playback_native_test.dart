@@ -4,23 +4,42 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:jellume/core/apple_tv.dart';
+import 'package:jellume/core/connect/connect.dart';
+import 'package:jellume/core/connect/media_resolver.dart';
+import 'package:jellume/core/connect/service.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/core/network_proxy.dart';
 import 'package:jellume/core/state.dart';
+import 'package:jellume/player/player_page.dart';
 import 'package:jellume/player/session.dart';
+import 'package:jellume/ui/components.dart';
+import 'package:jellume/ui/connect/media.dart';
+import 'package:jellume/ui/connect/scope.dart' show ConnectScope;
+import 'package:jellume/ui/theme.dart';
 import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../test/support/connect_fixture.dart'
+    show ConnectVault, FixturePlatform;
 import 'support/static_media.dart';
 
+part 'support/connect_strm.dart';
+
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets(
-    'Emby STRM plays, seeks and reports the selected version on both routes',
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const enabled = bool.fromEnvironment('CONNECT_STRM');
+  if (enabled) setUpAll(_verifyConnectStrmTarget);
+  void scenario(String name, {bool connect = false}) => testWidgets(
+    name,
     (tester) async {
+      if (connect) {
+        binding.framePolicy =
+            LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+        if (isAppleTv) await Glass.initialize();
+      }
       if (!isAppleTv) MediaKit.ensureInitialized();
       final androidTv = !isAppleTv && await TvMode.detectAndroidTv();
       const port = int.fromEnvironment(
@@ -83,11 +102,27 @@ void main() {
       var supportsStreaming = false;
       var serverUnavailable = false;
       var negotiations = 0;
+      final ranged = <String>[];
       proxy.listen((req) async {
         final uri = req.uri;
         final path = uri.path;
         requests.add(path);
         final body = await utf8.decoder.bind(req).join();
+        if (connect) {
+          if (req.headers.value('range') != null) ranged.add(path);
+          if (uri.host != '192.168.1.27' ||
+              !const {8080, 8081, 8096}.contains(uri.port) ||
+              req.headers.toString().contains(_phoneToken) ||
+              uri.query.contains(_phoneToken) ||
+              body.contains(_phoneToken) ||
+              (path.endsWith('/PlaybackInfo') || path == _detail) &&
+                  req.headers.value('x-emby-token') != server.token) {
+            leaked = true;
+            req.response.statusCode = 403;
+            await req.response.close();
+            return;
+          }
+        }
         if (uri.port != 8096) {
           for (final name in [
             'x-emby-token',
@@ -109,6 +144,8 @@ void main() {
           } else {
             await proxyFixture(req, fixture);
           }
+        } else if (connect && path == _detail) {
+          req.response.write(jsonEncode(_strmItem(source).data));
         } else if (path.endsWith('/PlaybackInfo')) {
           final options = object(jsonDecode(body));
           lookups.add((uri, options));
@@ -143,6 +180,42 @@ void main() {
         }
         await req.response.close();
       });
+
+      if (connect) {
+        final report = await _exerciseConnectStrm(
+          tester,
+          server,
+          source,
+          (deny) => blocked = deny,
+          requests,
+          progress,
+          ranged,
+        );
+        expect(leaked, isFalse);
+        expect(requests, isNot(contains('/wrong')));
+        expect(lookups, hasLength(2));
+        for (final (uri, options) in lookups) {
+          expect(options['MediaSourceId'], 'selected');
+          expect(options['EnableDirectPlay'], isTrue);
+          expect(options['EnableDirectStream'], isFalse);
+          expect(options['EnableTranscoding'], isFalse);
+          expect(
+            object(options['DeviceProfile'])['TranscodingProfiles'],
+            isEmpty,
+          );
+          expect(uri.queryParameters['EnableTranscoding'], 'false');
+        }
+        expect(streams, isNotEmpty);
+        for (final (uri, index) in streams) {
+          expect(uri.queryParameters['Static'], 'true');
+          expect(uri.queryParameters['MediaSourceId'], 'selected');
+          expect(uri.queryParameters['PlaySessionId'], 'session-$index');
+        }
+        binding.reportData ??= {};
+        binding.reportData!['connect_strm'] = report;
+        debugPrint('CONNECT_STRM_NATIVE ${jsonEncode(report)}');
+        return;
+      }
 
       SharedPreferences.setMockInitialValues({});
       final app = AppState(await SharedPreferences.getInstance())
@@ -261,5 +334,15 @@ void main() {
       );
     },
     semanticsEnabled: !isAppleTv,
+    timeout: connect ? const Timeout(Duration(minutes: 4)) : null,
   );
+  scenario(
+    'Emby STRM plays, seeks and reports the selected version on both routes',
+  );
+  if (enabled) {
+    scenario(
+      'Connect TV owns STRM direct and fallback playback after phone exit',
+      connect: true,
+    );
+  }
 }

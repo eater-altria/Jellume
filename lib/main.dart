@@ -9,6 +9,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/apple_tv.dart';
+import 'core/connect/connect.dart';
+import 'core/connect/service.dart';
 import 'core/artwork_cache.dart';
 import 'core/distribution.dart';
 import 'core/error_reports.dart';
@@ -20,6 +22,12 @@ import 'player/player_cache.dart';
 import 'player/progress_recovery.dart';
 import 'player/tv_disk_cache.dart';
 import 'ui/components.dart';
+import 'ui/connect/media.dart';
+import 'ui/connect/navigation.dart';
+import 'ui/connect/pending_queue.dart';
+import 'ui/connect/scope.dart' show ConnectScope;
+import 'ui/connect/television.dart';
+import 'ui/remote_configuration.dart';
 import 'ui/detail.dart';
 import 'ui/distribution_gate.dart';
 import 'ui/duo_route_geometry.dart';
@@ -96,6 +104,12 @@ class JellumeApp extends StatefulWidget {
 
 class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   final observer = BrowseRouteObserver();
+  final _shell = GlobalKey<MobileShellState>();
+  late ConnectService _connect;
+  late VoidCallback _unbindConfiguration;
+  late ConnectNavigation _navigation;
+  late ConnectMediaBridge _media;
+  ConnectPendingQueue? _pendingQueue;
   final _scrapeObserver = scrapeRouteObserver;
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final _tvTraversal = ReadingOrderTraversalPolicy(
@@ -143,12 +157,43 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
 
   void _attachApp() {
     _refreshTheme();
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    app.files.setForeground(
-      lifecycle != AppLifecycleState.paused &&
-          lifecycle != AppLifecycleState.hidden &&
-          lifecycle != AppLifecycleState.detached,
+    _connect = ConnectService(
+      app,
+      television: _television,
+      appleTv: widget.appleTv,
+      approve: (request) async {
+        final navigator = observer.navigator;
+        if (!mounted ||
+            navigator == null ||
+            !navigator.mounted ||
+            request.scope.cancelled) {
+          return ConnectDecision.deny;
+        }
+        final release = _connect.blockRemote();
+        try {
+          return await approveConnect(navigator.context, request);
+        } finally {
+          release();
+        }
+      },
     );
+    _navigation = ConnectNavigation(_connect);
+    _pendingQueue = _television
+        ? ConnectPendingQueue(_connect, () => observer.navigator)
+        : null;
+    _media = ConnectMediaBridge(_connect, () => observer.navigator);
+    _unbindConfiguration = bindConnectConfiguration(
+      _connect,
+      () => observer.navigator,
+    );
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final active =
+        lifecycle != AppLifecycleState.paused &&
+        lifecycle != AppLifecycleState.hidden &&
+        lifecycle != AppLifecycleState.detached;
+    _connect.setForeground(active);
+    unawaited(_connect.start());
+    app.files.setForeground(active);
     app.files.attach();
     ProgressRecovery(app).attach();
     app.reports?.setForeground(true);
@@ -158,6 +203,11 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   }
 
   void _detachApp(AppState previous) {
+    _navigation.dispose();
+    _media.dispose();
+    _pendingQueue?.dispose();
+    _unbindConfiguration();
+    _connect.dispose();
     ProgressRecovery(previous).detach();
     previous.reports?.setForeground(false);
     previous.trakt.setForeground(false);
@@ -189,6 +239,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final foreground = state == AppLifecycleState.resumed;
+    if (state != AppLifecycleState.inactive) _connect.setForeground(foreground);
     if (foreground ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -237,7 +288,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
     final material = MaterialApp(
       scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
-      navigatorObservers: [observer, _scrapeObserver],
+      navigatorObservers: [observer, _scrapeObserver, _navigation],
       scrollBehavior: _television ? const TvScrollBehavior() : null,
       themeAnimationStyle: _lightweight ? AnimationStyle.noAnimation : null,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -275,7 +326,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
       theme: adapt(_theme),
       darkTheme: adapt(_darkTheme),
       themeMode: appearance.mode,
-      home: MobileShell(distribution: policy),
+      home: MobileShell(key: _shell, distribution: policy),
       onGenerateRoute: widget.appleTv ? _topShelfRoute : null,
     );
     return AppScope(
@@ -287,13 +338,40 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
         // Keep the system preference separate from Android TV's static glass.
         reduceMotion: MediaQuery.maybeDisableAnimationsOf(context),
         appleTv: widget.appleTv,
-        child: _lightweight
-            ? material
-            : liquid.LiquidGlassWidgets.wrap(
-                brightnessResolver: Theme.maybeBrightnessOf,
-                child: material,
-              ),
+        child: ConnectScope(
+          bus: _connect,
+          browseLibrary: _browseLibrary,
+          child: _lightweight
+              ? material
+              : liquid.LiquidGlassWidgets.wrap(
+                  brightnessResolver: Theme.maybeBrightnessOf,
+                  child: material,
+                ),
+        ),
       ),
+    );
+  }
+
+  void _browseLibrary() {
+    final navigator = observer.navigator;
+    if (navigator == null || !navigator.mounted) return;
+    if (_connect.player != null) {
+      // Only dismiss the controller and its pickers. Forcing a pop through
+      // PlayerPage would bypass its media report and fullscreen cleanup.
+      navigator.popUntil(
+        (route) =>
+            route.isFirst ||
+            !const {
+              '/connect',
+              '/connect/picker',
+            }.contains(route.settings.name),
+      );
+      return;
+    }
+    _shell.currentState?.showLibrary();
+    navigator.popUntil(
+      (route) =>
+          route.isFirst || route.popDisposition == RoutePopDisposition.doNotPop,
     );
   }
 

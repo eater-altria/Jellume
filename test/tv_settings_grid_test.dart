@@ -33,7 +33,15 @@ void main() {
           .widget<TextButton>(find.widgetWithText(TextButton, '设置'))
           .focusNode!;
       expect(tab.hasPrimaryFocus, isTrue);
-      expect(find.byType(TvAction), findsNWidgets(appleTv ? 11 : 12));
+      expect(
+        find.descendant(
+          of: find.byType(SettingsPage),
+          matching: find.byType(TvAction, skipOffstage: false),
+          skipOffstage: false,
+        ),
+        findsNWidgets(appleTv ? 12 : 13),
+      );
+      expect(find.text('Jellume Connect'), findsOneWidget);
       expect(find.text('远程配置'), findsOneWidget);
       expect(find.text('手势'), findsNothing);
       expect(find.text('视频'), appleTv ? findsNothing : findsOneWidget);
@@ -113,6 +121,24 @@ void main() {
       expect(tab.hasPrimaryFocus, isTrue);
       await press(LogicalKeyboardKey.arrowDown);
       expectFocus('通用');
+      // The extra Connect tile puts About in a fifth row on Android TV.
+      for (var i = 0; i < 3; i++) {
+        await press(LogicalKeyboardKey.arrowDown);
+      }
+      if (appleTv) {
+        expectFocus('Jellume Connect');
+        await press(LogicalKeyboardKey.arrowRight);
+        expectFocus('远程配置');
+        await press(LogicalKeyboardKey.arrowRight);
+      } else {
+        expectFocus('AI 配置');
+        await press(LogicalKeyboardKey.arrowRight);
+        expectFocus('Jellume Connect');
+        await press(LogicalKeyboardKey.arrowLeft);
+        await press(LogicalKeyboardKey.arrowDown);
+      }
+      expectFocus('关于');
+      expect(find.text('关于').hitTestable(), findsOneWidget);
     });
   }
 }

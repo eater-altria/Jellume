@@ -19,6 +19,7 @@ import '../core/models.dart';
 import '../core/state.dart';
 import '../core/presentation.dart';
 import 'artwork_image.dart';
+import 'connect/navigation.dart';
 import 'duo_route_geometry.dart';
 import 'media_artwork_frame.dart';
 import 'theme.dart';

@@ -18,12 +18,15 @@ import '../core/direct_update.dart';
 import '../core/distribution.dart';
 import 'link_qr.dart';
 import 'remote_configuration.dart';
+import 'connect/navigation.dart';
 import '../core/playback_quality.dart';
 import '../core/state.dart';
 import '../player/external_player.dart';
 import '../player/playback_fullscreen.dart';
 import '../player/playback_window.dart';
 import 'components.dart';
+import 'connect/entry.dart';
+import 'connect/scope.dart';
 import 'ai_settings.dart';
 import 'artwork_cache_settings.dart';
 import 'badge_pack_settings.dart';
@@ -200,6 +203,10 @@ class SettingsPage extends StatelessWidget {
   final DistributionPolicy? distribution;
   const SettingsPage({super.key, this.bottomInset = 0, this.distribution});
   void _openGroup(BuildContext context, String group) {
+    if (group == 'connect') {
+      unawaited(openConnectSettings(context));
+      return;
+    }
     if (group == 'remote') {
       RemoteConfigurationPage.open(context);
       return;
@@ -216,6 +223,8 @@ class SettingsPage extends StatelessWidget {
   Widget _tvGrid(BuildContext context) {
     final groups = [
       for (final entry in settingGroups.entries) ...[
+        if (entry.key == 'about' && ConnectScope.maybeOf(context) != null)
+          const MapEntry('connect', ('Jellume Connect', CupertinoIcons.tv)),
         if (entry.key == 'about' && TvMode.isTelevision(context))
           const MapEntry('remote', ('远程配置', CupertinoIcons.qrcode)),
         if (_available(context, entry.key)) entry,
@@ -231,6 +240,8 @@ class SettingsPage extends StatelessWidget {
         final minWidth = scaler.scale(22) * 6 + 40;
         final columns = ((width + gap) / (minWidth + gap)).floor().clamp(1, 3);
         return CustomScrollView(
+          // Mount the next row so D-pad traversal can reach it before scrolling.
+          scrollCacheExtent: const ScrollCacheExtent.viewport(1),
           slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
@@ -261,7 +272,7 @@ class SettingsPage extends StatelessWidget {
                 itemCount: groups.length,
                 itemBuilder: (_, index) {
                   final entry = groups[index];
-                  return TvAction(
+                  final button = TvAction(
                     key: ValueKey(entry.key),
                     radius: 14,
                     onPressed: () => _openGroup(context, entry.key),
@@ -278,6 +289,19 @@ class SettingsPage extends StatelessWidget {
                       ),
                     ),
                   );
+                  return const {
+                        'general',
+                        'list',
+                        'playback',
+                        'interface',
+                        'gesture',
+                        'video',
+                        'audio',
+                        'subtitle',
+                        'about',
+                      }.contains(entry.key)
+                      ? ConnectNavigationArea(child: button)
+                      : ConnectPhysicalOnly(child: button);
                 },
               ),
             ),
@@ -356,6 +380,15 @@ class SettingsPage extends StatelessWidget {
                   SettingsGroup(
                     divided: true,
                     children: [
+                      if (section.containsKey('about') &&
+                          ConnectScope.maybeOf(context) != null)
+                        _row(
+                          context,
+                          const MapEntry('connect', (
+                            'Jellume Connect',
+                            CupertinoIcons.tv,
+                          )),
+                        ),
                       for (final entry in section.entries)
                         if (_available(context, entry.key))
                           _row(context, entry),
@@ -647,7 +680,9 @@ class _SettingsDetailState extends State<SettingsDetail> {
     final app = AppScope.select(context, (s) => s.settings)!;
     final group = widget.group;
     if (!_available(context, group)) return const SizedBox.shrink();
-    if (group == 'ai') return AiSettingsPage(app: app);
+    if (group == 'ai') {
+      return ConnectPhysicalOnly(child: AiSettingsPage(app: app));
+    }
 
     final List<_SettingSection> sections = switch (group) {
       'general' => _generalSections(app),
@@ -668,10 +703,12 @@ class _SettingsDetailState extends State<SettingsDetail> {
       group == 'identity' ? '客户端标识' : settingGroups[group]!.$1,
     );
     if (TvMode.isTelevision(context)) {
-      return _TvSettingsDetail(
-        key: ValueKey(group),
-        title: title,
-        sections: sections,
+      return ConnectPhysicalOnly(
+        child: _TvSettingsDetail(
+          key: ValueKey(group),
+          title: title,
+          sections: sections,
+        ),
       );
     }
     return SettingsRoutePage(

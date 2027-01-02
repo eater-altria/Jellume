@@ -1,9 +1,23 @@
+import 'connect_common.dart';
+import 'connect_media.dart';
+import 'connect_mobile.dart';
+import 'connect_navigation.dart';
+import 'connect_player.dart';
+import 'connect_television.dart';
+import 'connect_web.dart';
 import 'file_messages.dart';
 
 // Application copy keyed by the Simplified Chinese source template.
 // Columns: English, Traditional Chinese, Japanese. Keep placeholders identical.
 const messageCatalog = <String, List<String>>{
   ...fileMessages,
+  ...connectCommonMessages,
+  ...connectMediaMessages,
+  ...connectNavigationMessages,
+  ...connectPlayerMessages,
+  ...connectTelevisionMessages,
+  ...connectMobileMessages,
+  ...connectWebMessages,
   '上次运行时应用意外退出': [
     'Jellume quit unexpectedly last time',
     '上次使用時應用程式意外結束',

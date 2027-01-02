@@ -39,6 +39,9 @@ flutter build ipa --release
 
 ### 隐私与权限
 
+- 在 iPhone 和 iPad 上分别验证同网发现、拒绝本地网络权限后提示、系统相机打开网页、应用内扫码和取消。四种语言的相机及本地网络用途文字要和实际行为相符。确认 tvOS 包含 `_jellume._tcp`，且没有相机用途声明或扫码器插件。
+- 在 Apple TV 上验证配对确认、暂时休眠、切网和撤权。确认控制端退后台不占用手机音频会话，电视独立播放。按 [Connect 验收指南](CONNECT.md) 复核状态可见性与 HTTP 引导页的可信局域网限制。
+
 1. 在 Xcode Organizer 为本次归档生成隐私报告，按 [Apple 的 SDK 要求](https://developer.apple.com/support/third-party-SDK-requirements/)核对 Flutter、GoogleSignIn、存储、文件选择和播放器依赖的隐私清单及适用的签名要求。检查文件时间戳、磁盘空间、UserDefaults 等 API 的实际用途与原因代码。tvOS 另查 Top Shelf 扩展。
 2. 对照[两家商店的数据流清单](CI_RELEASE.md#两家商店的数据流清单)和 [App 隐私定义](https://developer.apple.com/app-store/app-privacy-details/)，逐项判断开发者或第三方合作伙伴能否在完成实时请求后继续访问数据，记录用途、身份关联及跟踪情况。可选功能也要核查。
 3. iOS 的 GoogleSignIn 10.1.0 清单列出姓名、邮箱、电话、粗略位置、用户与设备标识、其他使用数据及其他数据，部分用途包括分析。按实际 SDK 配置和服务方说明核实这些项目与公开政策的差异。不能仅凭 Drive 的 `drive.appdata` 文件范围或 `NSPrivacyTracking=false` 填写“未收集数据”。
