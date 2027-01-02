@@ -6,7 +6,7 @@ let input = '';
 for await (const chunk of process.stdin) input += chunk;
 const { target, media } = JSON.parse(input);
 const browser = process.env.JELLUME_WEBKIT
-  ? await webkit.launch({ headless: true })
+  ? await webkit.launch({ headless: process.env.JELLUME_WEBKIT_HEADED !== '1' })
   : await chromium.launch({ channel: 'chrome', headless: true });
 const page = await browser.newPage({
   locale: 'zh-CN',
@@ -261,6 +261,11 @@ try {
   const state = await page.evaluate(() => ({
     lang: document.documentElement.lang,
     startup: !!document.querySelector('main .startup'),
+    loading: !!document.querySelector('main .loader'),
+    recovery: document.querySelector('main .startup h2')?.textContent === '加载失败',
+    headingWidth: document.querySelector('main .startup h2')?.offsetWidth,
+    headingHeight: document.querySelector('main .startup h2')?.offsetHeight,
+    hint: document.querySelector('main .startup .hint')?.textContent === '请重新扫描电视上的二维码',
     paired: !!document.querySelector('nav:not([hidden])'),
     dialog: !!document.querySelector('dialog[open]'),
   })).catch(() => null);
