@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   ios:
-    name: iOS WebDAV and localized layout
+    name: iOS WebDAV, Connect scanner and localized layout
     if: inputs.platform != 'android'
     runs-on: macos-26
     timeout-minutes: 40
@@ -41,9 +41,14 @@ jobs:
           echo "IOS_DEVICE=$device" >> "$GITHUB_ENV"
       - run: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/webdav_restore_native_test.dart -d "$IOS_DEVICE"
       - run: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/localization_native_test.dart -d "$IOS_DEVICE"
+      - name: Check scanner accessibility and layout without opening the camera
+        run: |
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug \
+            -destination "platform=iOS Simulator,id=$IOS_DEVICE" -only-testing:RunnerTests/RunnerTests \
+            -parallel-testing-enabled NO -quiet FLUTTER_TARGET=lib/main.dart CODE_SIGN_IDENTITY=-
 
   android:
-    name: Android WebDAV and synthetic DLNA
+    name: Android WebDAV, Jellume Connect and synthetic DLNA
     if: github.event_name == 'workflow_dispatch' && inputs.platform != 'ios'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -59,10 +64,12 @@ jobs:
         with:
           android: 'true'
       - run: flutter pub get --enforce-lockfile
+      - name: Verify Connect scanner, discovery and media controls
+        run: android/gradlew -p android :app:testDirectDebugUnitTest -Ptarget-platform=android-x64 --tests app.altriayu.jellume.ConnectTest
       - name: Build test APKs before booting the emulator
         run: |
           mkdir -p .tmp/native-apks
-          for test in webdav_restore_native dlna_native; do
+          for test in webdav_restore_native dlna_native connect_mobile_native; do
             flutter build apk --debug --flavor direct --target-platform android-x64 \
               --target="integration_test/${test}_test.dart"
             cp build/app/outputs/flutter-apk/app-direct-debug.apk ".tmp/native-apks/$test.apk"

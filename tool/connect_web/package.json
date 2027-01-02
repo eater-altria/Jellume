@@ -1,0 +1,9 @@
+{
+  "name": "jellume-connect-checks",
+  "private": true,
+  "devDependencies": {
+    "@noble/hashes": "2.5.1",
+    "esbuild": "0.28.2",
+    "playwright": "1.66.1"
+  }
+}

@@ -1,0 +1,11 @@
+<resources>
+    <string name="connect_previous">前のエピソード</string>
+    <string name="connect_play">再生</string>
+    <string name="connect_pause">一時停止</string>
+    <string name="connect_next">次のエピソード</string>
+    <string name="connect_scan_title">Jellume Connect</string>
+    <string name="connect_scan_aim">テレビの QR コードを枠に合わせてください</string>
+    <string name="connect_scan_network">この端末とテレビを同じローカルネットワークに接続してください。</string>
+    <string name="connect_scan_cancel">キャンセル</string>
+    <string name="connect_scan_cancel_description">スキャンをキャンセル</string>
+</resources>

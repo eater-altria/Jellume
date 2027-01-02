@@ -17,6 +17,8 @@ import 'library_cover_collage.dart';
 import 'media_artwork_frame.dart';
 import 'browse.dart';
 import 'components.dart';
+import 'connect/entry.dart';
+import 'connect/scope.dart';
 import 'theme.dart';
 import 'tv_mode.dart';
 import 'servers.dart';
@@ -27,7 +29,6 @@ part 'home_hero_carousel.dart';
 class HomePage extends StatefulWidget {
   final Server? server;
   final bool active;
-  final VoidCallback search;
   final double bottomInset;
   final TopShelfPublisher? topShelf;
   final int libraryVersion;
@@ -35,7 +36,6 @@ class HomePage extends StatefulWidget {
     super.key,
     this.bottomInset = 0,
     this.server,
-    required this.search,
     this.active = true,
     this.topShelf,
     this.libraryVersion = 0,
@@ -159,7 +159,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
           key: PageStorageKey('home/${server.id}'),
           scrollCacheExtent: tv ? const ScrollCacheExtent.viewport(.75) : null,
           slivers: [
-            SliverToBoxAdapter(child: _header(server, app, tv)),
+            SliverToBoxAdapter(child: _header(server, tv)),
             if (data.error case final error?)
               SliverToBoxAdapter(
                 child: FeedbackPane(
@@ -230,7 +230,7 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
     );
   }
 
-  Widget _header(Server server, AppState app, bool tv) {
+  Widget _header(Server server, bool tv) {
     if (tv) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
@@ -247,55 +247,9 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
       context.tr('现在，开始放映'),
       subtitle: server.name,
       actions: [
-        Builder(
-          builder: (trigger) => IconButton(
-            tooltip: context.tr('选择服务器'),
-            onPressed: () => _chooseServer(trigger, app, server),
-            icon: const Icon(CupertinoIcons.square_stack_3d_up),
-          ),
-        ),
-        IconButton(
-          tooltip: context.tr('搜索'),
-          onPressed: widget.search,
-          icon: const Icon(CupertinoIcons.search),
-        ),
+        if (ConnectScope.maybeOf(context) != null) const ConnectButton(),
       ],
     );
-  }
-
-  Future<void> _chooseServer(
-    BuildContext trigger,
-    AppState app,
-    Server current,
-  ) async {
-    final selected = await sheet<Server>(
-      trigger,
-      SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SheetHeader(context.tr('切换服务器')),
-            for (final server in app.servers)
-              ListTile(
-                leading: ServerIcon(server.protocol),
-                title: Text(server.name),
-                subtitle: Text(serverSubtitle(context, server)),
-                trailing: server.id == current.id
-                    ? const Icon(CupertinoIcons.checkmark)
-                    : null,
-                onTap: () => Navigator.pop(context, server),
-              ),
-            const SizedBox(height: 18),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || selected == null) return;
-    try {
-      await selectSavedServer(context, app, selected);
-    } on PersistenceError {
-      // The app displays the storage error.
-    }
   }
 
   Widget _shelves(Server server, HomeController data) {
@@ -436,6 +390,7 @@ class MediaSection extends StatefulWidget {
   final String title;
   final MediaPager pager;
   final bool landscape, active, isLatest, isFavorites;
+  final ValueChanged<MediaItem>? onResume;
   const MediaSection({
     super.key,
     required this.server,
@@ -445,6 +400,7 @@ class MediaSection extends StatefulWidget {
     this.active = true,
     this.isLatest = false,
     this.isFavorites = false,
+    this.onResume,
   });
   @override
   State<MediaSection> createState() => _MediaSectionState();
@@ -559,7 +515,7 @@ class _MediaSectionState extends State<MediaSection> {
       );
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+      padding: EdgeInsets.fromLTRB(20, 0, 12, widget.onResume == null ? 8 : 2),
       child: Row(
         children: [
           Expanded(
@@ -570,9 +526,13 @@ class _MediaSectionState extends State<MediaSection> {
           ),
           TextButton(
             onPressed: _openSection,
-            child: Text(
-              context.tr('查看全部'),
-              style: const TextStyle(fontSize: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(context.tr('查看全部'), style: const TextStyle(fontSize: 12)),
+                if (widget.onResume != null)
+                  const Icon(Icons.chevron_right, size: 16),
+              ],
             ),
           ),
         ],
@@ -585,6 +545,8 @@ class _MediaSectionState extends State<MediaSection> {
     final items = pager.items;
     final width = tv
         ? _tvShelfCardWidth(viewport, portrait: !widget.landscape)
+        : widget.onResume != null
+        ? (viewport * .67).clamp(190.0, 290.0)
         : (widget.landscape ? 235.0 : 130.0);
     return _horizontalShelf(
       tv: tv,
@@ -604,7 +566,10 @@ class _MediaSectionState extends State<MediaSection> {
             item: item,
             tvLongPress: widget.isFavorites,
             landscape: widget.landscape,
-            onTap: () => openMedia(context, widget.server, item),
+            resumePreview: widget.onResume != null,
+            onTap: widget.onResume != null
+                ? () => widget.onResume!(item)
+                : () => openMedia(context, widget.server, item),
             onLongPress: () => mediaActions(
               context,
               widget.server,

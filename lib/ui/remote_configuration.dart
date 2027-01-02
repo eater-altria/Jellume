@@ -12,6 +12,9 @@ import '../core/remote/host.dart';
 import '../l10n/strings.dart';
 import '../player/translated_subtitles.dart';
 import 'components.dart';
+import 'connect/entry.dart';
+import 'connect/scope.dart'
+    show ConnectBus, ConnectFailure, ConnectScope, RequestScope;
 import 'link_qr.dart';
 import 'page_visibility.dart';
 import 'theme.dart';
@@ -60,10 +63,71 @@ typedef _BindHost = Future<RemoteHost> Function(
   required VoidCallback onClosed,
 });
 
+/// A controller can request the existing setup screen. Its separate QR,
+/// confirmation and idle deadline stay bound to that screen and interface.
+VoidCallback bindConnectConfiguration(
+  ConnectBus bus,
+  NavigatorState? Function() navigator,
+) {
+  String? owner;
+  RequestScope? session;
+  final unbind = bus.bind(
+    'config',
+    (command) {
+      command.check();
+      if (command.action != 'config.open' || command.payload.isNotEmpty) {
+        throw const ConnectFailure('invalid');
+      }
+      final nav = navigator();
+      final address = bus.host.address;
+      if (nav == null ||
+          !nav.mounted ||
+          !TvMode.isTelevision(nav.context) ||
+          bus.blocked ||
+          address == null ||
+          session != null) {
+        throw const ConnectFailure('busy');
+      }
+      owner = command.deviceId;
+      final lease = session = RequestScope();
+      final release = bus.blockRemote();
+      unawaited(
+        RemoteConfigurationPage.open(
+          nav.context,
+          session: lease,
+          address: InternetAddress(address),
+          takeOver: () {
+            if (!identical(session, lease) || lease.cancelled) return false;
+            // The local TV remote starts a *new*, independent QR below.
+            // A phone switching to its system camera may now suspend Connect.
+            owner = null;
+            return true;
+          },
+        ).whenComplete(() {
+          lease.cancel();
+          session = null;
+          owner = null;
+          release();
+        }),
+      );
+      return <String, dynamic>{};
+    },
+    disconnected: (id) {
+      if (id == owner) session?.cancel();
+    },
+  );
+  return () {
+    unbind();
+    session?.cancel();
+  };
+}
+
 class RemoteConfigurationPage extends StatefulWidget {
   const RemoteConfigurationPage({
     super.key,
     this.addresses = RemoteHost.addresses,
+    this.session,
+    this.takeOver,
   }) : _bind = RemoteHost.bind;
 
   @visibleForTesting
@@ -71,16 +135,41 @@ class RemoteConfigurationPage extends StatefulWidget {
     this._bind, {
     super.key,
     required this.addresses,
+    this.session,
+    this.takeOver,
   });
+  final RequestScope? session;
+  final bool Function()? takeOver;
   final Future<List<InternetAddress>> Function() addresses;
   final _BindHost _bind;
 
-  static Future<void> open(BuildContext context) async {
+  static Future<void> open(
+    BuildContext context, {
+    RequestScope? session,
+    InternetAddress? address,
+    bool Function()? takeOver,
+  }) async {
     if (!TvMode.isTelevision(context)) return;
     final focus = FocusManager.instance.primaryFocus;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const RemoteConfigurationPage()),
+    final route = MaterialPageRoute<void>(
+      builder: (_) => RemoteConfigurationPage(
+        session: session,
+        takeOver: takeOver,
+        addresses: address == null
+            ? RemoteHost.addresses
+            : () async => [address],
+      ),
     );
+    final navigator = Navigator.of(context);
+    if (session != null) {
+      unawaited(
+        session.whenCancelled.then((_) {
+          if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+        }),
+      );
+    }
+    await navigator.push(route);
+    await route.completed;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (context.mounted &&
           focus?.context != null &&
@@ -100,6 +189,27 @@ class _RemoteConfigurationPageState extends State<RemoteConfigurationPage>
     with PageVisibility<RemoteConfigurationPage> {
   static const _device = MethodChannel('app.altriayu.jellume/device');
   final _scroll = ScrollController();
+  VoidCallback? _releaseRemote;
+
+  @override
+  void initState() {
+    super.initState();
+    final session = widget.session;
+    if (session != null) {
+      unawaited(
+        session.whenCancelled.then((_) {
+          if (mounted) _stop();
+        }),
+      );
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _releaseRemote ??= ConnectScope.maybeOf(context)?.blockRemote();
+  }
+
   // Keep one node per button. Reusing a node while the old button is still
   // mounted can leave focus on End or lose it during the pairing prompt.
   final _nodes = <String, FocusNode>{};
@@ -111,6 +221,18 @@ class _RemoteConfigurationPageState extends State<RemoteConfigurationPage>
   RemoteHost? _host;
   RemoteConfiguration? _configuration;
   _Prompt? _pending;
+  bool _independent = false;
+
+  bool _canTakeOver(_View view) =>
+      view is _Pairing && widget.takeOver != null && !_independent;
+
+  void _takeOver() {
+    if (!isPageActive || !_canTakeOver(_view) || !widget.takeOver!()) return;
+    _independent = true;
+    // Retire the old handshake before minting the physically requested QR.
+    // No already established or pending configuration can be transferred.
+    unawaited(_start());
+  }
 
   _View get _view =>
       _pending ??
@@ -156,6 +278,7 @@ class _RemoteConfigurationPageState extends State<RemoteConfigurationPage>
 
   @override
   void dispose() {
+    _releaseRemote?.call();
     _stop();
     for (final node in _nodes.values) {
       node.dispose();
@@ -187,6 +310,7 @@ class _RemoteConfigurationPageState extends State<RemoteConfigurationPage>
   }
 
   Future<void> _start({bool next = false}) async {
+    if (widget.session?.cancelled == true) return;
     if (!TvMode.isTelevision(context) || !isPageActive) return;
     _stop();
     final generation = _generation;
@@ -261,11 +385,16 @@ class _RemoteConfigurationPageState extends State<RemoteConfigurationPage>
         ('拒绝', () => _answer(view, false)),
         ('允许', () => _answer(view, true)),
       ] else ...[
+        if (_canTakeOver(view)) ('用这部手机扫码', _takeOver),
         if (view.restart case final restart?) ...[
           (restart, _start),
           if (_addresses.length > 1) ('切换网络地址', () => _start(next: true)),
         ],
         ('结束远程配置', () => Navigator.pop(context)),
+        if (view != _View.connected &&
+            view != _View.starting &&
+            ConnectScope.maybeOf(context) != null)
+          ('Jellume Connect', () => openConnect(context)),
       ],
     ];
     FocusNode node(String title) =>
@@ -413,6 +542,16 @@ class _RemoteConfigurationPageState extends State<RemoteConfigurationPage>
         ],
         if (view is _Pairing) ...[
           SizedBox(height: 12 * scale),
+          if (_canTakeOver(view))
+            Text(
+              context.tr('如要用遥控手机扫码，请先用电视遥控器选择“用这部手机扫码”。'),
+              style: text.bodyLarge,
+            )
+          else if (_independent)
+            Text(
+              context.tr('请用系统相机扫描新二维码，切换应用不会中断本次配置。'),
+              style: text.bodyLarge,
+            ),
           Text(view.host.address.authority, style: text.bodyLarge),
         ],
         if (narrow)

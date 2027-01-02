@@ -75,6 +75,13 @@ class _DecoderFailure extends FormatException {
   const _DecoderFailure() : super('视频解码或媒体连接失败，请重试或更换媒体版本');
 }
 
+typedef ConnectPlaybackCheckpoint = ({
+  String? source,
+  Duration position,
+  bool paused,
+  bool ownedProgress,
+});
+
 class PlaybackSession extends ChangeNotifier {
   final _syncSources = <String, _SyncSource>{};
   List<({String title, int? index})> _captionSources = [];
@@ -141,6 +148,107 @@ class PlaybackSession extends ChangeNotifier {
       : app.api(server).skipMarkers(item.id, scope);
   final String? requestedSource;
   final bool restart;
+  final bool connectLaunch;
+  bool _handoffPaused = false, _waitingForMotion = false;
+  Duration? _connectTarget;
+  bool _holdConnectReport = false;
+
+  // A pending replacement must not publish progress until its command still
+  // owns the route and the requested position has actually been reached.
+  void holdConnectReport() {
+    _holdConnectReport = true;
+    _waitingForMotion = true;
+  }
+
+  String? get connectSourceId {
+    final selected = string(source?['Id']);
+    return selected.isEmpty ? requestedSource : selected;
+  }
+
+  ConnectPlaybackCheckpoint get connectCheckpoint {
+    final state = player.state;
+    return (
+      source: connectSourceId,
+      position: state.position > Duration.zero
+          ? state.position
+          : hasValidPosition
+          ? lastPosition
+          : Duration.zero,
+      paused: !state.playing,
+      ownedProgress: ready && !_waitingForMotion && !_handoffPaused,
+    );
+  }
+
+  void commitConnectReport({bool restorePaused = false}) {
+    if (!_holdConnectReport) return;
+    _holdConnectReport = false;
+    if (_sameAccount && ready && error == null) {
+      _reportStarted(restorePaused: restorePaused && !player.state.playing);
+    }
+  }
+
+  bool get connectStarted =>
+      !closed &&
+      ready &&
+      error == null &&
+      !loading &&
+      player.state.playing &&
+      !player.state.buffering &&
+      !player.state.completed &&
+      _timing.currentProgress != null &&
+      (_connectTarget == null ||
+          (player.state.position - _connectTarget!).abs() <=
+              const Duration(seconds: 4));
+  bool get connectTextStyle =>
+      player.platform is NativePlayer &&
+      !player.platform!.configuration.libass &&
+      _subtitleVisibility.visible != true &&
+      captions == null;
+  final connectChanges = ValueNotifier<int>(0);
+
+  void cancelConnectOpen() {
+    if (closed) return;
+    _holdConnectReport = false;
+    // Invalidate decoder callbacks even after terminal failure. Preserve
+    // the original error and the requested play/pause state for a retry.
+    final failed = error != null && !loading && !ready;
+    _invalidatePlayback();
+    if (failed) return;
+    loading = false;
+    error = const Cancelled();
+    unawaited(player.pause().catchError((Object _) {}));
+    notifyListeners();
+  }
+
+  Future<void> pauseAfterHandoff() async {
+    if (closed || !ready || _handoffPaused) return;
+    final generation = mediaGeneration;
+    _handoffPaused = true;
+    _waitingForMotion = false;
+    _fileProgress?.handoff();
+    final reporter = _reporter;
+    _reporter = null;
+    final finish = reporter?.finishHandoff(reportBody());
+    final trakt = _trakt;
+    _trakt = null;
+    // A zero runtime releases the local lease without a Trakt stop/scrobble.
+    trakt?.finish(Duration.zero, Duration.zero, completed: false);
+    try {
+      await player.pause();
+      if (closed || generation != mediaGeneration || !_handoffPaused) {
+        throw const Cancelled();
+      }
+    } catch (_) {
+      if (!closed && generation == mediaGeneration && _handoffPaused) {
+        _handoffPaused = false;
+        if (ready) _reportStarted();
+      }
+      rethrow;
+    } finally {
+      await finish;
+    }
+  }
+
   final TraktPlan? traktPlan;
   TraktPlayback? _trakt;
   bool _unverifiedTraktResume = false;
@@ -269,7 +377,48 @@ class PlaybackSession extends ChangeNotifier {
   int? bitrate;
   int _generation = 0;
   int get mediaGeneration => _generation;
+
+  // Decoder callbacks belong to one generation. A Connect switch spans the
+  // automatic tvOS fallback chain, but never a new user-initiated open.
+  int _playbackIntent = 0;
+  int get playbackIntent => _playbackIntent;
+  int _advanceGeneration({bool automaticFallback = false}) {
+    final next = ++_generation;
+    if (!automaticFallback) _playbackIntent = next;
+    return next;
+  }
+
   bool get recoveringVideo => _diagnostic.recovering;
+  String get connectDecoder {
+    if (androidDolby != null) return 'Media3';
+    final apple = applePlayer;
+    if (apple == null ||
+        apple.useLocalDecoder ||
+        _tvPlan?.stage == TvPlaybackStage.local) {
+      return 'mpv';
+    }
+    return 'AVPlayer';
+  }
+
+  String? get connectCompatibility {
+    final manifest = appleTvDolby;
+    if (manifest != null) {
+      return [
+        'Local HLS',
+        if (manifest.profile == 7)
+          'Dolby Vision 7 → 8.1'
+        else
+          'Dolby Vision 8.1',
+        if (manifest.audioMode == 1)
+          'FLAC'
+        else if (manifest.audioMode == 2)
+          'AAC',
+      ].join(' · ');
+    }
+    if (_tvPlan?.dolbyHls == true || _iosDolby != null) return 'Local HLS';
+    return dolbyVisionMode?.name;
+  }
+
   TvPlaybackPlan? _tvPlan;
   TvDolbyHls? _tvDolby;
   TvDolbyManifest? get appleTvDolby =>
@@ -437,6 +586,7 @@ class PlaybackSession extends ChangeNotifier {
     required this.item,
     this.requestedSource,
     this.restart = false,
+    this.connectLaunch = false,
     this.traktPlan,
     this.strings = AppStrings.source,
     PlayerCacheStorage? cacheStorage,
@@ -543,6 +693,9 @@ class PlaybackSession extends ChangeNotifier {
 
     final events = player.stream;
     listen(events.position, _onPosition);
+    listen(events.rate, (_) => connectChanges.value++);
+    listen(events.track, (_) => connectChanges.value++);
+    listen(events.volume, (_) => connectChanges.value++);
     listen(events.duration, _onDuration);
     listen(events.playing, _onPlaying);
     listen(events.completed, _onCompleted);
@@ -629,6 +782,9 @@ class PlaybackSession extends ChangeNotifier {
         notifyListeners();
       }
     }
+    if (!_holdConnectReport && _waitingForMotion && connectStarted) {
+      _reportStarted();
+    }
     progress.value++;
   }
 
@@ -645,6 +801,10 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   void _onPlaying(bool playing) {
+    if (playing && _handoffPaused && ready) {
+      _handoffPaused = false;
+      _reportStarted();
+    }
     _updateRelayDemand();
     _timing.playing(playing);
     if (!playing) {
@@ -655,7 +815,10 @@ class PlaybackSession extends ChangeNotifier {
       _probe?.health?.suspend(_timing.now);
     }
     if (!playing) reportProgress();
-    if (ready && _remotePaused == null && !player.state.completed) {
+    if (!_handoffPaused &&
+        ready &&
+        _remotePaused == null &&
+        !player.state.completed) {
       _trakt?.update(lastPosition, _traktDuration, playing: playing);
     }
     notifyListeners();
@@ -859,8 +1022,13 @@ class PlaybackSession extends ChangeNotifier {
     Duration? position,
     bool useBitratePreset = false,
     PlaybackPreparation? preparation,
+    Future<void> Function()? beforeConnectDecoder,
+    bool? play,
   }) {
-    if (!server.supports(SourceCapability.serverEncoding)) {
+    // A rollback to an already paused item has no first-motion deadline.
+    // A later user seek can legitimately be far from the restored position.
+    _connectTarget = connectLaunch && play != false ? position : null;
+    if (connectLaunch || !server.supports(SourceCapability.serverEncoding)) {
       maxBitrate = null;
       useBitratePreset = false;
     }
@@ -871,6 +1039,8 @@ class PlaybackSession extends ChangeNotifier {
         maxBitrate: maxBitrate,
         sourceId: sourceId,
         position: position,
+        beforeConnectDecoder: beforeConnectDecoder,
+        play: play,
       );
     }
     return _scheduleMobileOpen(
@@ -878,18 +1048,32 @@ class PlaybackSession extends ChangeNotifier {
       sourceId,
       position,
       usePreset: useBitratePreset,
+      beforeConnectDecoder: beforeConnectDecoder,
+      play: play ?? true,
     );
   }
 
-  Future<void> selectSource(String sourceId, Duration position) =>
-      appleTvPlayer != null
-      ? open(sourceId: sourceId, position: position)
-      : open(
-          maxBitrate: _mobileRequest.bitrate,
-          sourceId: sourceId,
-          position: position,
-          useBitratePreset: _mobileRequest.usePreset,
-        );
+  // A failed fixed-rate negotiation may never have set the decoder bitrate.
+  // The original request, including a preset, determines what a retry sends.
+  bool get retryMayTranscode => appleTvPlayer != null
+      ? _tvRequest?.bitrate != null
+      : _mobileRequest.bitrate != null || _mobileRequest.usePreset;
+
+  Future<void> selectSource(
+    String sourceId,
+    Duration position, {
+    bool remoteActivation = false,
+  }) {
+    if (remoteActivation && retryMayTranscode) return Future.value();
+    return appleTvPlayer != null || remoteActivation
+        ? open(sourceId: sourceId, position: position)
+        : open(
+            maxBitrate: _mobileRequest.bitrate,
+            sourceId: sourceId,
+            position: position,
+            useBitratePreset: _mobileRequest.usePreset,
+          );
+  }
 
   Duration get _traktDuration {
     if (player.state.duration > Duration.zero) return player.state.duration;
@@ -912,7 +1096,13 @@ class PlaybackSession extends ChangeNotifier {
     ready = true;
   }
 
-  void _reportStarted() {
+  void _reportStarted({bool restorePaused = false}) {
+    _handoffPaused = false;
+    _waitingForMotion =
+        _holdConnectReport ||
+        (connectLaunch && !restorePaused && !connectStarted);
+    if (_waitingForMotion) return;
+    _connectTarget = null;
     if (server.isFileSource) {
       _fileProgress!.start(_fileHistory);
       _startTrakt();
@@ -926,6 +1116,7 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   void _startTrakt() {
+    if (_waitingForMotion || _handoffPaused) return;
     // If verification failed we played the server's older position. A late
     // duration must not let it overwrite the pause we were unable to apply.
     if (_unverifiedTraktResume) return;
@@ -933,7 +1124,8 @@ class PlaybackSession extends ChangeNotifier {
     _trakt?.update(lastPosition, _traktDuration, playing: player.state.playing);
   }
 
-  Future<void> retry() {
+  Future<void> retry({bool remoteActivation = false}) {
+    if (remoteActivation && retryMayTranscode) return Future.value();
     if (appleTvPlayer == null) {
       return open(
         sourceId: _mobileRequest.sourceId,
@@ -1493,6 +1685,7 @@ class PlaybackSession extends ChangeNotifier {
   };
 
   void reportProgress() {
+    if (_waitingForMotion || _handoffPaused) return;
     if (ready && !closed) {
       _fileProgress?.save(_fileHistory());
       _reporter?.progress(reportBody());
@@ -1532,8 +1725,13 @@ class PlaybackSession extends ChangeNotifier {
     }
   }
 
-  Future<void> seek(Duration position) async {
+  int _seekRevision = 0;
+  int get seekRevision => _seekRevision;
+
+  Future<void> seek(Duration position, {RequestScope? handoff}) async {
     if (closed || !ready || player.state.duration <= Duration.zero) return;
+    handoff?.check();
+    final revision = ++_seekRevision;
     final generation = _generation;
     final bounded = Duration(
       milliseconds: position.inMilliseconds.clamp(
@@ -1551,9 +1749,21 @@ class PlaybackSession extends ChangeNotifier {
       );
     }
     await player.seek(bounded);
-    if (closed || generation != _generation) return;
-    lastPosition = bounded;
+    if (closed || generation != _generation || revision != _seekRevision) {
+      return;
+    }
+    // The handoff bridge publishes only the observed position after motion.
+    // A late decoder acknowledgement cannot overwrite a newer user seek.
+    if (handoff != null) return;
+    _commitSeek(bounded);
+  }
+
+  void confirmHandoffSeek() => _commitSeek(player.state.position);
+
+  void _commitSeek(Duration position) {
+    lastPosition = position;
     hasValidPosition = true;
+    connectChanges.value++;
     reportProgress();
   }
 
@@ -1583,7 +1793,9 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   Json? _fileHistory() {
-    if (!ready || !_sameAccount) return null;
+    if (_handoffPaused || _waitingForMotion || !ready || !_sameAccount) {
+      return null;
+    }
     final history = _history;
     if (!history.completed && !hasValidPosition) return null;
     return {
@@ -1633,14 +1845,14 @@ class PlaybackSession extends ChangeNotifier {
     scope.cancel();
     _originalRelay?.close();
     _cancelSubtitleSelection();
-    _generation++;
+    _advanceGeneration();
     _openScope.cancel();
     _videoRecoveryTimer?.cancel();
     applePlayer?.cancelOpening();
     _reporter?.pauseTimer();
     _errorTimer?.cancel();
     _fileProgress?.pause();
-    _finishHistory();
+    if (!_handoffPaused && !_waitingForMotion) _finishHistory();
     try {
       await _decoderLogs?.cancel();
       for (final subscription in subscriptions) {
@@ -1711,6 +1923,7 @@ class PlaybackSession extends ChangeNotifier {
   @override
   void dispose() {
     stop();
+    connectChanges.dispose();
     progress.dispose();
     _cacheSpeedMonitor.dispose();
     super.dispose();

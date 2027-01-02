@@ -119,14 +119,16 @@ extension _PlayerPageView on _PlayerPageState {
     }
     Key key = ObjectKey(s);
     var padding = const SubtitleViewConfiguration().padding;
-    if (s.server.isFileSource) {
+    if (s.player.platform is NativePlayer || s.server.isFileSource) {
       final videoKey = GlobalObjectKey<VideoState>(s.video);
       key = videoKey;
       final safe = MediaQuery.paddingOf(context);
       final height = MediaQuery.sizeOf(context).height;
       final visible = controls && !menuOpen && !playbackWindow.compact;
       final panel = _tv ? 96 * PlaybackBar.scaleOf(context) : 122.0;
-      final bottom = visible ? panel : padding.bottom;
+      final bottom =
+          (s.server.isFileSource && visible ? panel : padding.bottom) +
+          _subtitleBottom;
       padding = EdgeInsets.fromLTRB(
         safe.left + padding.left,
         safe.top,
@@ -153,7 +155,7 @@ extension _PlayerPageView on _PlayerPageState {
       subtitleViewConfiguration: SubtitleViewConfiguration(
         padding: padding,
         style: const SubtitleViewConfiguration().style.copyWith(
-          fontSize: 48,
+          fontSize: _subtitleSize,
           backgroundColor: Colors.transparent,
           shadows: const [Shadow(color: Colors.black87, blurRadius: 2)],
         ),
@@ -178,7 +180,7 @@ extension _PlayerPageView on _PlayerPageState {
           !state.completed;
       return DanmakuLayer(
         key: ObjectKey(s),
-        comments: comments,
+        comments: _visibleComments,
         interpolationRate: interpolate ? state.rate : 0,
         time:
             state.position.inMilliseconds / 1000 + s.app.value('danmakuOffset'),
@@ -270,17 +272,23 @@ extension _PlayerPageView on _PlayerPageState {
 
   Widget _playbackError(BuildContext context, PlaybackSession s, Object error) {
     final showSettings = error is FormatException;
-    return SafeArea(
+    final pane = SafeArea(
       child: FeedbackPane(
         effect: GlassEffect.playback,
         title: context.tr('播放失败'),
         message: readableError(error, context.strings),
         footnote: s.playbackFailureDetail,
-        retry: showSettings ? null : s.retry,
+        retry: showSettings
+            ? null
+            : () =>
+                  s.retry(remoteActivation: ConnectNavigation.remoteActivation),
         actionLabel: showSettings ? context.tr('播放设置') : null,
         onAction: showSettings ? more : null,
       ),
     );
+    return !showSettings && s.retryMayTranscode
+        ? ConnectPhysicalOnly(child: pane)
+        : pane;
   }
 
   Widget _nextCard(PlaybackSession s, MediaItem next) => NextEpisodeCard(

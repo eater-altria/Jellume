@@ -15,10 +15,10 @@ class FileDatabase {
   final String? path;
   final DatabaseFactory? factory;
   Future<Database>? _opening;
-  bool _closed = false;
+  Future<void>? _closing;
 
   Future<Database> open() {
-    if (_closed) throw const FileFailure(FileError.storage);
+    if (_closing != null) throw const FileFailure(FileError.storage);
     return _opening ??= _connect().onError((Object error, StackTrace stack) {
       _opening = null;
       throw const FileFailure(FileError.storage);
@@ -152,9 +152,11 @@ class FileDatabase {
     }
   }
 
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
+  // Service disposal and account or fixture cleanup can race. Every caller
+  // must wait for SQLite to release the handle before deleting its directory.
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
     final db = await _opening;
     if (db != null) await db.close();
   }

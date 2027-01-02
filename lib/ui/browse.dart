@@ -10,6 +10,7 @@ import '../core/api.dart';
 import '../core/models.dart';
 import '../core/pagination.dart';
 import 'components.dart';
+import 'connect/navigation.dart';
 import 'theme.dart';
 import 'tv_mode.dart';
 import 'detail.dart';
@@ -338,18 +339,27 @@ class _BrowsePageState extends State<BrowsePage>
   }
 
   Future<void> selectSort(BuildContext trigger) async {
+    var remember = false;
     final next = await _browseOptions<_BrowseSort>(
       context,
       trigger,
-      _SortSheet(title: widget.title, initial: sort),
+      _SortSheet(
+        title: widget.title,
+        initial: sort,
+        onConfirm: () {
+          remember = !ConnectNavigation.remoteActivation;
+        },
+      ),
     );
     if (next == null || !mounted) return;
-    await AppScope.read(context).saveLibraryPreference(
-      widget.server,
-      _preferenceKey,
-      {'sort': next.field, 'order': next.order},
-    );
-    if (!mounted) return;
+    if (remember) {
+      await AppScope.read(context).saveLibraryPreference(
+        widget.server,
+        _preferenceKey,
+        {'sort': next.field, 'order': next.order},
+      );
+      if (!mounted) return;
+    }
     setState(() => sort = next);
     createPager();
   }
@@ -582,6 +592,7 @@ class _BrowsePageState extends State<BrowsePage>
       style: layout.tv ? Theme.of(context).textTheme.titleMedium : null,
     );
     final menu = PopupMenuButton<String>(
+      routeSettings: const RouteSettings(arguments: ConnectMenu.libraryView),
       popUpAnimationStyle: TvMode.animationStyleOf(context),
       tooltip: context.tr('视图'),
       initialValue: view,
@@ -800,24 +811,28 @@ class _BrowsePageState extends State<BrowsePage>
         if (!layout.tv && layout.canPop) const GlassBackButton(),
         const Spacer(),
         if (layout.canExport) ...[
-          GlassNavigationButton(
-            child: PopupMenuButton<String>(
-              popUpAnimationStyle: TvMode.animationStyleOf(context),
-              iconColor: glassControlForeground(Theme.of(context).colorScheme),
-              tooltip: context.tr('更多操作'),
-              icon: const Icon(CupertinoIcons.ellipsis),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'export',
-                  child: Text(context.tr('导出海报长图')),
+          ConnectPhysicalOnly(
+            child: GlassNavigationButton(
+              child: PopupMenuButton<String>(
+                popUpAnimationStyle: TvMode.animationStyleOf(context),
+                iconColor: glassControlForeground(
+                  Theme.of(context).colorScheme,
                 ),
-              ],
-              onSelected: (_) => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => LibraryPosterExportPage(
-                    server: widget.server,
-                    library: widget.container!,
+                tooltip: context.tr('更多操作'),
+                icon: const Icon(CupertinoIcons.ellipsis),
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'export',
+                    child: Text(context.tr('导出海报长图')),
+                  ),
+                ],
+                onSelected: (_) => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LibraryPosterExportPage(
+                      server: widget.server,
+                      library: widget.container!,
+                    ),
                   ),
                 ),
               ),
@@ -938,27 +953,30 @@ class _BrowsePageState extends State<BrowsePage>
       if (favorites) context.tr('仅看收藏'),
     ];
     final header = _header(layout, summary.length);
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Ambient(
-        image: widget.backdrop,
-        child: SafeArea(
-          top: layout.tv || !widget.isLatest,
-          bottom: false,
-          child: Stack(
-            key: _gridViewport,
-            fit: StackFit.expand,
-            children: [
-              Column(
-                children: [
-                  if (layout.tv) _navigation(layout),
-                  Expanded(child: _viewport(layout, header)),
-                  if (summary.isNotEmpty) _filterBar(summary),
-                ],
-              ),
-              if (!layout.tv && layout.topInset > 0) _topShade(layout.topInset),
-              if (!layout.tv) _navigation(layout),
-            ],
+    return ConnectNavigationArea(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Ambient(
+          image: widget.backdrop,
+          child: SafeArea(
+            top: layout.tv || !widget.isLatest,
+            bottom: false,
+            child: Stack(
+              key: _gridViewport,
+              fit: StackFit.expand,
+              children: [
+                Column(
+                  children: [
+                    if (layout.tv) _navigation(layout),
+                    Expanded(child: _viewport(layout, header)),
+                    if (summary.isNotEmpty) _filterBar(summary),
+                  ],
+                ),
+                if (!layout.tv && layout.topInset > 0)
+                  _topShade(layout.topInset),
+                if (!layout.tv) _navigation(layout),
+              ],
+            ),
           ),
         ),
       ),

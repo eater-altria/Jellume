@@ -67,7 +67,7 @@ void main() {
       tester
           .widgetList<SettingsGroup>(find.byType(SettingsGroup))
           .map((group) => group.children.length),
-      [3, 3, 5, 1],
+      [3, 3, 5, 2],
     );
     final list = find.ancestor(
       of: find.text('关于'),
@@ -83,6 +83,7 @@ void main() {
     await tester.drag(list, const Offset(0, -400));
     await tester.pumpAndSettle();
     expect(find.text('关于').hitTestable(), findsOneWidget);
+    expect(find.text('Jellume Connect').hitTestable(), findsOneWidget);
     expect(
       tester.getBottomLeft(find.text('Jellume')).dy,
       lessThan(tester.getTopLeft(find.byType(TabBarGlass)).dy),

@@ -1,1 +1,2 @@
-"NSLocalNetworkUsageDescription" = "ローカルネットワーク上の DLNA テレビを検出し、Jellyfin、Emby、WebDAV、SMB サーバーに接続します。";
+"NSLocalNetworkUsageDescription" = "ローカルネットワーク上の Jellume と DLNA テレビを検出し、Jellyfin、Emby、WebDAV、SMB サーバーに接続します。";
+"NSCameraUsageDescription" = "テレビの QR コードを読み取り、Jellume とペアリングします。画像はこの端末内でのみ処理されます。";

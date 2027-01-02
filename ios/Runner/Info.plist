@@ -24,8 +24,14 @@
 	<string>Jellume</string>
 	<key>NSAppTransportSecurity</key>
 	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>NSBonjourServices</key>
+	<array>
+	  <string>_jellume._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Discover DLNA TVs and connect to your Jellyfin, Emby, WebDAV and SMB servers on the local network.</string>
+	<string>Discover Jellume and DLNA TVs and connect to Jellyfin, Emby, WebDAV and SMB servers on your local network.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the QR code on your TV to pair with Jellume. Images stay on this device.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

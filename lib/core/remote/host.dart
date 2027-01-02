@@ -7,7 +7,8 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
 
-import '../../l10n/catalog.dart';
+import 'resources.dart';
+import '../connect/interfaces.dart';
 import '../network_policy.dart';
 import '../models.dart';
 import 'configuration.dart';
@@ -59,26 +60,8 @@ class RemoteHost {
   static Uint8List _randomBytes(int length) =>
       Uint8List.fromList(List.generate(length, (_) => _random.nextInt(256)));
 
-  static Future<List<InternetAddress>> addresses() async {
-    final networks = [...await NetworkInterface.list()];
-    int priority(NetworkInterface n) =>
-        RegExp(r'^(en|eth|wlan|wifi|bridge)\d').hasMatch(n.name) ? 0 : 1;
-    networks.sort((a, b) => priority(a).compareTo(priority(b)));
-    final addresses = <String, InternetAddress>{};
-    for (final type in [InternetAddressType.IPv4, InternetAddressType.IPv6]) {
-      for (final n in networks) {
-        for (final a in n.addresses) {
-          if (a.type == type &&
-              !a.isLoopback &&
-              !a.isLinkLocal &&
-              isAllowedHttpHost(a.address)) {
-            addresses[a.address] = a;
-          }
-        }
-      }
-    }
-    return addresses.values.toList();
-  }
+  static Future<List<InternetAddress>> addresses() =>
+      ConnectInterfaces().list();
 
   static Future<RemoteHost> bind(
     InternetAddress local, {
@@ -132,79 +115,9 @@ class RemoteHost {
     '/services.mjs': 'services.mjs',
   };
 
-  Future<void> _serve(HttpRequest request) async {
-    final path = request.uri.path;
-    final response = request.response;
-    if (path == '/strings.json' || path == '/') {
-      final preferred = (request.headers.value('accept-language') ?? 'zh')
-          .split(',')
-          .first
-          .toLowerCase();
-      final column = preferred.startsWith('ja')
-          ? 2
-          : preferred.startsWith('zh')
-          ? (RegExp('hant|tw|hk|mo').hasMatch(preferred) ? 1 : -1)
-          : 0;
-      final lang = const ['zh-Hans', 'en', 'zh-Hant', 'ja'][column + 1];
-      if (path == '/') {
-        // The recovery hint must work even if the entry script never loads.
-        final bytes = await _load('assets/remote/index.html');
-        const hint = '请重新扫描电视上的二维码';
-        response.headers.contentType = ContentType.html;
-        response.write(
-          utf8
-              .decode(Uint8List.sublistView(bytes))
-              .replaceFirst('lang="zh-Hans"', 'lang="$lang"')
-              .replaceFirst(
-                hint,
-                column < 0
-                    ? hint
-                    : htmlEscape.convert(messageCatalog[hint]![column]),
-              ),
-        );
-        return;
-      }
-      response.headers.contentType = ContentType.json;
-      response.write(
-        jsonEncode({
-          'lang': lang,
-          'text': {
-            if (column >= 0)
-              for (final e in messageCatalog.entries) e.key: e.value[column],
-          },
-        }),
-      );
-      return;
-    }
-    final file = _files[path];
-    if (file == null) {
-      response.statusCode = HttpStatus.notFound;
-      return;
-    }
-    final bytes = await _load('assets/remote/$file');
-    response.headers.contentType = ContentType(
-      'text',
-      file == 'style.css' ? 'css' : 'javascript',
-      charset: 'utf-8',
-    );
-    response.contentLength = bytes.lengthInBytes;
-    response.add(Uint8List.sublistView(bytes));
-  }
-
   Future<void> _request(HttpRequest request) async {
     final response = request.response;
-    response.headers
-      ..set('Cache-Control', 'no-store')
-      // WebKit sends Origin: null on POST under no-referrer. Keep the strict
-      // origin check and allow referrers only within the TV origin.
-      ..set('Referrer-Policy', 'same-origin')
-      ..set('X-Content-Type-Options', 'nosniff')
-      ..set('X-Frame-Options', 'DENY')
-      ..set('Cross-Origin-Resource-Policy', 'same-origin')
-      ..set(
-        'Content-Security-Policy',
-        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-      );
+    RemoteResources.headers(response);
     var finish = false;
     try {
       final peer = request.connectionInfo?.remoteAddress;
@@ -217,7 +130,7 @@ class RemoteHost {
           (_peer != null && peer.address != _peer)) {
         response.statusCode = HttpStatus.forbidden;
       } else if (request.method == 'GET') {
-        await _serve(request);
+        await RemoteResources(_load, _files).serve(request);
       } else if (request.method == 'POST' &&
           request.uri.path == '/api' &&
           request.headers.value('origin') == address.origin &&

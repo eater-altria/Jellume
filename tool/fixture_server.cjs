@@ -9,8 +9,20 @@ const userData = new Map();
 let control = {delayViews:0,delayItems:0};
 let mediaOutage;
 const runtime = id => id === control.missingRuntimeFor ? undefined : 600000000;
-const source = id => ({Id:`source-${id}`,Name:'H.264 · 720P 测试版本',Container:'mp4',RunTimeTicks:runtime(id),SupportsDirectPlay:true,SupportsDirectStream:true,
+const standardSource = id => ({Id:`source-${id}`,Name:'H.264 · 720P 测试版本',Container:'mp4',RunTimeTicks:runtime(id),SupportsDirectPlay:true,SupportsDirectStream:true,
   MediaStreams:[{Index:0,Type:'Video',Codec:'h264',Width:1280,Height:720,RealFrameRate:24},{Index:1,Type:'Audio',Codec:'aac',Language:'eng',DisplayTitle:'English · AAC'}]});
+const connectId = 'connect-tracks';
+const source = id => {
+  const media = standardSource(id);
+  if (id !== connectId) return media;
+  media.DefaultAudioStreamIndex = 1;
+  media.MediaStreams[1].IsDefault = true;
+  media.MediaStreams.push(
+    {Index:2,Type:'Audio',Codec:'aac',Language:'jpn',DisplayTitle:'Japanese · AAC'},
+    {Index:3,Type:'Subtitle',Codec:'srt',Language:'eng',DisplayTitle:'Connect SRT',IsExternal:true},
+  );
+  return media;
+};
 const movie = i => ({Id:`movie-${i}`,Name:i===0?'星际漫游':`远方的故事 ${String(i+1).padStart(2,'0')}`,Type:'Movie',ProductionYear:2026-i%8,
   Overview:'这是一段本地生成的合成媒体。用于验证真实 iOS 应用的媒体浏览、玻璃界面、续播、字幕音轨与播放进度；没有使用真实服务器或私人媒体。',
   RunTimeTicks:runtime(`movie-${i}`),CommunityRating:8.8-i%4*.2,Genres:['科幻','冒险'],Tags:['精选'],ImageTags:{Primary:`art-${i%6}`,Thumb:`art-${i%6}`},BackdropImageTags:[`art-${i%6}`],
@@ -26,10 +38,24 @@ const boxes = Array.from({length:8},(_,i)=>({Id:`box-${i}`,Name:`旅行合集 ${
 const libraries = [{Id:'lib-movies',Name:'电影',Type:'CollectionFolder',CollectionType:'movies',ImageTags:{Primary:'art-0'}},{Id:'lib-series',Name:'剧集',Type:'CollectionFolder',CollectionType:'tvshows',ImageTags:{Primary:'art-2'}},{Id:'lib-boxes',Name:'合集',Type:'CollectionFolder',CollectionType:'boxsets',ImageTags:{Primary:'art-3'}}];
 libraries.push({Id:'lib-fallback',Name:'无封面媒体库',Type:'CollectionFolder',CollectionType:'movies'});
 const allItems = () => [...movies(),series,...episodes,...boxes,...libraries];
+// English fixture prefix exercises a proxy path distinct from the TV prefix.
+const englishTitles = {
+  '本地合成影院': 'Local cinema',
+  '星际漫游': 'A Journey Beyond',
+  '群星之间': 'Among the Stars',
+  '电影': 'Movies',
+  '剧集': 'Shows',
+  '合集': 'Collections',
+};
+function englishFixture(key, value) {
+  if (typeof value !== 'string' || !['Name', 'SeriesName', 'ServerName'].includes(key)) return value;
+  return englishTitles[value] ?? value.replace(/^远方的故事 /, 'Faraway Stories ').replace(/^第 (\d+) 次启航$/, 'Departure $1');
+}
 const server = http.createServer(async(req,res)=>{
   const url = new URL(req.url,'http://fixture');
-  const route = url.pathname.replace(/^\/proxy(?:\/emby)?/, '').replace(/^\/emby/, '');
-  const json = (value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
+  const english = url.pathname.startsWith('/proxy/en/');
+  const route = url.pathname.replace(/^\/proxy(?:\/en(?=\/))?(?:\/emby)?/, '').replace(/^\/emby/, '');
+  const json = (value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value,english ? englishFixture : undefined));};
   const page = items=>{const offset=Number(url.searchParams.get('StartIndex')||0),limit=Number(url.searchParams.get('Limit')||items.length);return {Items:items.slice(offset,offset+limit),TotalRecordCount:items.length,StartIndex:offset};};
   const playbackFixture = route.match(/^\/fixture\/(tvos(?:-uhd)?|truehd|pgs|hls|dv)\/([^/]+)$/);
   if (playbackFixture) {
@@ -63,11 +89,32 @@ const server = http.createServer(async(req,res)=>{
     res.writeHead(200, {'Content-Type': 'image/png'});
     return fs.createReadStream(file).pipe(res);
   }
-  if (route.includes('/Images/')) {const tag=url.searchParams.get('tag')||'art-0';const file=path.join(root,`${/^art-[0-5]$/.test(tag)?tag:'art-0'}.jpg`);res.writeHead(200,{'Content-Type':'image/jpeg'});return fs.createReadStream(file).pipe(res);}
+  if (route.includes('/Images/')) {
+    // A second device has the item's identity but not the first device's cache tag.
+    const media = /^\/Items\/(?:movie|episode)-(\d{1,6})\/Images\//.exec(route);
+    const tag = url.searchParams.get('tag') || (media ? 'art-' + Number(media[1]) % 6 : 'art-0');
+    const file = path.join(root, (/^art-[0-5]$/.test(tag) ? tag : 'art-0') + '.jpg');
+    res.writeHead(200, {'Content-Type':'image/jpeg'});
+    return fs.createReadStream(file).pipe(res);
+  }
+  if (route === '/Videos/connect-tracks/source-connect-tracks/Subtitles/3/0/Stream.srt') {
+    const file = path.join(root, 'connect-tracks.srt');
+    if (!fs.existsSync(file)) return json({}, 404);
+    events.push({kind:'connectSubtitle'});
+    res.writeHead(200, {'Content-Type':'application/x-subrip; charset=utf-8'});
+    return fs.createReadStream(file).pipe(res);
+  }
   if (route.startsWith('/Videos/') && !route.endsWith('ActiveEncodings')) {
     const embedded = route === '/Videos/subtitle-test/stream';
-    const file=path.join(root,embedded ? 'embedded-subtitle.mkv' : route === '/Videos/sync-audio/stream' ? 'sync-audio.mp4' : 'sample.mp4');const size=fs.statSync(file).size;const match=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);const start=match?Number(match[1]):0,end=match&&match[2]?Math.min(Number(match[2]),size-1):size-1;
-    events.push({kind:'media',range:!!match});res.writeHead(match?206:200,{'Content-Type':embedded ? 'video/x-matroska' : 'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,...(match?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})});
+    const connect = route === '/Videos/connect-tracks/stream';
+    if (connect && !fs.existsSync(path.join(root, 'connect-tracks.mp4'))) return json({}, 404);
+    const file=path.join(root,connect ? 'connect-tracks.mp4' : embedded ? 'embedded-subtitle.mkv' : route === '/Videos/sync-audio/stream' ? 'sync-audio.mp4' : 'sample.mp4');const size=fs.statSync(file).size;const match=req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);const start=match?Number(match[1]):0,end=match&&match[2]?Math.min(Number(match[2]),size-1):size-1;
+    const id = route.split('/')[2];
+    const direct = route === `/Videos/${id}/stream` &&
+      url.searchParams.get('Static') === 'true' &&
+      url.searchParams.get('MediaSourceId') === `source-${id}`;
+    events.push({kind:'media',range:!!match,itemId:id,direct});
+    res.writeHead(match?206:200,{'Content-Type':embedded ? 'video/x-matroska' : 'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,...(match?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})});
     // Exhaust the initial buffer. All Range retries are subject to the same
     // outage and resume at the same deadline as the original connection.
     const boundary = Math.floor(size / 16);
@@ -91,7 +138,10 @@ const server = http.createServer(async(req,res)=>{
   }
   let body='';for await(const chunk of req)body+=chunk;
   const data=body?JSON.parse(body):{};
-  events.push({kind:'api',method:req.method,path:route,rawPath:url.pathname,params:Object.fromEntries([...url.searchParams].filter(([k])=>k!=='api_key')),position:data.PositionTicks,itemId:data.ItemId,playSessionId:data.PlaySessionId,auth:req.headers['x-emby-authorization']?.startsWith('MediaBrowser '),standardAuth:!!req.headers.authorization,ua:req.headers['user-agent']});
+  const original = route.endsWith('/PlaybackInfo')
+    ? data.EnableDirectPlay === true && data.EnableDirectStream === false && data.EnableTranscoding === false
+    : undefined;
+  events.push({kind:'api',original,method:req.method,path:route,rawPath:url.pathname,params:Object.fromEntries([...url.searchParams].filter(([k])=>k!=='api_key')),position:data.PositionTicks,itemId:data.ItemId,playSessionId:data.PlaySessionId,auth:req.headers['x-emby-authorization']?.startsWith('MediaBrowser '),standardAuth:!!req.headers.authorization,ua:req.headers['user-agent']});
   res.on('close',()=>{if(!res.writableEnded)events.push({kind:'cancelled',path:route,params:Object.fromEntries([...url.searchParams].filter(([k])=>k!=='api_key'))});});
   const delay = route==='/Users/fixture-user/Views'?control.delayViews:route==='/Users/fixture-user/Items'?control.delayItems:route.endsWith('/PlaybackInfo')?control.delayPlaybackInfo:0;
   if(delay){await new Promise(resolve=>setTimeout(resolve,Math.min(10000,Math.max(0,Number(delay)))));if(res.destroyed)return;}
@@ -109,6 +159,10 @@ const server = http.createServer(async(req,res)=>{
   if(route.startsWith('/api/danmu/')) {res.writeHead(200,{'Content-Type':'application/xml'});return res.end('<i>'+Array.from({length:45},(_,i)=>`<d p="${i+1},${i%6===0?5:1},24,16777215">合成弹幕 ${i+1} · 真实媒体时钟同步</d>`).join('')+'</i>');}
   if(route.startsWith('/Sessions/')){res.writeHead(204);return res.end();}
   if(route.includes('/FavoriteItems/')||route.includes('/PlayedItems/')) {const id=route.split('/').pop();userData.set(id,{...userData.get(id),[route.includes('/FavoriteItems/')?'IsFavorite':'Played']:req.method==='POST'});res.writeHead(204);return res.end();}
+  // Addressable by exact ID only. Keep existing searches and library sizes intact.
+  if (route === '/Users/fixture-user/Items/connect-tracks') {
+    return json({...movie(2), Id:connectId, Name:'Connect tracks', MediaSources:[source(connectId)]});
+  }
   if(route.startsWith('/Users/fixture-user/Items/'))return json(allItems().find(i=>i.Id===route.split('/').pop())||movie(0));
   if(route==='/Users/fixture-user/Items') {
     const parent=url.searchParams.get('ParentId'),types=url.searchParams.get('IncludeItemTypes');

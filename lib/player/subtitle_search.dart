@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../core/xunlei_subtitles.dart';
 import '../l10n/strings.dart';
 import '../ui/tv_mode.dart';
+import '../ui/connect/input.dart';
 import 'translated_subtitles.dart';
 
 typedef SubtitleDownload = ({
@@ -198,7 +199,16 @@ class _SubtitleSearchState extends State<SubtitleSearch> {
                     ? TvKeyboardTarget(
                         label: hint,
                         controller: query,
+                        connectField: ConnectField.subtitle,
+                        connectEnabled: widget.isCurrent,
                         onSubmitted: edit,
+                        onConnectSubmitted: (text) {
+                          if (text.trim().isEmpty) {
+                            edit(text);
+                          } else {
+                            search();
+                          }
+                        },
                         child: field,
                       )
                     : field,

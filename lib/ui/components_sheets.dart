@@ -109,7 +109,7 @@ class GlassPicker<T extends Object> extends StatelessWidget {
   final Map<T, String>? descriptions;
   final T? value;
   final ValueChanged<T> onChanged;
-  final bool showTitle, notifyOnReselect;
+  final bool showTitle, notifyOnReselect, remoteMedia;
   final int? valueMaxLines;
   const GlassPicker({
     super.key,
@@ -120,6 +120,7 @@ class GlassPicker<T extends Object> extends StatelessWidget {
     required this.onChanged,
     this.showTitle = true,
     this.notifyOnReselect = false,
+    this.remoteMedia = false,
     this.valueMaxLines,
   });
 
@@ -140,7 +141,7 @@ class GlassPicker<T extends Object> extends StatelessWidget {
                 final entry = entries[index];
                 final description = descriptions?[entry.key];
                 final selected = entry.key == value;
-                final option = DecoratedBox(
+                final tile = DecoratedBox(
                   decoration: selected
                       ? panelSheen(dialog, 18, selected: true)
                       : const BoxDecoration(),
@@ -156,6 +157,9 @@ class GlassPicker<T extends Object> extends StatelessWidget {
                     onTap: () => Navigator.pop(dialog, entry.key),
                   ),
                 );
+                final option = remoteMedia
+                    ? ConnectNavigationArea.media(child: tile)
+                    : ConnectPhysicalOnly(child: tile);
                 // The opaque TV fallback obscures the underlying Material ink.
                 if (!TvMode.usesLightweightRendering(dialog)) return option;
                 return Focus(
@@ -200,7 +204,9 @@ class GlassPicker<T extends Object> extends StatelessWidget {
                 child: Text(
                   options[value] ?? title,
                   maxLines: valueMaxLines,
-                  overflow: valueMaxLines == null ? null : TextOverflow.ellipsis,
+                  overflow: valueMaxLines == null
+                      ? null
+                      : TextOverflow.ellipsis,
                   textAlign: showTitle ? TextAlign.end : TextAlign.start,
                   style: TextStyle(
                     color: foreground,

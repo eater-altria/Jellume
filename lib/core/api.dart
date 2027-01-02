@@ -640,33 +640,52 @@ class MediaApi {
     {'maxWidth': width, 'quality': 90, 'tag': tag},
   ).toString();
   String? artwork(MediaItem item, [String type = 'Primary', int width = 600]) {
+    final selection = artworkReference(item, type);
+    if (selection == null) return null;
+    return image(
+      selection.item,
+      selection.role,
+      tag: selection.tag,
+      width: width,
+      index: selection.index,
+    );
+  }
+
+  /// The server-side item can be a parent series. Select it before adding
+  /// this device's network address, cache tag and request credentials.
+  static ({String item, String role, String? tag, int? index})?
+  artworkReference(MediaItem item, String type) {
+    ({String item, String role, String? tag, int? index}) select(
+      String id,
+      String role, {
+      String? tag,
+      int? index,
+    }) => (item: id, role: role, tag: tag, index: index);
     final tags = object(item.data['ImageTags']);
     if (type == 'Backdrop') {
       if (item.data['BackdropImageTags'] is List &&
           (item.data['BackdropImageTags'] as List).isNotEmpty) {
-        return image(
+        return select(
           item.id,
           type,
           tag: '${(item.data['BackdropImageTags'] as List).first}',
-          width: width,
           index: 0,
         );
       }
       final parent = string(item.data['ParentBackdropItemId']);
-      if (parent.isNotEmpty) return image(parent, type, width: width, index: 0);
+      if (parent.isNotEmpty) return select(parent, type, index: 0);
     }
     final tag = string(tags[type]);
     if (tag.isNotEmpty) {
-      return image(item.id, type, tag: tag, width: width);
+      return select(item.id, type, tag: tag);
     }
     if (type == 'Logo') {
       final parent = string(item.data['ParentLogoItemId']);
       if (parent.isNotEmpty) {
-        return image(
+        return select(
           parent,
           type,
           tag: string(item.data['ParentLogoImageTag']),
-          width: width,
         );
       }
     }
@@ -674,20 +693,19 @@ class MediaApi {
       if (item.isEpisode) {
         final primary = string(tags['Primary']);
         if (primary.isNotEmpty) {
-          return image(item.id, 'Primary', tag: primary, width: width);
+          return select(item.id, 'Primary', tag: primary);
         }
       }
-      return artwork(item, 'Backdrop', width) ??
-          artwork(item, 'Primary', width);
+      return artworkReference(item, 'Backdrop') ??
+          artworkReference(item, 'Primary');
     }
     if (type == 'Primary' &&
         string(item.data['SeriesPrimaryImageTag']).isNotEmpty &&
         item.seriesId.isNotEmpty) {
-      return image(
+      return select(
         item.seriesId,
         'Primary',
         tag: item.data['SeriesPrimaryImageTag'],
-        width: width,
       );
     }
     return null;

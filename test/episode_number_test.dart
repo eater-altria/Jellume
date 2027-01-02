@@ -6,6 +6,7 @@ import 'package:jellume/core/models.dart';
 import 'package:jellume/l10n/strings.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/home.dart';
+
 import 'support/fixture_api.dart';
 
 MediaItem episode(Object? index, {Object? season = 2}) => MediaItem({
@@ -104,17 +105,14 @@ void registerEpisodeCardTests({Future<void> Function(String)? capture}) {
           state: app,
           child: MaterialApp(
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: child!,
             ),
             home: Scaffold(body: child),
           ),
         );
-        await tester.pumpWidget(
-          frame(HomePage(server: fixtureServer, search: () {})),
-        );
+        await tester.pumpWidget(frame(HomePage(server: fixtureServer)));
         await tester.pumpAndSettle();
         expect(find.text('继续观看'), findsOneWidget);
         expect(find.text('接下来'), findsOneWidget);

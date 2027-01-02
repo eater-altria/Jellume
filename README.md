@@ -270,13 +270,25 @@ All providers use PBKDF2-SHA256 with 600,000 iterations and AES-256-GCM. iCloud 
 
 ## TV setup and controls
 
+### Jellume Connect
+
+1. On Android TV or Apple TV, open **Jellume Connect** from the top bar, Settings or the player. For one search, choose the QR icon beside the TV search field.
+2. Join the same trusted LAN. If the TV detects several network adapters at first launch, use **Choose network address** to pick one your phone can reach. Scan with your system camera for the offline web remote, or tap the TV icon on the Jellume home screen and scan in the app. Compare the six digits on both screens before approving on the TV. The QR expires after three minutes. The TV can remember an app pairing. The browser receives a temporary grant.
+3. Use **Remote**, **Now Playing** and **Queue** inside Connect. Tap to select, swipe to navigate or switch to the directional pad. Compose text with your phone keyboard and submit once. Collapse the page to return to browsing. The five main tabs stay in place, including Servers and Search. A filled TV icon indicates a live connection.
+4. In the mobile app, choose a TV explicitly from a title or file, or set a preferred paired TV in Connect settings. The TV uses its own authorized source and fetches the original media. Connect does not request server transcoding or relay the stream through the phone. You can close the controller while watching. When transferring playback, wait for confirmation on the receiving device. With 1.39.8 or later on both devices, Connect tries to align the playback position on seekable media after a slow start or a lengthy version selection. Seeking manually cancels the transfer. If the connection drops during the final pause, check the original device.
+5. In **Queue**, tap the current title for playback controls. Drag the handles to reorder, swipe left to remove, or choose **Edit**. Under **Add from library**, tap the plus sign to add several films or episodes without losing your search or scroll position. Pick a version if there is more than one. Tap a title to choose **Play next**. With version 1.39.6 or later on both devices, queued items show a minus sign. Tap it to remove the item. If several rows match, open the queue to choose the exact row. The current item has a playback indicator and cannot be removed. If the TV needs you to match a file, confirm on the TV or cancel the pending request on the phone. Items in one queue share the same authorized source and account. The queue lasts for the current app session.
+
+Use TV device management to restrict permissions, disconnect a controller, revoke a pairing, pause new connections or turn Connect off. Disconnecting retains a remembered pairing. Phone setup below requires its own QR and TV approval. When using the same phone, first select **Scan with this phone** with the physical TV remote. Open the system camera and scan the new setup code. Connect keys are separate from Jellume backups. The first web page loads over HTTP and can be modified on a hostile LAN. Use a private network with client isolation disabled.
+
+Android can expose remote media controls while the process remains active. On iOS, control playback inside Jellume. Available tracks, player menus and diagnostics depend on the TV backend. This remote controls Jellume only. See the [Connect guide and verification matrix](CONNECT.md) for network permissions, file matching, testing and limits.
+
 ### Set up a TV from your phone
 
 1. Connect both devices to a trusted local network. On the TV, open **Settings → Remote configuration** or choose phone setup when adding your first server.
 2. Scan the QR code, compare the six-digit codes and approve pairing on the TV. If necessary, switch to a network address the phone can reach.
 3. Paste server URLs, test accounts and edit settings in the browser. Review your changes and save them to the TV. Save or discard drafts before using backup or Trakt. Sensitive actions require TV confirmation.
 
-A QR code works once within three minutes. Only one phone can connect. Leaving the page, backgrounding the app or staying idle for ten minutes ends the session. Scan again after updating the TV app.
+A setup QR works once within three minutes. Only one phone can edit configuration at a time. Leaving the setup page, backgrounding the TV app or staying idle for ten minutes ends the setup session. Scan again after updating the TV app.
 
 **Use a trusted LAN.** The initial page loads over HTTP, so an attacker on the network could replace its scripts. The pairing key is in the URL fragment. Configuration requests and responses use authenticated AES-256-GCM encryption. Existing server tokens, device IDs and AI keys stay on the TV. Changing an AI endpoint requires entering the key again.
 

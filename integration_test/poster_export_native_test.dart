@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -12,6 +13,7 @@ import 'package:jellume/l10n/strings.dart';
 import 'package:jellume/ui/home.dart';
 import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/theme.dart';
+
 import '../test/support/fixture_api.dart';
 
 class _PosterApi extends FixtureApi {
@@ -98,9 +100,8 @@ void main() {
         final picture = recorder.endRecording();
         final image = await picture.toImage(1344, 2016);
         images.add(
-          (await image.toByteData(
-            format: ui.ImageByteFormat.png,
-          ))!.buffer.asUint8List(),
+          (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
+              .asUint8List(),
         );
         image.dispose();
         picture.dispose();
@@ -160,14 +161,11 @@ void main() {
                 ...GlobalMaterialLocalizations.delegates,
               ],
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.5)),
                 child: child!,
               ),
-              home: Scaffold(
-                body: HomePage(server: fixtureServer, search: () {}),
-              ),
+              home: Scaffold(body: HomePage(server: fixtureServer)),
             ),
           ),
         );
@@ -198,9 +196,18 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('poster-count')), '30');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('导出说明'), 200,
-        scrollable: find.byType(Scrollable).first);
-      expect(tester.widget<CustomScrollView>(find.byType(CustomScrollView).last).controller!.offset, greaterThan(0));
+      await tester.scrollUntilVisible(
+        find.text('导出说明'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester
+            .widget<CustomScrollView>(find.byType(CustomScrollView).last)
+            .controller!
+            .offset,
+        greaterThan(0),
+      );
       expect(find.text('开始导出').hitTestable(), findsOneWidget);
       await tester.tap(find.text('开始导出'));
       for (var i = 0; i < 300 && find.text('分享全部').evaluate().isEmpty; i++) {

@@ -70,7 +70,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(index(), 0);
       expect(tester.widget<HomePage>(find.byType(HomePage)).active, isTrue);
-      await tester.tap(find.byTooltip('搜索'));
+      expect(find.byTooltip('搜索'), findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(TabBarGlass),
+          matching: find.text('搜索'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(index(), 2);
       final search = tester.widget<SearchHistoryPage>(

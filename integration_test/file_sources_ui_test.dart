@@ -430,7 +430,6 @@ class _Phone {
       await tester.tapAt(center.withinRect(tester.getRect(bar)));
       await tester.pump(const Duration(milliseconds: 250));
     } else if (present(find.byType(NavigationRail))) {
-      // The home account switcher uses the same icon as the Servers tab.
       final destination = find.descendant(
         of: find.byType(NavigationRail),
         matching: find.text('服务器'),

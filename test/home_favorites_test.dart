@@ -64,9 +64,7 @@ void main() {
           child: TvMode(
             enabled: tv,
             child: MaterialApp(
-              home: Scaffold(
-                body: HomePage(server: fixtureServer, search: () {}),
-              ),
+              home: Scaffold(body: HomePage(server: fixtureServer)),
             ),
           ),
         ),

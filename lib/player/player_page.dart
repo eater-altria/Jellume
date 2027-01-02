@@ -1,5 +1,17 @@
 import 'dart:async';
 
+import 'package:media_kit/media_kit.dart' show NativePlayer;
+import 'package:uuid/uuid.dart';
+
+import '../ui/connect/scope.dart';
+import '../ui/connect/pending_queue.dart'
+    show takeConnectQueue, finishConnectQueue, connectQueueAwaitingStart;
+import '../ui/connect/entry.dart';
+import '../ui/connect/media.dart' show handoffToTv;
+import 'connect_state.dart';
+import 'mpv_metrics.dart';
+import 'playback_fields.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +20,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../l10n/strings.dart';
 import '../core/api.dart';
+import '../core/connect/media_resolver.dart' show sameConnectAccount;
 import '../core/skip_segments.dart';
 import '../core/state.dart';
 import '../core/models.dart';
@@ -53,6 +66,7 @@ import 'player_page_menu_sheet.dart';
 export 'player_page_menu_sheet.dart' show showPlaybackMenuSheet;
 
 part 'player_page_view.dart';
+part 'connect_player.dart';
 part 'player_page_options.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -60,6 +74,9 @@ class PlayerPage extends StatefulWidget {
   final MediaItem item;
   final String? sourceId;
   final bool restart;
+  final bool remoteActivation;
+  final Duration? connectPosition;
+  final void Function(bool started)? onConnectStarted;
   final TraktPlan? traktPlan;
   final PlaybackPreparation? preparation;
   final List<MediaItem> queue;
@@ -71,17 +88,51 @@ class PlayerPage extends StatefulWidget {
     required this.item,
     this.sourceId,
     this.restart = false,
+    this.remoteActivation = false,
+    this.connectPosition,
+    this.onConnectStarted,
     this.traktPlan,
     this.preparation,
     this.queue = const [],
     this.discoverRenderers = DlnaDiscovery.new,
     this.batteryDevice,
   });
+  bool get connectLaunch =>
+      remoteActivation || onConnectStarted != null || connectPosition != null;
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
+  late final _connect = _PlayerConnect(this);
+  double _subtitleSize = 48, _subtitleBottom = 0, _density = 1;
+  List<DanmakuComment>? _densityInput, _densityOutput;
+  List<DanmakuComment> get _visibleComments {
+    if (_density == 1) return comments;
+    if (!identical(comments, _densityInput)) {
+      _densityInput = comments;
+      _densityOutput = [
+        for (final (i, c) in comments.indexed)
+          if (((i + 1) * _density).floor() > (i * _density).floor()) c,
+      ];
+    }
+    return _densityOutput!;
+  }
+
+  void _changeDisplay(String id, double value) {
+    setState(() {
+      switch (id) {
+        case 'subtitle.size':
+          _subtitleSize = value;
+        case 'subtitle.bottom':
+          _subtitleBottom = value;
+        case 'danmaku.density':
+          _density = value;
+          _densityInput = null;
+      }
+    });
+  }
+
   ThemeData? _hostTheme;
   late ThemeData _playbackTheme;
   PlaybackSession? session;
@@ -146,7 +197,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         menuOpen ||
         playbackWindow.shouldPause ||
         playbackWindow.compact ||
-        !s.app.flag('smartContinuation') ||
+        (!queue!.managed && !s.app.flag('smartContinuation')) ||
         ModalRoute.of(context)?.isCurrent != true) {
       return null;
     }
@@ -182,8 +233,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     });
   }
 
-  void _setStopAfterEpisode(bool value) =>
-      setState(() => _stopAfterEpisode = value);
+  void _setStopAfterEpisode(bool value) {
+    if (_stopAfterEpisode == value) return;
+    _stopAfterEpisode = value;
+    queue!.setStopAfterCurrent(value);
+  }
 
   final _tvScreenFocus = FocusNode(debugLabel: 'TV playback');
   final _tvTransportFocus = FocusNode(debugLabel: 'TV play/pause');
@@ -244,10 +298,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       context,
       (s) => (s.active, s.flag('smartContinuation')),
     )!;
+    final bus = ConnectScope.maybeOf(context);
     if (session != null) {
-      if (!widget.server.sameLogin(state.active)) {
+      _connect.attach(bus);
+      if (!_matchesPlaybackAccount(state.active)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !widget.server.sameLogin(state.active)) {
+          if (mounted && !_matchesPlaybackAccount(state.active)) {
             unawaited(exit());
           }
         });
@@ -271,16 +327,31 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _releasePlaybackPriority = () => files.setPlaying(false);
       files.setPlaying(true);
     });
-    queue = PlaybackQueue(app.api(widget.server), item, widget.queue)
-      ..addListener(update)
-      ..load();
+    final api = app.api(widget.server);
+    queue =
+        (takeConnectQueue(bus, api, item, widget.sourceId) ??
+              PlaybackQueue(api, item, widget.queue))
+          ..addListener(update)
+          ..load();
+    final explicit = widget.sourceId;
+    final version = explicit != null && explicit.isNotEmpty
+        ? explicit
+        : queue!.sourceFor(item);
+    // A compact TV listing can lack versions. Retain the verified local
+    // source (including its file identity) when consuming a queued choice.
+    if (queue!.managed &&
+        version != null &&
+        (explicit == null || explicit.isEmpty)) {
+      item = app.localItem(widget.server, queue!.currentEntry);
+    }
     session =
         PlaybackSession(
             app: app,
             server: widget.server,
             item: item,
-            requestedSource: widget.sourceId,
+            requestedSource: version,
             restart: widget.restart,
+            connectLaunch: widget.connectLaunch || queue!.managed,
             traktPlan: widget.traktPlan,
             strings: context.strings,
             androidTvDisplay: _androidTvDisplay,
@@ -289,6 +360,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           ..addListener(update)
           ..open(
             preparation: widget.preparation,
+            position: widget.connectPosition,
             useBitratePreset: supportsDefaultPlaybackBitrate(
               television: TvMode.isTelevision(context),
             ),
@@ -306,11 +378,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       confirmHttp: _confirmDanmakuHttp,
       onTrackChanged: () => setState(() {}),
     );
+    _connect.attach(bus);
     unawaited(_danmaku.loadIfEnabled());
     armHide();
   }
 
   void update() {
+    if (session != null) _connect.changed();
     final owner = session;
     if (owner != null &&
         owner.externalPlayerNoticeRevision != _externalNoticeSeen) {
@@ -458,9 +532,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   // A display-name edit replaces the Server instance. Trakt and the API
   // cache need the current instance, even when the login is unchanged.
+  bool _matchesPlaybackAccount(Server? active) =>
+      session?.connectLaunch == true || queue?.managed == true
+      ? sameConnectAccount(widget.server, active)
+      : widget.server.sameLogin(active);
+
   Server? get _activeServer {
     final active = session?.app.active;
-    return widget.server.sameLogin(active) ? active : null;
+    return _matchesPlaybackAccount(active) ? active : null;
   }
 
   // Switching away from a loading or failed episode must remain possible.
@@ -555,6 +634,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ? owner.takeReport(leaving: true)
         : null;
     exiting = true;
+    _connect.dispose();
     _menuRoutes.close();
     _danmaku.stop();
     if (casting != null) await _castKey.currentState?.finish();
@@ -689,7 +769,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           if (!_canUseMenu(current) || _timingSession != null) return;
           setState(() => _timingSession = current);
           try {
-            await showSubtitleTiming(trigger, current);
+            if (identical(trigger, context)) {
+              await showPlaybackDialog<void>(
+                context,
+                SubtitleTimingPanel(session: current),
+                barrierColor: Colors.transparent,
+                menuRoutes: _menuRoutes,
+              );
+            } else {
+              await showSubtitleTiming(trigger, current);
+            }
           } finally {
             if (mounted && !exiting) setState(() => _timingSession = null);
           }
@@ -751,12 +840,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       s.app.flag('showSwitchMediaButton') && queue?.hasContext == true;
 
   Future<void> Function()? _switchAction(int direction) =>
-      !switching && queue?.adjacent(direction) != null
+      !switching &&
+          queue?.adjacent(direction, from: _connect._localTarget) != null
       ? () => adjacent(direction)
       : null;
 
   Future<void> adjacent(int direction) async {
-    final target = queue?.adjacent(direction);
+    final target = queue?.adjacent(direction, from: _connect._localTarget);
     if (target != null) await _switchTo(target);
   }
 
@@ -765,9 +855,48 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     unawaited(_danmaku.resumeDeferredLoad());
   }
 
-  Future<void> _switchTo(MediaItem target) async {
+  void _finishConnectSwitch() {
+    _resumeAfterInterruptedSwitch();
+    syncPlaybackWindow();
+    armHide();
+    if (_tv) _focusTvTransport();
+  }
+
+  Future<void> _switchTo(
+    MediaItem target, {
+    _ConnectSwitch? work,
+    bool replace = false,
+    String? sourceId,
+    Duration? position,
+    bool restart = false,
+    bool paused = false,
+    bool prepareBeforeSwitch = false,
+  }) async {
     final old = session;
-    if (target.id == item.id || old == null || !_canChangeMedia) return;
+    if (old == null || !_canChangeMedia) return;
+    final remote = work != null;
+    work?.check();
+    final current = queue!.currentEntry;
+    if (current.id == item.id &&
+        _connect._localTarget == null &&
+        old.ready &&
+        old.error == null) {
+      queue!.rememberSource(current, string(old.source?['Id']));
+    }
+    final requested = replace ? sourceId : queue!.sourceFor(target);
+    if (!remote &&
+        !replace &&
+        old.error == null &&
+        target.id == item.id &&
+        (identical(target, current) || !queue!.items.contains(target)) &&
+        (requested == null || requested == _connect.sourceId)) {
+      if (old.player.state.completed) {
+        queue!.select(item, entry: target);
+        await old.seek(Duration.zero);
+        if (identical(old, session) && !old.closed) await old.player.play();
+      }
+      return;
+    }
     final rate = _rateBeforeHold ?? old.player.state.rate;
     setState(() {
       switching = true;
@@ -792,26 +921,39 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     try {
       preparation?.details.start();
       final full = target.sources.isEmpty
-          ? await app.api(_activeServer!).item(target.id, old.scope)
+          ? await app
+                .api(_activeServer!)
+                .item(target.id, work?.scope ?? old.scope)
           : target;
       preparation?.details.stop();
+      work?.check();
+      if (full.id != target.id) throw const ConnectFailure('stale');
       if (!mounted || exiting) return;
       final active = _activeServer;
       if (active == null) return await exit();
       final targetItem = app.localItem(active, full);
       TraktStart? selected;
       if (app.trakt.appliesTo(active)) {
-        selected = await resolveTraktStart(
-          context,
-          app,
-          active,
-          targetItem,
-          old.scope,
-          timing: preparation?.resumeCheck,
-        );
+        final release = remote ? _connect.bus?.blockRemote() : null;
+        try {
+          selected = await resolveTraktStart(
+            context,
+            app,
+            active,
+            targetItem,
+            work?.scope ?? old.scope,
+            sourceId: requested,
+            restart: restart || position != null,
+            timing: preparation?.resumeCheck,
+          );
+        } finally {
+          release?.call();
+        }
         if (!mounted || exiting) return;
         if (_activeServer == null) return await exit();
+        work?.check();
         if (selected == null) {
+          if (remote) throw const ConnectFailure('cancelled');
           _resumeAfterInterruptedSwitch();
           if (_tv) _focusTvTransport();
           armHide();
@@ -824,61 +966,105 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         server: _activeServer!,
         item: targetItem,
         traktPlan: selected?.plan,
-        restart: selected?.restart ?? false,
+        requestedSource: requested,
+        connectLaunch: remote || queue!.managed || widget.connectLaunch,
+        restart: restart || (selected?.restart ?? false),
         strings: context.strings,
         androidTvDisplay: _androidTvDisplay,
         appleTv: _appleTv,
       );
+      var adopted = false;
+      void discardCandidate() {
+        if (!adopted && !replacement.closed) replacement.dispose();
+      }
+
+      void watchReplacement() {
+        work?.claim(replacement);
+        _connect.watch(localTarget: remote ? null : target);
+        unawaited(_danmaku.loadIfEnabled());
+        if (!remote) armHide();
+      }
+
+      Future<void> handover() async {
+        // The old session can advance while details, the Trakt choice or
+        // PlaybackInfo are pending. Capture it at the last synchronous point.
+        work?.saveCheckpoint();
+        if (!mounted ||
+            exiting ||
+            !identical(old, session) ||
+            _activeServer == null) {
+          throw const Cancelled();
+        }
+        adopted = true;
+        _danmaku.select(targetItem);
+        _connect.unwatch();
+        old.removeListener(update);
+        setState(() {
+          _stopAfterEpisode = false;
+          _densityInput = _densityOutput = null;
+          _dismissedNext = false;
+          item = targetItem;
+          drag = null;
+          gestureDragging = false;
+          session = replacement..addListener(update);
+        });
+        work?.claim(replacement);
+        try {
+          await old.stop();
+        } catch (_) {
+          // The replacement owns the controls even if native teardown fails.
+        } finally {
+          old.dispose();
+        }
+        if (!mounted || exiting) throw const Cancelled();
+        if (_activeServer == null) {
+          // A prepared decoder is awaiting this callback. Its stop() waits
+          // for the open to finish, so the callback must first unwind.
+          unawaited(exit());
+          throw const Cancelled();
+        }
+        work?.check();
+        if (!remote) setState(() => switching = false);
+        cancelWatch?.call();
+        preparation?.handover.stop();
+        if (prepareBeforeSwitch) watchReplacement();
+      }
+
+      unawaited(work?.scope.whenCancelled.then((_) => discardCandidate()));
       try {
         await replacement.player.setRate(rate);
-      } catch (_) {
-        replacement.dispose();
-        rethrow;
-      }
-      if (!mounted || exiting) {
-        replacement.dispose();
-        return;
-      }
-      if (_activeServer == null) {
-        replacement.dispose();
-        return await exit();
-      }
-      _danmaku.select(targetItem);
-      old.removeListener(update);
-      setState(() {
-        _stopAfterEpisode = false;
-        _dismissedNext = false;
-        item = targetItem;
-        drag = null;
-        gestureDragging = false;
-        session = replacement..addListener(update);
-      });
-      try {
-        await old.stop();
-      } catch (_) {
-        // The replacement owns the controls even if native teardown fails.
+        work?.check();
+        if (!mounted || exiting) return;
+        if (_activeServer == null) return await exit();
+        if (!prepareBeforeSwitch) await handover();
+        if (!mounted || exiting) return;
+        work?.check();
+        if (remote) replacement.holdConnectReport();
+        final opened = replacement.open(
+          preparation: preparation,
+          position: position,
+          play: paused ? false : null,
+          beforeConnectDecoder: prepareBeforeSwitch ? handover : null,
+          useBitratePreset: supportsDefaultPlaybackBitrate(
+            television: TvMode.isTelevision(context),
+          ),
+        );
+        if (!prepareBeforeSwitch) watchReplacement();
+        if (_tv || remote) {
+          await opened;
+          work?.check();
+          if (!adopted) {
+            throw replacement.error ?? const ConnectFailure('failed');
+          }
+          if (!remote && _tv && mounted && identical(session, replacement)) {
+            _focusTvTransport();
+          }
+        }
       } finally {
-        old.dispose();
-      }
-      if (!mounted || exiting) return;
-      if (_activeServer == null) return await exit();
-      setState(() => switching = false);
-      queue!.select(item);
-      cancelWatch?.call();
-      preparation?.handover.stop();
-      final opened = replacement.open(
-        preparation: preparation,
-        useBitratePreset: supportsDefaultPlaybackBitrate(
-          television: TvMode.isTelevision(context),
-        ),
-      );
-      unawaited(_danmaku.loadIfEnabled());
-      armHide();
-      if (_tv) {
-        await opened;
-        if (mounted && identical(session, replacement)) _focusTvTransport();
+        discardCandidate();
       }
     } catch (e, stack) {
+      if (remote) rethrow;
       if (mounted && !exiting) {
         _resumeAfterInterruptedSwitch();
         if (e is Cancelled || _activeServer == null) return;
@@ -923,6 +1109,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _connect.dispose();
     hide?.cancel();
     _segmentFocus.dispose();
     _tvScreenFocus.dispose();

@@ -31,6 +31,7 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
+    private var connect: ConnectBridge? = null
     private var exportResult: MethodChannel.Result? = null
     private var externalPlayerResult: MethodChannel.Result? = null
     private var exportFile: File? = null
@@ -174,6 +175,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        connect?.dispose()
+        connect = ConnectBridge(this, flutterEngine.dartExecutor.binaryMessenger) { active }
         registerDistribution(flutterEngine.dartExecutor.binaryMessenger)
         scrapeBridge = ScrapeBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         if (isTelevision()) {
@@ -299,6 +302,7 @@ class MainActivity : FlutterActivity() {
                     "state" -> result.success(state())
                     "configure" -> {
                         active = call.argument<Boolean>("active") == true
+                        if (active) connect?.clearNowPlaying()
                         updateBrowsingRefreshRate()
                         volumeControlStream = if (active) AudioManager.STREAM_MUSIC else AudioManager.USE_DEFAULT_STREAM_TYPE
                         playing = call.argument<Boolean>("playing") == true
@@ -444,6 +448,10 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Activity result forwarded from FlutterActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == ConnectBridge.SCAN) {
+            connect?.scanResult(resultCode, data)
+            return
+        }
         if (requestCode == EXTERNAL_PLAYER) {
             val result = externalPlayerResult
             externalPlayerResult = null
@@ -623,6 +631,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        connect?.dispose()
+        connect = null
         scrapeBridge?.dispose()
         scrapeBridge = null
         window.decorView.removeOnLayoutChangeListener(layoutListener)

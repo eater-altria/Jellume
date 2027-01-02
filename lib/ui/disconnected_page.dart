@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
 import 'components.dart';
+import 'connect/entry.dart';
+import 'connect/scope.dart';
 import 'remote_configuration.dart';
 import 'tv_mode.dart';
 
@@ -252,7 +254,10 @@ class DisconnectedPage extends StatelessWidget {
           child: IndexedStack(
             index: tab.index,
             children: [
-              const SizedBox.shrink(),
+              if (ConnectScope.maybeOf(context) != null)
+                const PageTitle('', actions: [ConnectButton()])
+              else
+                const SizedBox.shrink(),
               serverPageTitle(context, 0, onAdd),
               PageTitle(context.tr('搜索'), subtitle: context.tr('请先连接服务器')),
             ],

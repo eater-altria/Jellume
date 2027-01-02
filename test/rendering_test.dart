@@ -731,9 +731,7 @@ void main() {
                 ),
                 child: child!,
               ),
-              home: Scaffold(
-                body: HomePage(server: fixtureServer, search: () {}),
-              ),
+              home: Scaffold(body: HomePage(server: fixtureServer)),
             ),
           ),
         );
