@@ -35,10 +35,11 @@ jobs:
           tool/connect_web/node_modules/.bin/playwright install --with-deps webkit
           echo "JELLUME_PLAYWRIGHT=$PWD/tool/connect_web/node_modules/playwright" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_PATH=$PWD/tool/connect_web/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Check encrypted TV configuration in WebKit
+        run: JELLUME_WEBKIT=1 flutter test test/remote_browser_test.dart
       - run: flutter test
       - run: node test/connect_web_browser.mjs
       - run: node --test test/connect_camera_tunnel_test.mjs test/connect_android_chrome_test.mjs
-      - run: JELLUME_WEBKIT=1 flutter test test/remote_browser_test.dart
       - run: ruby tool/test_direct_release.rb
       - run: python3 -m unittest discover -s tool -p 'test_*.py'
       - run: python3 -B -m unittest discover -s tool/connect_safari

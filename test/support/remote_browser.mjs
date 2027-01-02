@@ -261,6 +261,11 @@ try {
   const state = await page.evaluate(() => ({
     lang: document.documentElement.lang,
     startup: !!document.querySelector('main .startup'),
+    loading: !!document.querySelector('main .loader'),
+    recovery: document.querySelector('main .startup h2')?.textContent === '加载失败',
+    headingWidth: document.querySelector('main .startup h2')?.offsetWidth,
+    headingHeight: document.querySelector('main .startup h2')?.offsetHeight,
+    hint: document.querySelector('main .startup .hint')?.textContent === '请重新扫描电视上的二维码',
     paired: !!document.querySelector('nav:not([hidden])'),
     dialog: !!document.querySelector('dialog[open]'),
   })).catch(() => null);
