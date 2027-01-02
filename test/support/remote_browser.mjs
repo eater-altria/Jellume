@@ -249,8 +249,16 @@ try {
   await page.getByText('远程配置已结束').waitFor();
   assert.deepEqual(errors, []);
 } catch (error) {
-  console.error(errors, await page.locator('dialog h2, dialog .busy, dialog .hint').allTextContents());
-  console.error(String(error).split('Call log')[0]);
+  // The Playwright call log can include the pairing fragment or form values.
+  // Keep the failing script location and structural state, never page text.
+  const where = error.stack?.match(/remote_browser\.mjs:\d+:\d+/)?.[0];
+  const state = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    startup: !!document.querySelector('main .startup'),
+    paired: !!document.querySelector('nav:not([hidden])'),
+    dialog: !!document.querySelector('dialog[open]'),
+  })).catch(() => null);
+  console.error(where, error.name, state, { browserErrors: errors.length });
   process.exitCode = 1;
 } finally {
   await browser.close();
