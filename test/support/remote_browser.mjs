@@ -17,8 +17,13 @@ const page = await browser.newPage({
 });
 page.setDefaultTimeout(20000);
 const errors = [];
+const moduleStatuses = [];
 page.on('pageerror', (error) => errors.push(error.message));
 page.on('response', (r) => {
+  if (r.url() === new URL('/services.mjs', target).href) {
+    moduleStatuses.push(r.status());
+    if (moduleStatuses.length === 1 && r.status() === 403) return;
+  }
   if (r.status() >= 400) errors.push(new URL(r.url()).pathname + ' ' + r.status());
 });
 page.on('request', (request) => {
@@ -46,15 +51,16 @@ try {
     headers: { 'Accept-Language': 'en-US' },
   });
   assert.match(await initial.text(), /Scan the QR code on your TV again\./);
-  // Dropping a module must leave a recovery hint and an unused pairing key.
-  await page.route('**/services.mjs', (route) => route.abort(), { times: 1 });
+  // The host fails the first module load. Recovery must reuse the same ticket.
   await page.goto(target);
   await page.getByText('加载失败', { exact: true }).waitFor();
   await page.getByText('请重新扫描电视上的二维码', { exact: true }).waitFor();
+  assert.deepEqual(moduleStatuses, [403]);
   assert.equal(new URL(page.url()).hash, '');
   await page.goto('about:blank');
   await page.goto(target);
   await button('添加服务器').waitFor();
+  assert.deepEqual(moduleStatuses, [403, 200]);
   assert.equal(new URL(page.url()).hash, '');
   await screenshot('empty');
   await tap('添加服务器');
@@ -249,8 +255,16 @@ try {
   await page.getByText('远程配置已结束').waitFor();
   assert.deepEqual(errors, []);
 } catch (error) {
-  console.error(errors, await page.locator('dialog h2, dialog .busy, dialog .hint').allTextContents());
-  console.error(String(error).split('Call log')[0]);
+  // The Playwright call log can include the pairing fragment or form values.
+  // Keep the failing script location and structural state, never page text.
+  const where = error.stack?.match(/remote_browser\.mjs:\d+:\d+/)?.[0];
+  const state = await page.evaluate(() => ({
+    lang: document.documentElement.lang,
+    startup: !!document.querySelector('main .startup'),
+    paired: !!document.querySelector('nav:not([hidden])'),
+    dialog: !!document.querySelector('dialog[open]'),
+  })).catch(() => null);
+  console.error(where, error.name, state, { moduleStatuses, browserErrors: errors.length });
   process.exitCode = 1;
 } finally {
   await browser.close();
