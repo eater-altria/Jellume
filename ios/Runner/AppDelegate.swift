@@ -1,10 +1,12 @@
 import Flutter
 import Network
 import UIKit
+import UserNotifications
 import video_player_avfoundation
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
+  let scrapeAlerts = ScrapeAlerts()
   private var exportResult: FlutterResult?
   private var batteryStreamHandler: BatteryStreamHandler?
   private let playbackNetworkMonitor = NWPathMonitor()
@@ -12,11 +14,13 @@ import video_player_avfoundation
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = scrapeAlerts
     playbackNetworkMonitor.start(queue: DispatchQueue(label: "app.altriayu.jellume.playback_network"))
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    scrapeAlerts.attach(engineBridge.applicationRegistrar.messenger())
     let device = FlutterMethodChannel(name: "app.altriayu.jellume/device",
                                       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     device.setMethodCallHandler { call, result in
@@ -87,6 +91,27 @@ import video_player_avfoundation
     let storageChannel = FlutterMethodChannel(name: "app.altriayu.jellume/storage",
                                               binaryMessenger: engineBridge.applicationRegistrar.messenger())
     storageChannel.setMethodCallHandler { call, result in
+      if call.method == "fileLibraryDirectory" {
+        do {
+          let create = (call.arguments as? Bool) == true
+          let manager = FileManager.default
+          var folder = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                       appropriateFor: nil, create: create)
+            .appendingPathComponent("JellumeMedia", isDirectory: true)
+          if create {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            // Include the SQLite journal and any future side files in the
+            // exclusion. File paths and local history stay on this device.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+          }
+          result(folder.path)
+        } catch {
+          result(FlutterError(code: "storage", message: nil, details: nil))
+        }
+        return
+      }
       guard call.method == "availableBytes" else { result(FlutterMethodNotImplemented); return }
       guard let args = call.arguments as? [String: Any],
             let path = args["path"] as? String, !path.isEmpty else {
@@ -258,5 +283,165 @@ private final class BatteryStreamHandler: NSObject, FlutterStreamHandler {
       "level": percent,
       "charging": charging,
     ]
+  }
+}
+
+final class ScrapeAlerts: NSObject, UNUserNotificationCenterDelegate {
+  private let center = UNUserNotificationCenter.current()
+  private let prefix = "jellume.scrape."
+  private var channel: FlutterMethodChannel?
+  private var ready = false
+  private var pending: String?
+  private var lastTap: (String, Date)?
+  private var background = UIBackgroundTaskIdentifier.invalid
+  private var run: String?
+  private var requesting = false
+  private var deferred = [String: UNNotificationRequest]()
+  private var posting = [String: Int]()
+  private var cleared = Set<String>()
+
+  func attach(_ messenger: FlutterBinaryMessenger) {
+    expire()
+    ready = false
+    channel?.setMethodCallHandler(nil)
+    let bridge = FlutterMethodChannel(name: "app.altriayu.jellume/scrape", binaryMessenger: messenger)
+    channel = bridge
+    bridge.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(false); return }
+      if call.method == "initialize" {
+        self.ready = true
+        result(self.pending)
+        self.pending = nil
+        return
+      }
+      guard let args = call.arguments as? [String: Any], let id = args["id"] as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let identifier = self.prefix + id
+      let token = args["run"] as? String
+      switch call.method {
+      case "begin":
+        guard let token else { result(false); return }
+        self.end()
+        self.remove(identifier)
+        self.run = token
+        self.background = UIApplication.shared.beginBackgroundTask(withName: "Media scan") { [weak self] in
+          guard let self, self.run == token else { return }
+          self.expire()
+        }
+        self.authorize()
+        result(self.background != .invalid)
+      case "progress":
+        // UIKit grants finite execution time. Do not enqueue periodic banners.
+        result(nil)
+      case "finish", "clear":
+        if self.run == token { self.end() }
+        if call.method == "clear" {
+          self.remove(identifier)
+        } else {
+          let content = UNMutableNotificationContent()
+          content.title = args["title"] as? String ?? ""
+          content.body = args["body"] as? String ?? ""
+          let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+          if self.requesting {
+            self.deferred[identifier] = request
+          } else {
+            self.post(request)
+          }
+        }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func authorize() {
+    guard !requesting, UIApplication.shared.applicationState == .active else { return }
+    requesting = true
+    center.requestAuthorization(options: [.alert]) { [weak self] allowed, _ in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.requesting = false
+        if allowed {
+          for request in self.deferred.values {
+            self.post(request)
+          }
+        }
+        self.deferred.removeAll()
+      }
+    }
+  }
+
+  // Adding a local notification is asynchronous. A deletion that raced an
+  // unfinished add must also clear the result once the system accepts it.
+  private func post(_ request: UNNotificationRequest) {
+    let identifier = request.identifier
+    posting[identifier, default: 0] += 1
+    cleared.remove(identifier)
+    center.add(request) { [weak self] error in
+      DispatchQueue.main.async {
+        guard let self else { return }
+        if error == nil && self.cleared.contains(identifier) {
+          self.clearSystemNotice(identifier)
+        }
+        let remaining = (self.posting[identifier] ?? 1) - 1
+        if remaining > 0 {
+          self.posting[identifier] = remaining
+        } else {
+          self.posting.removeValue(forKey: identifier)
+          self.cleared.remove(identifier)
+        }
+      }
+    }
+  }
+
+  private func remove(_ identifier: String) {
+    if let pending, prefix + pending == identifier { self.pending = nil }
+    deferred.removeValue(forKey: identifier)
+    if posting[identifier] != nil { cleared.insert(identifier) }
+    clearSystemNotice(identifier)
+  }
+
+  private func clearSystemNotice(_ identifier: String) {
+    center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    center.removeDeliveredNotifications(withIdentifiers: [identifier])
+  }
+
+  private func end() {
+    run = nil
+    let handle = background
+    background = .invalid
+    if handle != .invalid { UIApplication.shared.endBackgroundTask(handle) }
+  }
+
+  func expire() {
+    guard let token = run else { return }
+    channel?.invokeMethod("expired", arguments: token)
+    end()
+  }
+
+  func open(_ response: UNNotificationResponse) {
+    let notice = response.notification
+    let identifier = notice.request.identifier
+    guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+          identifier.hasPrefix(prefix), identifier.count > prefix.count else { return }
+    if let lastTap, lastTap.0 == identifier, lastTap.1 == notice.date { return }
+    lastTap = (identifier, notice.date)
+    let id = String(identifier.dropFirst(prefix.count))
+    if ready {
+      channel?.invokeMethod("open", arguments: id)
+    } else {
+      pending = id
+    }
+  }
+
+  func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                              withCompletionHandler completionHandler: @escaping () -> Void) {
+    DispatchQueue.main.async {
+      self.open(response)
+      completionHandler()
+    }
   }
 }

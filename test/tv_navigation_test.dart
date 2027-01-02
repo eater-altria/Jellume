@@ -334,6 +334,11 @@ void main() {
     await press(LogicalKeyboardKey.arrowDown);
     await press(LogicalKeyboardKey.select);
     final form = find.byType(ServerForm);
+    expect(form, findsNothing);
+    expect(find.byType(ServerTypeChooser), findsOneWidget);
+    expect(find.text('Jellyfin'), findsOneWidget);
+    await press(LogicalKeyboardKey.select);
+    expect(find.byType(ServerTypeChooser), findsNothing);
     expect(form, findsOneWidget);
     expect(tester.testTextInput.isVisible, isFalse);
 

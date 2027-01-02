@@ -81,6 +81,8 @@ void main() {
       await capture('01-servers-empty');
       await tester.tap(find.text('添加服务器').last);
       await frames();
+      await tester.tap(find.text('Jellyfin'));
+      await frames();
       await tester.enterText(find.byType(TextFormField).at(0), '本地合成影院');
       await tester.enterText(
         find.byType(TextFormField).at(1),
@@ -124,6 +126,9 @@ void main() {
       expect(find.byType(ServerForm), findsNothing);
       expect(app.servers.length, 1);
       expect(app.active?.hasHttpException, isTrue);
+      await frames();
+      await tester.tap(find.text('服务器').last);
+      await frames();
       expect(find.textContaining('HTTP 未加密'), findsOneWidget);
       await capture('02-server-connected');
       await tester.tap(find.text('本地合成影院').first);

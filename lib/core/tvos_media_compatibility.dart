@@ -46,12 +46,14 @@ class TvMediaCompatibility {
   final int? preferredIndex;
   final String? preferredLanguage;
   final bool allowDolbyHls;
+  final bool fileOriginal;
   TvMediaCompatibility(
     this.raw,
     this.caps,
     this.preferredIndex,
     this.preferredLanguage, {
     this.allowDolbyHls = false,
+    this.fileOriginal = false,
   });
 
   late final streams = objects(raw['MediaStreams']);
@@ -261,6 +263,25 @@ class TvMediaCompatibility {
     };
   }
 
+  bool get _canMapFileAudio {
+    if (audio.length < 2) return true;
+    final selected = chosenAudio;
+    if (selected == null || audioIndex == null) return false;
+    final title = _field(selected, 'Title');
+    if (title.isNotEmpty &&
+        audio.where((a) => _field(a, 'Title') == title).length == 1) {
+      return true;
+    }
+    final language = tvAudioLanguage(_field(selected, 'Language'));
+    return language.isNotEmpty &&
+        audio
+                .where(
+                  (a) => tvAudioLanguage(_field(a, 'Language')) == language,
+                )
+                .length ==
+            1;
+  }
+
   TvPlaybackStage get minimumStage {
     if (!playableVideo) return TvPlaybackStage.local;
     // An hvc1 MP4 can present a single-layer P8 stream as ordinary HEVC.
@@ -270,7 +291,9 @@ class TvMediaCompatibility {
         !_nativeContainers.contains(_field(raw, 'Container')) ||
         object(raw['RequiredHttpHeaders']).isNotEmpty ||
         convertsAudio ||
-        audioIndex != _index(containerAudio)) {
+        (fileOriginal
+            ? !_canMapFileAudio
+            : audioIndex != _index(containerAudio))) {
       return TvPlaybackStage.local;
     }
     return TvPlaybackStage.direct;

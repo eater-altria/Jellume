@@ -76,30 +76,36 @@ extension _MobilePlayback on PlaybackSession {
       _diagnostic.requestedTranscode = maxBitrate != null;
       _diagnostic.requestedBitrate = maxBitrate;
       timing.enter(PlaybackPhase.negotiation);
-      final result = await scope.playbackInfo(
-        maxBitrate,
-        _diagnostic,
-        (work) => _requestMobilePlaybackInfo(api, work, selectedId, maxBitrate),
-      );
-      if (!current()) {
-        await _discardPlaybackInfo(
-          api,
-          string(result['PlaySessionId']),
-          maxBitrate != null,
+      final ({Json source, Uri uri}) media;
+      if (server.isFileSource) {
+        final file = await _resolveFile(api, selectedId, scope);
+        if (!current()) return;
+        source = file.source;
+        _diagnostic.backend = PlaybackBackend.mpv;
+        media = (source: file.source, uri: file.range.uri);
+      } else {
+        final result = await scope.playbackInfo(
+          maxBitrate,
+          _diagnostic,
+          (work) =>
+              _requestMobilePlaybackInfo(api, work, selectedId, maxBitrate),
         );
-        return;
+        if (!current()) {
+          await _discardPlaybackInfo(
+            api,
+            string(result['PlaySessionId']),
+            maxBitrate != null,
+          );
+          return;
+        }
+        scope.check();
+        timing.enter(PlaybackPhase.source);
+        media = await _bindMobileSource(api, result, selectedId, maxBitrate);
+        if (!current()) return;
       }
-      scope.check();
-      timing.enter(PlaybackPhase.source);
-      final media = await _bindMobileSource(
-        api,
-        result,
-        selectedId,
-        maxBitrate,
-      );
-      if (!current()) return;
       final resume = request.position ?? _initialPosition(media.source);
-      if (await _tryExternalPlayback(api, media, resume, generation)) {
+      if (!server.isFileSource &&
+          await _tryExternalPlayback(api, media, resume, generation)) {
         return;
       }
       if (!current()) return;
@@ -145,7 +151,7 @@ extension _MobilePlayback on PlaybackSession {
       }
       await _restoreOpenTiming(current);
       if (!current()) return;
-      ready = true;
+      _markReady();
       loading = false;
       _audioPending = audioChoice == null && _iosDolby == null;
       _subtitlePending = true;
@@ -161,7 +167,10 @@ extension _MobilePlayback on PlaybackSession {
       if (current() && !scope.cancelled) {
         _diagnostic.stack = stack;
         _cacheSpeedMonitor.reset();
-        error = _originalRelay?.strmError ?? e;
+        error = server.isFileSource
+            ? _originalRelay?.upstreamFailure ?? e
+            : _originalRelay?.strmError ?? e;
+        if (server.isFileSource) _originalRelay?.close();
         _startLog?.dispose(failed: true);
         loading = false;
         _notifyPlaybackChanged();
@@ -797,6 +806,9 @@ extension _MobilePlayback on PlaybackSession {
       _audioChoiceRevision++;
       _diagnostic.audioFailure = true;
       if (recovery.alternateTrack == null) {
+        if (server.isFileSource) {
+          throw const FormatException('当前设备无法解码所选 TrueHD 音轨，请更换音轨');
+        }
         throw const FormatException('当前设备无法解码所选 TrueHD 音轨，请更换音轨或手动选择固定码率');
       }
       if (_originalRelay case final relay?) _diagnostic.observeRelay(relay);

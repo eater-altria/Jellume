@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,7 @@ import 'ui/components.dart';
 import 'ui/detail.dart';
 import 'ui/distribution_gate.dart';
 import 'ui/duo_route_geometry.dart';
+import 'ui/files/scrape_pages.dart';
 import 'ui/mobile_shell.dart';
 import 'ui/page_visibility.dart';
 import 'ui/theme.dart';
@@ -31,6 +33,19 @@ export 'ui/mobile_shell.dart' show MobileShell;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    const source =
+        'https://github.com/ales-drnz/libsmb2-scripts/tree/e12634dae4a5079aefd6579c36e9ba0603aafb07';
+    for (final (library, name) in const [
+      ('libsmb2', 'dart_smb2.NOTICE'),
+      ('libsmb2', 'COPYING'),
+      ('libsmb2', 'LICENCE-LGPL-2.1.txt'),
+      ('OpenSSL', 'LICENSE-OpenSSL.txt'),
+    ]) {
+      final content = await rootBundle.loadString('assets/third_party/$name');
+      yield LicenseEntryWithLineBreaks([library], '$source\n\n$content');
+    }
+  });
   final androidTv = await TvMode.detectAndroidTv();
   if (androidTv || isAppleTv) {
     // A TV remote has focus before its first key event.
@@ -81,6 +96,7 @@ class JellumeApp extends StatefulWidget {
 
 class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   final observer = BrowseRouteObserver();
+  final _scrapeObserver = scrapeRouteObserver;
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final _tvTraversal = ReadingOrderTraversalPolicy(
     requestFocusCallback: tvRequestFocus,
@@ -127,6 +143,13 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
 
   void _attachApp() {
     _refreshTheme();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    app.files.setForeground(
+      lifecycle != AppLifecycleState.paused &&
+          lifecycle != AppLifecycleState.hidden &&
+          lifecycle != AppLifecycleState.detached,
+    );
+    app.files.attach();
     ProgressRecovery(app).attach();
     app.reports?.setForeground(true);
     app.trakt.setForeground(true);
@@ -166,6 +189,14 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final foreground = state == AppLifecycleState.resumed;
+    if (foreground ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      app.files.setForeground(
+        foreground,
+        detached: state == AppLifecycleState.detached,
+      );
+    }
     ProgressRecovery(app).setForeground(foreground);
     app.reports?.setForeground(foreground);
     app.trakt.setForeground(foreground);
@@ -206,7 +237,7 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
     final material = MaterialApp(
       scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
-      navigatorObservers: [observer],
+      navigatorObservers: [observer, _scrapeObserver],
       scrollBehavior: _television ? const TvScrollBehavior() : null,
       themeAnimationStyle: _lightweight ? AnimationStyle.noAnimation : null,
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
@@ -222,7 +253,13 @@ class _JellumeAppState extends State<JellumeApp> with WidgetsBindingObserver {
             policy: policy,
             child: (_) => NavigationActivity(
               observer: observer,
-              child: _wrapRoutes(context, child!),
+              child: _wrapRoutes(
+                context,
+                ScrapeOverlay(
+                  navigator: () => observer.navigator,
+                  child: child!,
+                ),
+              ),
             ),
           ),
         ),

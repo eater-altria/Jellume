@@ -71,7 +71,13 @@ void _openDetailBrowse(
 class DetailPage extends StatefulWidget {
   final Server server;
   final MediaItem initial;
-  const DetailPage({super.key, required this.server, required this.initial});
+  final String? initialSourceId;
+  const DetailPage({
+    super.key,
+    required this.server,
+    required this.initial,
+    this.initialSourceId,
+  });
   @override
   State<DetailPage> createState() => _DetailPageState();
 }
@@ -91,7 +97,8 @@ class _DetailPageState extends State<DetailPage>
   bool loading = true, overviewExpanded = false;
   Object? error, similarError;
   List<MediaItem> similar = [];
-  String? sourceId;
+  // Seed once. Later loads validate the viewer's current selection.
+  late String? sourceId = widget.initialSourceId;
   bool _preparing = false;
 
   // Trakt and the API cache follow the current instance even after a rename.
@@ -601,7 +608,9 @@ class _DetailPageState extends State<DetailPage>
           label: Text(label.text),
         );
         if (!tv) return playButton;
-        final favorite = item.favorite ? context.tr('取消收藏') : context.tr('收藏');
+        final favorite = canFavoriteMedia(widget.server, item)
+            ? (item.favorite ? context.tr('取消收藏') : context.tr('收藏'))
+            : null;
         final controls = Wrap(
           spacing: _tvActionSpacing,
           runSpacing: 10,
@@ -615,18 +624,21 @@ class _DetailPageState extends State<DetailPage>
                 icon: const Icon(CupertinoIcons.restart, size: _actionIconSize),
                 label: Text(restart),
               ),
-            GlassActionButton(
-              onPressed: () => toggleFavorite(item),
-              icon: Icon(
-                item.favorite ? CupertinoIcons.star_fill : CupertinoIcons.star,
-                size: _actionIconSize,
+            if (favorite != null)
+              GlassActionButton(
+                onPressed: () => toggleFavorite(item),
+                icon: Icon(
+                  item.favorite
+                      ? CupertinoIcons.star_fill
+                      : CupertinoIcons.star,
+                  size: _actionIconSize,
+                ),
+                label: Text(favorite),
               ),
-              label: Text(favorite),
-            ),
             more,
           ],
         );
-        final labels = [label.text, ?restart, favorite];
+        final labels = [label.text, ?restart, ?favorite];
         return _fitsGlassActionRow(context, width, labels)
             ? GlassNavigationGroup(dark: isDark(context), child: controls)
             : controls;

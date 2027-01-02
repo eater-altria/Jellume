@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' as liquid;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -137,7 +138,10 @@ void main() {
         of: find.byType(HeroCarousel),
         matching: find.byType(PageView),
       );
-      await tester.drag(carousel, Offset(-tester.getSize(carousel).width * .8, 0));
+      await tester.drag(
+        carousel,
+        Offset(-tester.getSize(carousel).width * .8, 0),
+      );
       await frames();
       final nextImage = tester
           .widget<Ambient>(
@@ -180,16 +184,28 @@ void main() {
       Future<void> tapTab(String label) async {
         final bar = find.byType(TabBarGlass);
         if (bar.evaluate().isEmpty) {
-          final destination = find.descendant(
-            of: find.byType(NavigationRail),
-            matching: find.text(label),
-          ).hitTestable();
+          final vertical = find.byType(liquid.GlassTabBar);
+          final rail = find.byType(NavigationRail);
+          final Finder candidates;
+          if (vertical.evaluate().isNotEmpty) {
+            // The Duo's vertical strip exposes icons and semantic labels.
+            candidates = find.descendant(
+              of: vertical,
+              matching: find.bySemanticsLabel(label),
+            );
+          } else if (rail.evaluate().isNotEmpty) {
+            candidates = find.descendant(of: rail, matching: find.text(label));
+          } else {
+            candidates = find.byTooltip(label);
+          }
+          final destination = candidates.hitTestable();
           expect(destination, findsOneWidget);
           await tester.tap(destination);
           return;
         }
         // The lens paints a second label. The bar handles taps by slot.
         final index = switch (label) {
+          '首页' => 0,
           '搜索' => 2,
           '设置' => 4,
           _ => throw ArgumentError.value(label),
@@ -208,7 +224,7 @@ void main() {
             e['path'] == '/Users/fixture-user/Views',
       );
       await control({'delayViews': 0});
-      await tester.tap(find.text('首页').last);
+      await tapTab('首页');
       await frames(10);
       expect(
         (await events())
@@ -307,7 +323,10 @@ void main() {
       await frames(10);
       expect(find.byType(SettingsPage), findsNothing);
       expect(find.byType(SearchHistoryPage), findsOneWidget);
-      expect(tester.widget<TextField>(find.byType(TextField)).controller?.text, '远方');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller?.text,
+        '远方',
+      );
       await waitFor(find.byType(MediaCard));
       await capture('18-search-resumed');
       expect(tester.takeException(), isNull);

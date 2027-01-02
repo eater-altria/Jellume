@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep the optional credential out of tag checks, dependency setup and verification.
+export -n TMDB_READ_ACCESS_TOKEN
 
 mode=${1:?Use verify or play}
 if [[ "$mode" != verify && "$mode" != play ]]; then
@@ -29,11 +31,17 @@ fi
 export ORG_GRADLE_PROJECT_unsignedRelease=true
 flutter pub get --enforce-lockfile
 if [[ "$mode" == verify ]]; then
-  bash tool/ci_build_direct_apks.sh "${RUNNER_TEMP:-/tmp}/direct-verify" "$version_name" "$version_code"
+  (
+    export TMDB_READ_ACCESS_TOKEN
+    bash tool/ci_build_direct_apks.sh "${RUNNER_TEMP:-/tmp}/direct-verify" "$version_name" "$version_code"
+  )
 fi
 
-flutter build appbundle --release --flavor play --target-platform android-arm,android-arm64 \
-  --dart-define="SENTRY_DSN=${SENTRY_DSN:-}"
+(
+  export TMDB_READ_ACCESS_TOKEN
+  python3 tool/build_with_tmdb.py build appbundle --release --flavor play --target-platform android-arm,android-arm64 \
+    --dart-define="SENTRY_DSN=${SENTRY_DSN:-}"
+)
 aab=build/app/outputs/bundle/playRelease/app-play-release.aab
 for abi in armeabi-v7a arm64-v8a; do
   python3 tool/verify_android_release.py --flavor play --aab "$aab" --abi "$abi"

@@ -334,11 +334,13 @@ class AppleTvPlayer extends PlatformPlayer {
     );
     if (_localId != id || data == null || data['ready'] != true) return false;
     final mode = data['decoder'];
-    if ((mode == 'videotoolbox' || mode == 'software') && mode != _decoder) {
+    const videoToolbox = {'videotoolbox', 'videotoolbox-copy'};
+    if ((videoToolbox.contains(mode) || mode == 'software') &&
+        mode != _decoder) {
       final fallback =
           preferHardware &&
           mode == 'software' &&
-          (data['decoderError'] == true || _decoder == 'videotoolbox');
+          (data['decoderError'] == true || videoToolbox.contains(_decoder));
       _decoder = mode as String;
       onDecoder?.call(mode, fallback);
       onDiagnostic?.call('mpv decoder=$_decoder');

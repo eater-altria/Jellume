@@ -24,6 +24,21 @@ List<ServerSubtitle> _references(
   Json source,
   int? excluded,
 ) {
+  if (session.server.isFileSource) {
+    return session.textSources
+        .where(
+          (t) =>
+              t.index != excluded &&
+              !_partial.hasMatch(t.title) &&
+              matchesExternalSubtitleRule(
+                string(source['Path']).split('/').last,
+                t.title,
+                'sameFolderSameName',
+              ),
+        )
+        .take(2)
+        .toList();
+  }
   final api = session.app.api(session.server);
   final rule = session.app.text('externalSubtitleRule');
   final itemPath = string(session.item.data['Path']);
@@ -142,9 +157,7 @@ Future<({SyncResult result, String referenceLabel})?> matchSubtitle(
       check();
       requests++;
       try {
-        final bytes = await session.app
-            .api(session.server)
-            .subtitleBytes(track.uri, scope);
+        final bytes = await session.readSubtitle(track, scope);
         check();
         final result = await _align(target, check, bytes: bytes);
         check();
@@ -167,7 +180,7 @@ Future<({SyncResult result, String referenceLabel})?> matchSubtitle(
       }
     }
   }
-  if (best != null || !allowAudio) return best;
+  if (best != null || !allowAudio || session.server.isFileSource) return best;
   try {
     final audio = await audioReference(session, scope);
     check();

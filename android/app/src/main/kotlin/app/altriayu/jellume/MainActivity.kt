@@ -156,9 +156,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private var scrapeBridge: ScrapeBridge? = null
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == SCRAPE_PERMISSION) {
+            scrapeBridge?.permissionResult(permissions, grantResults)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        scrapeBridge?.open(intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerDistribution(flutterEngine.dartExecutor.binaryMessenger)
+        scrapeBridge = ScrapeBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         if (isTelevision()) {
             flutterEngine.platformViewsController.registry.registerViewFactory(
                 TvVideoSurfaceFactory.TYPE,
@@ -570,6 +587,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) scrapeBridge?.onFocus()
         updateBrowsingRefreshRate(hasFocus)
     }
 
@@ -605,6 +623,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        scrapeBridge?.dispose()
+        scrapeBridge = null
         window.decorView.removeOnLayoutChangeListener(layoutListener)
         if (receiverRegistered) unregisterReceiver(toggleReceiver)
         unregisterBatteryReceiver()

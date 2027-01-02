@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -38,7 +38,8 @@ class ArtworkCache {
       Directory('${(await getApplicationCacheDirectory()).path}/artwork-v1');
   int _bytes = 0;
   final _entries = <String, _Entry>{};
-  final _pending = <String, Future<Uint8List>>{};
+  final _pending = <String, _Download>{};
+  final _sources = <String, RequestScope>{};
   final _waiting = <Completer<void>>[];
   RequestScope _scope = RequestScope();
   http.Client? _client;
@@ -80,9 +81,53 @@ class ArtworkCache {
     unawaited(digest.then(touch));
   }
 
+  // Keep ordinary v1 digest keys unchanged. A hashed prefix lets a fresh
+  // process retire a file library without storing its ID or an account map.
+  static final _validKey = RegExp(r'^(?:f[a-f0-9]{64}-)?[a-f0-9]{64}$');
+  static String _owner(String account) =>
+      'f${sha256.convert(utf8.encode(account))}';
+  static String? _source(String key) =>
+      key.length == 130 && key[65] == '-' ? key.substring(0, 65) : null;
+
   Future<String> _digest(String url, String account) async {
-    final hash = await Sha256().hash(utf8.encode(jsonEncode([account, url])));
-    return hash.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final hash = sha256.convert(utf8.encode(jsonEncode([account, url])));
+    return account.startsWith('file:')
+        ? '${_owner(account)}-$hash'
+        : hash.toString();
+  }
+
+  Future<void> invalidateFileSource(String serverId) {
+    final owner = _owner('file:$serverId');
+    return _purgeSources((candidate) => candidate == owner);
+  }
+
+  Future<void> retainFileSources(Set<String> currentServerIds) {
+    final keep = currentServerIds.map((id) => _owner('file:$id')).toSet();
+    return _purgeSources((owner) => !keep.contains(owner));
+  }
+
+  Future<void> _purgeSources(bool Function(String) remove) async {
+    for (final owner in _sources.keys.where(remove).toList()) {
+      _sources.remove(owner)!.cancel();
+    }
+    final decisions = <String, bool>{};
+    bool retired(String account) =>
+        account.startsWith('file:') &&
+        decisions.putIfAbsent(account, () => remove(_owner(account)));
+    _digests.removeWhere((key, _) => retired(key.$2));
+    _uses.removeWhere((key, _) => retired(key.$2));
+    await _initialize();
+    await _serial(() async {
+      final keys = _entries.keys.where((key) {
+        final owner = _source(key);
+        return owner != null && remove(owner);
+      }).toList();
+      if (keys.isEmpty) return;
+      for (final key in keys) {
+        await _remove(key);
+      }
+      await _writeIndex();
+    });
   }
 
   Future<void> _initialize() => _initializing ??=
@@ -91,14 +136,13 @@ class ArtworkCache {
         await root.create(recursive: true);
         _root = root;
         final indexed = <String, _Entry>{};
-        final validKey = RegExp(r'^[a-f0-9]{64}$');
         try {
           final data = jsonDecode(
             await File('${root.path}/index.json').readAsString(),
           );
           if (data is Map && data['version'] == 1 && data['entries'] is Map) {
             for (final row in (data['entries'] as Map).entries) {
-              if (validKey.hasMatch('${row.key}')) {
+              if (_validKey.hasMatch('${row.key}')) {
                 final entry = _Entry.parse(row.value);
                 if (entry != null && entry.size <= maxImageBytes) {
                   indexed[row.key as String] = entry;
@@ -181,16 +225,28 @@ class ArtworkCache {
     int? generation,
     Map<String, String> headers = const {},
     MediaHttpApproval? approvedServer,
+    RequestScope? scope,
   }) async {
+    scope?.check();
     final requestGeneration = generation ?? _generation;
     if (requestGeneration != _generation) {
       throw const FormatException('Image request cancelled');
+    }
+    final owner = _source(key);
+    final lifetime = owner == null
+        ? _scope
+        : _sources.putIfAbsent(owner, () => RequestScope.linked([_scope]));
+    final running = _pending[key];
+    if (running != null && !running.refresh && !running.scope.cancelled) {
+      return _subscribe(key, running, scope);
     }
     Uint8List? cached;
     var stale = false;
     try {
       await _initialize();
       cached = await _serial(() async {
+        scope?.check();
+        lifetime.check();
         if (_lastPrune == null ||
             now().difference(_lastPrune!) >= const Duration(hours: 1)) {
           await _prune();
@@ -212,50 +268,83 @@ class ArtworkCache {
           return null;
         }
       });
+    } on Cancelled {
+      if (requestGeneration != _generation) {
+        throw const FormatException('Image request cancelled');
+      }
+      rethrow;
     } catch (_) {
       // Storage unavailable/full: network images remain usable.
     }
     if (requestGeneration != _generation) {
       throw const FormatException('Image request cancelled');
     }
+    scope?.check();
+    lifetime.check();
     if (cached != null) {
       if (stale) {
         unawaited(
           _download(
             url,
             key,
-            requestGeneration,
+            lifetime,
             headers,
             approvedServer,
+            scope,
+            refresh: true,
           ).then<void>((_) {}, onError: (Object _, StackTrace _) {}),
         );
       }
       return cached;
     }
-    return _download(url, key, requestGeneration, headers, approvedServer);
+    return _download(url, key, lifetime, headers, approvedServer, scope);
   }
 
   Future<Uint8List> _download(
     String url,
     String key,
-    int generation,
+    RequestScope lifetime,
     Map<String, String> headers,
     MediaHttpApproval? approvedServer,
-  ) {
-    final pendingKey = '$generation/$key';
-    return _pending.putIfAbsent(pendingKey, () {
-      return _fetch(url, key, generation, headers, approvedServer).whenComplete(
-        () {
-          _pending.remove(pendingKey);
-        },
-      );
-    });
+    RequestScope? scope, {
+    bool refresh = false,
+  }) {
+    var job = _pending[key];
+    if (job == null || job.scope.cancelled) {
+      job = _pending[key] = _Download(lifetime, refresh);
+      job.result = _fetch(url, key, job.scope, headers, approvedServer);
+    }
+    return _subscribe(key, job, scope);
+  }
+
+  Future<Uint8List> _subscribe(
+    String key,
+    _Download job,
+    RequestScope? scope,
+  ) async {
+    job.readers++;
+    final waiter = scope == null ? null : RequestScope.linked([scope]);
+    try {
+      if (waiter == null) return await job.result;
+      final bytes = await Future.any<Uint8List>([
+        job.result,
+        waiter.whenCancelled.then<Uint8List>((_) => throw const Cancelled()),
+      ]);
+      waiter.check();
+      return bytes;
+    } finally {
+      waiter?.cancel();
+      if (--job.readers == 0) {
+        if (identical(_pending[key], job)) _pending.remove(key);
+        job.scope.cancel();
+      }
+    }
   }
 
   Future<Uint8List> _fetch(
     String url,
     String key,
-    int generation,
+    RequestScope work,
     Map<String, String> headers,
     MediaHttpApproval? approvedServer,
   ) async {
@@ -263,12 +352,21 @@ class ArtworkCache {
     if (_active >= 4) {
       final ready = Completer<void>();
       _waiting.add(ready);
+      unawaited(
+        work.whenCancelled.then((_) {
+          if (_waiting.remove(ready)) {
+            ready.completeError(
+              const FormatException('Image request cancelled'),
+            );
+          }
+        }),
+      );
       await ready.future;
     } else {
       _active++;
     }
     try {
-      if (generation != _generation) throw const Cancelled();
+      work.check();
       final bytes = await readHttpBytes(
         _client ??= clientFactory(),
         Uri.parse(url),
@@ -278,18 +376,27 @@ class ArtworkCache {
         addressError: 'Unsafe image redirect',
         timeout: const Duration(seconds: 20),
         requireOk: true,
-        scope: _scope,
+        scope: work,
         headers: headers,
       );
       if (bytes.isEmpty) throw const FormatException('Empty image');
-      if (generation == _generation && bytes.length <= maxBytes) {
+      work.check();
+      if (bytes.length <= maxBytes) {
         try {
           await _initialize();
           await _serial(() async {
-            if (generation != _generation) return;
+            work.check();
             final temp = File('${_file(key).path}.part');
             await temp.writeAsBytes(bytes, flush: true);
+            if (work.cancelled) {
+              await temp.delete();
+              return;
+            }
             await temp.rename(_file(key).path);
+            if (work.cancelled) {
+              await _remove(key);
+              return;
+            }
             final old = _entries[key];
             _bytes += bytes.length - (old?.size ?? 0);
             _entries[key] = _Entry(bytes.length, now(), now(), old?.hits ?? 1);
@@ -298,6 +405,7 @@ class ArtworkCache {
           });
         } catch (_) {}
       }
+      work.check();
       return bytes;
     } on FormatException catch (e) {
       // Uri.parse errors can include the original address.
@@ -404,6 +512,7 @@ class ArtworkCache {
     _digests.clear();
     _uses.clear();
     _scope.cancel();
+    _sources.clear();
     _scope = RequestScope();
     _client?.close();
     _client = null;
@@ -419,6 +528,15 @@ class ArtworkCache {
       await _writeIndex();
     });
   }
+}
+
+class _Download {
+  _Download(RequestScope lifetime, this.refresh)
+    : scope = RequestScope.linked([lifetime]);
+  final RequestScope scope;
+  final bool refresh;
+  late final Future<Uint8List> result;
+  int readers = 0;
 }
 
 class _Entry {

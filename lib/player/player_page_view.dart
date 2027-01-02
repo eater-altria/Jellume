@@ -117,12 +117,41 @@ extension _PlayerPageView on _PlayerPageState {
     if (s.applePlayer case final player?) {
       return ExcludeFocus(key: ObjectKey(player), child: player.video(fit));
     }
+    Key key = ObjectKey(s);
+    var padding = const SubtitleViewConfiguration().padding;
+    if (s.server.isFileSource) {
+      final videoKey = GlobalObjectKey<VideoState>(s.video);
+      key = videoKey;
+      final safe = MediaQuery.paddingOf(context);
+      final height = MediaQuery.sizeOf(context).height;
+      final visible = controls && !menuOpen && !playbackWindow.compact;
+      final panel = _tv ? 96 * PlaybackBar.scaleOf(context) : 122.0;
+      final bottom = visible ? panel : padding.bottom;
+      padding = EdgeInsets.fromLTRB(
+        safe.left + padding.left,
+        safe.top,
+        safe.right + padding.right,
+        (safe.bottom + bottom).clamp(0.0, height * .44),
+      );
+      final layout = (videoKey, padding);
+      if (_fileTextLayout != layout) {
+        _fileTextLayout = layout;
+        // media_kit initializes padding only once. Update its public layout
+        // API after the frame, without recreating the decoder on rotation.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _fileTextLayout == layout) {
+            videoKey.currentState?.setSubtitleViewPadding(padding);
+          }
+        });
+      }
+    }
     return Video(
-      key: ObjectKey(s),
+      key: key,
       controller: s.video,
       fill: s.tvSurface == null ? Colors.black : Colors.transparent,
       controls: NoVideoControls,
       subtitleViewConfiguration: SubtitleViewConfiguration(
+        padding: padding,
         style: const SubtitleViewConfiguration().style.copyWith(
           fontSize: 48,
           backgroundColor: Colors.transparent,

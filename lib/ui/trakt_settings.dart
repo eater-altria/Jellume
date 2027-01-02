@@ -56,7 +56,9 @@ class _TraktSettingsPageState extends State<TraktSettingsPage> {
   FocusNode get _primaryFocus {
     final app = AppScope.read(context);
     if (app.trakt.account == null) return _connectFocus;
-    return app.active == null ? _disconnectFocus : _profileFocus;
+    return app.active == null || app.active!.isFileSource
+        ? _disconnectFocus
+        : _profileFocus;
   }
 
   bool _autofocus(FocusNode? node) =>
@@ -365,7 +367,7 @@ class _TraktSettingsPageState extends State<TraktSettingsPage> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final trakt = app.trakt;
-    final server = app.active;
+    final server = app.active?.isFileSource == true ? null : app.active;
     final profile = server == null
         ? null
         : [
@@ -389,6 +391,8 @@ class _TraktSettingsPageState extends State<TraktSettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (app.active?.isFileSource == true)
+                _note(context.tr('文件服务器的观看记录仅保存在本机，不参与 Trakt 同步。')),
               if (trakt.account case final account?)
                 ..._connected(trakt, account, profile)
               else if (_login != null)

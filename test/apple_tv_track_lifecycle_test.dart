@@ -88,14 +88,17 @@ void main() {
 
   group('local decoder', () {
     late Map<String, Completer<void>> pending;
+    String? decoder;
     Completer<void> hold(String method) => pending[method] = Completer<void>();
 
     setUp(() async {
       pending = {};
+      decoder = null;
       messenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method == 'status') {
-          return const {
+          return {
             'ready': true,
+            'decoder': ?decoder,
             'position': 0,
             'duration': 60,
             'buffer': 0,
@@ -116,6 +119,25 @@ void main() {
       player.useLocalDecoder = true;
       await player.open(media, play: false);
     });
+
+    test(
+      'hardware copy output reports the decoder and subsequent fallback',
+      () async {
+        final changes = <(String, bool)>[];
+        final fallback = Completer<void>();
+        player.onDecoder = (mode, switched) {
+          changes.add((mode, switched));
+          if (switched) fallback.complete();
+        };
+        decoder = 'videotoolbox-copy';
+        await player.open(media, play: false);
+        expect(player.decoder, decoder);
+        decoder = 'software';
+        await fallback.future.timeout(const Duration(seconds: 3));
+        expect(changes, [('videotoolbox-copy', false), ('software', true)]);
+        expect(player.decoder, 'software');
+      },
+    );
 
     for (final method in ['aid', 'sid', 'subtitle']) {
       test('late $method cannot republish tracks during close', () async {

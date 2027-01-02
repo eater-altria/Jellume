@@ -93,7 +93,7 @@ class RemoteEditor {
     _snapshot = const Uuid().v4();
     _ai = ai.services;
     String? current;
-    for (final server in app.servers) {
+    for (final server in app.mediaServers) {
       final ref = const Uuid().v4();
       _servers[ref] = server;
       if (server.id == _active) current = ref;
@@ -212,9 +212,7 @@ class RemoteEditor {
         );
         if (failures.isNotEmpty) throw failures.values.first;
       }
-      next = name.isEmpty || name == saved.name
-          ? saved
-          : saved.renamed(name);
+      next = name.isEmpty || name == saved.name ? saved : saved.renamed(name);
     }
     scope.check();
     check(data);
@@ -259,6 +257,7 @@ class RemoteEditor {
       check(data);
       return allowed;
     }
+
     if (models) {
       final ids = await service.models(scope, approve);
       scope.check();
@@ -279,7 +278,11 @@ class RemoteEditor {
         edits = data['settings'];
     if (refs is! List ||
         edits is! Json ||
-        (refs.isEmpty ? active != null : !refs.contains(active))) {
+        (refs.isEmpty
+            ? active != null
+            : !refs.contains(active) &&
+                  !(active == null &&
+                      app.selectedServer?.isFileSource == true))) {
       throw const FormatException('无效的配置项');
     }
     final next = <Server>[];
@@ -328,7 +331,7 @@ class RemoteEditor {
       final backup = AiBackup(parsed, remoteText(data['target']));
       ai = (services: jsonEncode(backup.services), target: backup.target);
     }
-    final removed = app.servers.where((s) => !ids.contains(s.id)).length;
+    final removed = app.mediaServers.where((s) => !ids.contains(s.id)).length;
     if (removed > 0 && !await confirm('允许从电视移除 {0} 个服务器连接？', [removed])) {
       throw const Cancelled();
     }
@@ -337,14 +340,22 @@ class RemoteEditor {
     await confirmProxyChange(app.networkProxy, proxy, confirm);
     scope.check();
     check(data);
+    final combined = app.preserveFileSources(next);
     await app.restoreBackup(
-      next,
+      combined,
       nextSettings: edits.isEmpty ? null : settings,
       nextAi: ai,
       nextProxy: proxy,
       expectedRevision: _revision,
       expectedSettingsRevision: _settingsRevision,
-      selection: (previous: _active, next: _servers[active]?.id),
+      selection: (
+        previous: _active,
+        next:
+            _servers[active]?.id ??
+            (app.selectedServer?.isFileSource == true
+                ? _active
+                : combined.firstOrNull?.id),
+      ),
       scope: scope,
     );
     clear();

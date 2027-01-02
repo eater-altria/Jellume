@@ -27,6 +27,7 @@ class TopShelfPublisher {
   final AppState app;
   final ArtworkCache cache;
   String? _account;
+  Server? _fileLogin;
   List<_ShelfEntry>? _entries;
   Future<bool>? _nativeAccount;
   int _generation = 0;
@@ -36,7 +37,16 @@ class TopShelfPublisher {
     final active = app.active;
     final account = active == null ? null : app.api(active).artworkAccount;
     final enabled = app.flag('showPreviewImage');
-    if (_initialized && account == _account && enabled == _enabled) return;
+    // A file source keeps its artwork cache across credential changes.
+    // Retire outstanding publishes when the login changes under that key.
+    final login = active?.isFileSource == true ? active : null;
+    if (_initialized &&
+        account == _account &&
+        enabled == _enabled &&
+        (login == null ? _fileLogin == null : login.sameLogin(_fileLogin))) {
+      return;
+    }
+    _fileLogin = login;
     _initialized = true;
     _account = account;
     _enabled = enabled;
@@ -47,6 +57,7 @@ class TopShelfPublisher {
 
   void publish(MediaApi api, List<MediaItem> heroes, AppStrings strings) {
     if (!_enabled || api.artworkAccount != _account) return;
+    if (_fileLogin != null && !_fileLogin!.sameLogin(api.server)) return;
     final entries = [
       for (final item in heroes)
         if (homeHeroArtwork(api, item) case final url?)

@@ -23,6 +23,7 @@ final class _StateStorage {
   static const _aiConsentKey = 'subtitle.ai.consent.v1';
   static const _unavailable = '无法读取安全存储，请解锁设备后重启应用';
   bool _storageUnavailable = false;
+  bool _invalidServers = false;
   String? _pendingRollback;
   bool get hasPendingRollback => _pendingRollback != null;
 
@@ -54,6 +55,7 @@ final class _StateStorage {
 
   Future<_StoredState> load() async {
     _storageUnavailable = false;
+    _invalidServers = false;
     Object? saved;
     Object? active;
     Json? settings;
@@ -88,19 +90,30 @@ final class _StateStorage {
       _storageUnavailable = true;
       throw PersistenceError(_unavailable);
     }
-    final list = _decode(saved);
-    return (
-      servers: list is List
-          ? list
-                .whereType<Map>()
-                .map((s) => Server.fromStorage(object(s)))
-                .toList()
-          : null,
-      activeId: active is String ? active : null,
-      settings: settings,
-      proxy: NetworkProxy.restore(proxy),
-      recoveryError: recoveryError,
-    );
+    try {
+      final list = _decode(saved);
+      if (saved != null && list is! List) throw PersistenceError(_unavailable);
+      return (
+        servers: list is List
+            ? list.map((s) => Server.fromStorage(object(s as Map))).toList()
+            : null,
+        activeId: active is String ? active : null,
+        settings: settings,
+        proxy: NetworkProxy.restore(proxy),
+        recoveryError: recoveryError,
+      );
+    } catch (_) {
+      // Leave the original snapshot untouched, including any older accounts.
+      // A damaged server list does not make preferences inaccessible.
+      _invalidServers = true;
+      return (
+        servers: null,
+        activeId: null,
+        settings: settings,
+        proxy: NetworkProxy.restore(proxy),
+        recoveryError: PersistenceError(_unavailable),
+      );
+    }
   }
 
   // Encode inside the guard. Both encoding and platform errors can contain
@@ -220,8 +233,10 @@ final class _StateStorage {
   String _encodeServers(List<Server> items) =>
       jsonEncode(items.map((s) => s.toStorageJson()).toList());
 
-  Future<void> writeServers(List<Server> servers) =>
-      secure.write(key: 'servers', value: _encodeServers(servers));
+  Future<void> writeServers(List<Server> servers) {
+    if (_invalidServers) throw PersistenceError(_unavailable);
+    return secure.write(key: 'servers', value: _encodeServers(servers));
+  }
 
   Future<void> writeBackup({
     required List<Server> previousServers,
@@ -233,6 +248,7 @@ final class _StateStorage {
     ({String? previous, String? next})? selection,
     RequestScope? scope,
   }) async {
+    if (_invalidServers) throw PersistenceError(_unavailable);
     if (ai != null && _pendingWrites.containsKey(_aiTargetKey)) {
       await _reloadPreferences();
     }

@@ -16,6 +16,7 @@ import '../core/state.dart';
 import '../core/top_shelf.dart';
 import '../l10n/strings.dart';
 import 'components.dart';
+import 'files/file_browser.dart';
 import 'home.dart';
 import 'page_visibility.dart';
 import 'report_dialog.dart';
@@ -66,6 +67,8 @@ class _MobileShellState extends State<MobileShell> {
     if (_loaded.isEmpty) {
       _selected = app.active == null
           ? _ShellTab.servers
+          : app.active!.isFileSource
+          ? _ShellTab.home
           : _ShellTab.fromSettings(app.settings);
       _loaded.add(_selected);
     }
@@ -91,10 +94,20 @@ class _MobileShellState extends State<MobileShell> {
   Widget _page(_ShellTab tab, Server? server, double bottomInset, bool tv) {
     if (!_loaded.contains(tab)) return const SizedBox.shrink();
     final active = tab == _selected;
-    Key accountKey() =>
-        ValueKey('${tab.name}/${server?.id}/${server?.token.hashCode}');
+    Key accountKey() => server?.isFileSource == true
+        ? ValueKey((tab.name, server!.id, server.deviceId))
+        : ValueKey('${tab.name}/${server?.id}/${server?.token.hashCode}');
 
     final page = switch (tab) {
+      _ShellTab.home when server != null && server.isFileSource =>
+        FileBrowserPage(
+          topShelf: _topShelf,
+          bottomInset: bottomInset,
+          key: accountKey(),
+          server: server,
+          active: active,
+          search: () => _select(_ShellTab.search),
+        ),
       _ShellTab.home => HomePage(
         bottomInset: bottomInset,
         key: accountKey(),
@@ -108,6 +121,11 @@ class _MobileShellState extends State<MobileShell> {
         open: (_) => _select(_ShellTab.home),
       ),
       _ShellTab.search || _ShellTab.history => SearchHistoryPage(
+        addServer: (trigger) => ServerForm.show(
+          context,
+          trigger: trigger,
+          open: (_) => _select(_ShellTab.home),
+        ),
         bottomInset: bottomInset,
         key: accountKey(),
         server: server,

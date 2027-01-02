@@ -92,6 +92,15 @@ class PlaybackQueue extends ChangeNotifier {
     return episodes.values.toList(growable: false);
   }
 
+  // A file can cover multiple episodes without chapter boundaries. Only
+  // automatic continuation skips the episodes in the version just played.
+  MediaItem? automaticNext(MediaItem playing, {required String sourceId}) {
+    final candidates = api.server.isFileSource && sourceId.isNotEmpty
+        ? items.where((e) => !e.sources.any((s) => s['Id'] == sourceId))
+        : items;
+    return nextEpisode(candidates, playing);
+  }
+
   MediaItem? adjacent(int direction) {
     final index = items.indexWhere((item) => item.id == currentId);
     final target = index + direction;

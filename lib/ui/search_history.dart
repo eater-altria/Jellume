@@ -4,6 +4,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/strings.dart';
+import '../core/files/file_media_service.dart';
 import '../core/models.dart';
 import '../core/api.dart';
 import '../core/pagination.dart';
@@ -21,6 +22,7 @@ class SearchHistoryPage extends StatefulWidget {
   final Server? server;
   final bool history, active;
   final MediaItem? series;
+  final ValueChanged<BuildContext>? addServer;
   final double bottomInset;
   const SearchHistoryPage({
     super.key,
@@ -28,6 +30,7 @@ class SearchHistoryPage extends StatefulWidget {
     this.server,
     this.history = false,
     this.series,
+    this.addServer,
     this.active = true,
   }) : assert(series == null || history);
   @override
@@ -47,6 +50,8 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   Timer? debounce;
   bool initialized = false;
   int? _historyRevision;
+  FileMediaService? _files;
+  int? _libraryVersion;
   final _historyFocus = _TvHistoryFocus();
 
   @override
@@ -69,7 +74,39 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _watchLibrary();
     _syncHistory();
+  }
+
+  void _watchLibrary() {
+    final server = widget.server;
+    final files = !widget.history && server != null && server.isFileSource
+        ? AppScope.read(context).files
+        : null;
+    if (!identical(files, _files)) {
+      _files?.removeListener(_libraryChanged);
+      _files = files;
+      files?.addListener(_libraryChanged);
+      _libraryVersion = null;
+    }
+    _libraryVersion ??= files?.libraryVersion(server!.id);
+  }
+
+  void _libraryChanged() {
+    final server = widget.server!;
+    final version = _files!.libraryVersion(server.id);
+    if (_libraryVersion == version) return;
+    _libraryVersion = version;
+    final page = pager;
+    if (page == null ||
+        needsSearch ||
+        !server.sameLogin(AppScope.read(context).active)) {
+      return;
+    }
+    // A paused pager coalesces refreshes until resume. Offset zero resets
+    // both chained search phases without discarding visible cards mid-read.
+    if (page.refreshing) page.cancel();
+    page.load(refresh: true);
   }
 
   void _syncHistory() {
@@ -100,10 +137,12 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
     if (changed) {
       pager?.dispose();
       pager = null;
+      _libraryVersion = null;
       initialized = false;
     }
     super.didUpdateWidget(oldWidget);
     if (changed) {
+      _watchLibrary();
       _syncHistory();
       if (!widget.history) search();
     }
@@ -167,6 +206,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
 
   @override
   void dispose() {
+    _files?.removeListener(_libraryChanged);
     debounce?.cancel();
     pager?.dispose();
     query.dispose();
@@ -338,7 +378,7 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
         tab: DisconnectedTab.search,
         bottomInset: widget.bottomInset,
         searchField: _searchField(),
-        onAdd: ServerForm.show,
+        onAdd: widget.addServer ?? ServerForm.show,
       );
     }
     return Column(
@@ -365,12 +405,14 @@ class _SearchHistoryPageState extends State<SearchHistoryPage>
                   bottomInset: widget.bottomInset,
                   title: context.tr('还没有连接服务器'),
                   message: widget.series == null
-                      ? context.tr('添加 Jellyfin 或 Emby 服务器后即可浏览媒体。')
+                      ? context.tr('连接 Jellyfin、Emby、WebDAV 或 SMB 后即可浏览媒体。')
                       : null,
                   actionLabel: widget.series == null
                       ? context.tr('添加服务器')
                       : null,
-                  onAction: widget.series == null ? ServerForm.show : null,
+                  onAction: widget.series == null
+                      ? widget.addServer ?? ServerForm.show
+                      : null,
                 )
               : pager == null
               ? FeedbackPane(

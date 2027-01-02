@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export -n TMDB_READ_ACCESS_TOKEN
 
 output_dir=${1:?Provide an APK output directory}
 version_name=${2:?Provide the app version}
@@ -13,8 +14,11 @@ for arch in arm64 armv7; do
     arm64) platform=android-arm64; abi=arm64-v8a ;;
     armv7) platform=android-arm; abi=armeabi-v7a ;;
   esac
-  flutter build apk --release --flavor direct --target-platform "$platform" \
-    --dart-define="SENTRY_DSN=${SENTRY_DSN:-}"
+  (
+    export TMDB_READ_ACCESS_TOKEN
+    python3 tool/build_with_tmdb.py build apk --release --flavor direct --target-platform "$platform" \
+      --dart-define="SENTRY_DSN=${SENTRY_DSN:-}"
+  )
   apk=build/app/outputs/flutter-apk/app-direct-release.apk
   python3 tool/verify_android_release.py --abi "$abi" --apk "$apk"
   badging=$("$aapt" dump badging "$apk")

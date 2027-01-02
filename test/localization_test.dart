@@ -305,6 +305,8 @@ void registerLocalizedLayoutTests({Future<void> Function(String)? capture}) {
         await show(
           const Scaffold(body: SingleChildScrollView(child: ServerForm())),
         );
+        expect(find.byType(ServerTypeChooser), findsNothing);
+        expect(find.textContaining('Jellyfin'), findsOneWidget);
         expect(find.text(strings.text('用户名')), findsOneWidget);
         navigator.pop();
         await tester.pumpAndSettle();

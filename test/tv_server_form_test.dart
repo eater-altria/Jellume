@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellume/ui/components.dart';
 import 'package:jellume/ui/servers.dart';
 import 'package:jellume/ui/tv_mode.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,25 +49,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       await press(activate);
+      expect(find.byType(ServerTypeChooser), findsNothing);
       final fields = find.byType(TvKeyboardTarget);
       expect(fields, findsNWidgets(4));
       expect(find.byType(BottomSheet), findsNothing);
-      expect(
-        tester.getTopRight(find.text('Emby')).dx,
-        lessThan(tester.getTopLeft(fields.first).dx),
-      );
+      expect(find.textContaining('Jellyfin'), findsOneWidget);
+      expect(find.text('Emby'), findsNothing);
       expect(tester.testTextInput.isVisible, isFalse);
-      await press(LogicalKeyboardKey.arrowRight);
-      await press(activate);
-      expect(
-        tester
-            .widget<GlassOptionButton>(
-              find.widgetWithText(GlassOptionButton, 'Emby'),
-            )
-            .selected,
-        isTrue,
-      );
-      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowDown);
       final fieldFocus = FocusManager.instance.primaryFocus;
       final field = fieldFocus?.context
           ?.findAncestorWidgetOfExactType<TvKeyboardTarget>();

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../l10n/strings.dart';
+import 'files/file_source.dart';
 import 'network_policy.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -157,7 +158,34 @@ int? _mediaIndex(Object? value) {
   return value.toInt();
 }
 
+enum SourceCapability {
+  files,
+  shares,
+  localCatalog,
+  serverCatalog,
+  serverEncoding,
+}
+
 class Server {
+  final FileConnection? fileSource;
+  bool get isFileSource => supports(SourceCapability.files);
+  bool supports(SourceCapability capability) =>
+      capabilities.contains(capability);
+  Set<SourceCapability> get capabilities => switch (fileSource?.protocol) {
+    FileProtocol.smb => const {
+      SourceCapability.files,
+      SourceCapability.shares,
+      SourceCapability.localCatalog,
+    },
+    FileProtocol.webdav => const {
+      SourceCapability.files,
+      SourceCapability.localCatalog,
+    },
+    null => const {
+      SourceCapability.serverCatalog,
+      SourceCapability.serverEncoding,
+    },
+  };
   final String id, name, address, protocol, userId, userName, token, deviceId;
   final bool authorizationOnly;
   final bool importedSession;
@@ -179,6 +207,7 @@ class Server {
     this.version = '',
     this.remoteServerId = '',
     this.clientName = '',
+    this.fileSource,
   }) : _pendingHttp = needsHttpConsent,
        httpApproval = null;
 
@@ -189,6 +218,8 @@ class Server {
       address == other.address &&
       userId == other.userId &&
       token == other.token &&
+      protocol == other.protocol &&
+      (!isFileSource || deviceId == other.deviceId) &&
       identical(httpApproval, other.httpApproval);
 
   bool get isHttp => Uri.tryParse(address.trim())?.scheme == 'http';
@@ -202,8 +233,16 @@ class Server {
   // Consent is local to this saved connection and never exported in backups.
   factory Server.fromStorage(Json j) {
     final address = string(j['address']);
-    final server = Server.fromJson(
+    final file = j['fileSource'] == null
+        ? null
+        : FileConnection.fromSecureStorage(object(j['fileSource']));
+    if (file != null &&
+        (file.address != address || file.protocol.name != j['protocol'])) {
+      throw const FileFailure(FileError.invalidAddress);
+    }
+    final server = Server._read(
       j,
+      fileSource: file,
       needsHttpConsent:
           Uri.tryParse(address.trim())?.scheme == 'http' &&
           !isBlockedHttpAddress(address) &&
@@ -222,12 +261,16 @@ class Server {
   // A new login or restore must go through its own consent flow.
   Server renamed(String label) => Server._read(
     {...toStorageJson(), 'name': label},
+    fileSource: fileSource,
     needsHttpConsent: _pendingHttp,
     httpApproval: httpApproval,
   );
 
-  Server revokeHttp() =>
-      Server.fromJson(toStorageJson(), needsHttpConsent: true);
+  Server revokeHttp() => Server._read(
+    toStorageJson(),
+    needsHttpConsent: true,
+    fileSource: fileSource,
+  );
 
   Server approveHttp() {
     if (!canConfirmMediaHttp(address)) {
@@ -235,6 +278,7 @@ class Server {
     }
     return Server._read(
       toStorageJson(),
+      fileSource: fileSource,
       httpApproval: isBlockedHttpAddress(address)
           ? MediaHttpApproval(Uri.parse(address.trim()))
           : null,
@@ -244,21 +288,25 @@ class Server {
   factory Server.fromJson(Json j, {bool needsHttpConsent = false}) =>
       Server._read(j, needsHttpConsent: needsHttpConsent);
 
-  Server._read(Json j, {bool needsHttpConsent = false, this.httpApproval})
-    : _pendingHttp = needsHttpConsent,
-      id = string(j['id']),
-      name = string(j['name']),
-      address = string(j['address']),
-      protocol = string(j['protocol'], 'jellyfin'),
-      userId = string(j['userId']),
-      userName = string(j['userName']),
-      token = string(j['token']),
-      deviceId = string(j['deviceId']),
-      authorizationOnly = j['authorizationOnly'] == true,
-      importedSession = j['importedSession'] == true,
-      version = string(j['version']),
-      remoteServerId = string(j['remoteServerId']),
-      clientName = string(j['clientName']);
+  Server._read(
+    Json j, {
+    bool needsHttpConsent = false,
+    this.httpApproval,
+    this.fileSource,
+  }) : _pendingHttp = needsHttpConsent,
+       id = string(j['id']),
+       name = string(j['name']),
+       address = string(j['address']),
+       protocol = string(j['protocol'], 'jellyfin'),
+       userId = string(j['userId']),
+       userName = string(j['userName']),
+       token = string(j['token']),
+       deviceId = string(j['deviceId']),
+       authorizationOnly = j['authorizationOnly'] == true,
+       importedSession = j['importedSession'] == true,
+       version = string(j['version']),
+       remoteServerId = string(j['remoteServerId']),
+       clientName = string(j['clientName']);
 
   Json toJson() => {
     'id': id,
@@ -274,9 +322,15 @@ class Server {
     if (remoteServerId.isNotEmpty) 'remoteServerId': remoteServerId,
     if (clientName.isNotEmpty) 'clientName': clientName,
   };
-  String get label => protocol == 'emby' ? 'Emby' : 'Jellyfin';
+  String get label => switch (protocol) {
+    'emby' => 'Emby',
+    'smb' => 'SMB',
+    'webdav' => 'WebDAV',
+    _ => 'Jellyfin',
+  };
   Json toStorageJson() => {
     ...toJson(),
+    'fileSource': ?fileSource?.toSecureStorage(),
     if (importedSession) 'importedSession': true,
     if (isHttp && !needsHttpConsent)
       if (hasHttpException)

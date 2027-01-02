@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:jellume/core/files/file_source.dart';
 import 'package:jellume/core/api.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/core/state.dart';
@@ -150,6 +153,154 @@ void main() {
 
   Future<void> importFromMenu(Future<Uint8List?> Function() pick) =>
       controller.importFile(pick, menuCurrent: () => true);
+
+  final direct = MediaItem({
+    'Id': 'direct',
+    'Name': 'Private note.mkv',
+    'Path': 'Unsorted/Private note.mkv',
+    'Type': 'Movie',
+    'FileDirect': true,
+  });
+
+  void useFiles(FileProtocol protocol, {bool recordMenu = false}) {
+    final source = protocol == FileProtocol.smb
+        ? FileConnection.smb(
+            host: 'fixture.invalid',
+            share: 'Media',
+            guest: true,
+          )
+        : FileConnection.webDav(address: 'https://fixture.invalid/dav/');
+    final server = Server(
+      id: 'files',
+      name: 'Test',
+      address: source.address,
+      protocol: protocol.name,
+      userId: '',
+      userName: '',
+      token: '',
+      deviceId: 'test',
+      fileSource: source,
+    );
+    app.servers = [server];
+    app.activeId = server.id;
+    app.settings.addAll({'danmakuEnabled': true, 'danmakuSource': 'api'});
+    controller.dispose();
+    controller = PlaybackDanmaku(
+      app,
+      server,
+      direct,
+      canStart: () => canStart,
+      confirmHttp: (origin, current) => approve(origin, current),
+      onTrackChanged: () => trackChanges++,
+      createService: recordMenu
+          ? () => _Source((uri) {
+              calls.add(uri);
+              return respond(uri);
+            })
+          : DanmakuService.new,
+    );
+  }
+
+  for (final protocol in FileProtocol.values) {
+    test('Direct $protocol sends no HTTP until keyword confirmation', () async {
+      useFiles(protocol);
+      final requests = <http.Request>[];
+      await http.runWithClient(
+        () async {
+          await controller.loadIfEnabled();
+          await controller.setEnabled(false);
+          await controller.setEnabled(true);
+          canStart = false;
+          await controller.loadIfEnabled();
+          canStart = true;
+          await controller.resumeDeferredLoad();
+          await controller.load();
+          await controller.load(search: true);
+          await controller.load(choice: {'id': 'unconfirmed'});
+          await controller.searchWithPrompt(() async => null);
+          await controller.searchWithPrompt(() async => '   ');
+          final prompt = Completer<String?>();
+          final query = controller.searchWithPrompt(() => prompt.future);
+          await drain();
+          expect(requests, isEmpty);
+          expect(api.requests, isEmpty);
+          prompt.complete('  Sample Show  ');
+          await query;
+          final sent = requests.single;
+          expect(sent.method, 'GET');
+          expect(sent.url.path, '/base/api/v2/search/episodes');
+          expect(sent.url.queryParameters, {'anime': 'Sample Show'});
+          expect(sent.body, isEmpty);
+          await controller.load(choice: controller.choices.single);
+          expect(requests.last.url.path, '/base/api/v2/comment/7');
+          expect(controller.comments.single.text, 'server');
+          await controller.load();
+          expect(requests, hasLength(2));
+          await controller.load(choice: controller.selectedChoice);
+          expect(requests, hasLength(3));
+          expect(requests.last.url.path, '/base/api/v2/comment/7');
+          await importFromMenu(() async => utf8.encode(_localJson));
+          expect(controller.comments.single.text, 'local');
+          expect(requests, hasLength(3));
+
+          controller.select(media('Public title'));
+          await controller.loadIfEnabled();
+          expect(requests, hasLength(5));
+          expect(requests[3].url.path, '/base/api/v2/match');
+          expect(
+            jsonDecode(requests[3].body)['fileName'],
+            'Public title (2026)',
+          );
+          expect(requests[4].url.queryParameters, {'anime': 'Public title'});
+          controller.select(direct);
+          await controller.loadIfEnabled();
+          final delayed = Completer<String?>();
+          final pending = controller.searchWithPrompt(() => delayed.future);
+          controller.select(media('another'));
+          delayed.complete('stale');
+          await pending;
+          expect(requests, hasLength(5));
+        },
+        () => MockClient((request) async {
+          requests.add(request);
+          return http.Response(switch (request.url.pathSegments.last) {
+            'match' => '{"isMatched":false,"matches":[]}',
+            'episodes' => _search,
+            '7' => _xml,
+            _ => fail('unexpected request'),
+          }, 200);
+        }),
+      );
+    });
+  }
+
+  for (final protocol in ['jellyfin', 'emby']) {
+    test('$protocol keeps automatic danmaku matching', () async {
+      final server = Server.fromJson({
+        ...fixtureServer.toJson(),
+        'protocol': protocol,
+      });
+      app.servers = [server];
+      app.activeId = server.id;
+      app.settings.addAll({'danmakuEnabled': true, 'danmakuSource': 'api'});
+      controller.dispose();
+      controller = PlaybackDanmaku(
+        app,
+        server,
+        media('Title'),
+        canStart: () => true,
+        confirmHttp: approve,
+        onTrackChanged: () => trackChanges++,
+        createService: () => _Source((uri) {
+          calls.add(uri);
+          return respond(uri);
+        }),
+      );
+      await controller.loadIfEnabled();
+      expect(calls.map((uri) => uri.pathSegments.last), ['match', '7']);
+      expect(controller.comments.single.text, 'server');
+    });
+  }
 
   test('enable loads once and reuses the last successful track', () async {
     await controller.loadIfEnabled();
@@ -639,6 +790,60 @@ void main() {
       await tester.pumpAndSettle();
       return (launcher, press);
     }
+
+    testWidgets(
+      'Direct source confirms typed keywords by remote (Apple TV $appleTv)',
+      (tester) async {
+        useFiles(FileProtocol.webdav, recordMenu: true);
+        final (_, press) = await openMenu(tester);
+        expect(find.text('重新获取弹幕'), findsNothing);
+        expect(find.text('导入 XML 文件'), appleTv ? findsNothing : findsOneWidget);
+        expect(focusedTitle(), '搜索自定义 API 来源');
+        await press(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          isEmpty,
+        );
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull,
+        );
+        await tester.enterText(find.byType(TextField), 'discard');
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(focusedTitle(), '搜索自定义 API 来源');
+        await press(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .controller
+              .text,
+          isEmpty,
+        );
+        await tester.enterText(find.byType(TextField), 'Sample');
+        await press(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(
+          tester
+              .widget<FilledButton>(find.byType(FilledButton))
+              .focusNode!
+              .hasPrimaryFocus,
+          isTrue,
+        );
+        await press(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        expect(calls.single.queryParameters, {'anime': 'Sample'});
+        expect(find.text('Pilot'), findsOneWidget);
+        expect(focusedTitle(), '搜索自定义 API 来源');
+      },
+    );
 
     testWidgets('live source menu keeps remote focus (Apple TV $appleTv)', (
       tester,

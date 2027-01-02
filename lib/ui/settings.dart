@@ -27,6 +27,7 @@ import 'components.dart';
 import 'ai_settings.dart';
 import 'artwork_cache_settings.dart';
 import 'badge_pack_settings.dart';
+import 'files/scrape_pages.dart';
 import 'theme.dart';
 import 'settings_material.dart';
 import 'sync_page.dart';

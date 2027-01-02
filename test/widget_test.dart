@@ -159,6 +159,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '添加服务器'));
       await tester.pumpAndSettle();
+      for (final type in ['Jellyfin', 'Emby', 'WebDAV', 'SMB']) {
+        expect(find.text(type), findsOneWidget);
+      }
+      await tester.tap(find.text('Jellyfin'));
+      await tester.pumpAndSettle();
       expect(find.text('连接服务器'), findsOneWidget);
       Navigator.pop(tester.element(find.text('连接服务器')));
       await tester.pumpAndSettle();
@@ -183,6 +188,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('连接你的媒体世界'), findsOneWidget);
       await tester.tap(find.text('添加服务器').last);
+      await tester.pumpAndSettle();
+      for (final type in ['Jellyfin', 'Emby', 'WebDAV', 'SMB']) {
+        expect(find.text(type), findsOneWidget);
+      }
+      await tester.tap(find.text('Jellyfin'));
       await tester.pumpAndSettle();
       expect(find.text('连接服务器'), findsOneWidget);
       await tester.enterText(

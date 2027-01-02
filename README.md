@@ -9,7 +9,7 @@
 <h1 align="center">Jellume</h1>
 
 <p align="center">
-  Watch your Jellyfin and Emby libraries on your phone, tablet or TV.
+  Watch Jellyfin, Emby, WebDAV and SMB media on your phone, tablet or TV.
 </p>
 
 <p align="center">
@@ -34,6 +34,7 @@
 
 - **Search** · Enter letters or keywords to find movies, series, collections, episodes and music albums on the current server.
 - **Library management** · Switch Jellyfin and Emby servers and accounts, filter by type, genre or tag, manage favorites and watched status, and export poster collages.
+- **[File servers](#webdav-and-smb)** · Play originals from WebDAV or SMB, then use TMDB to build a private library on the device.
 - **Series and progress** · Browse history by series, autoplay across seasons, skip intros and credits or stop after an episode.
 - **[Trakt](#trakt)** · Sync watch history per server account and resume across devices and servers. If progress conflicts, choose where to resume or start over.
 - **Sources** · Compare resolution, dynamic range, audio format, size and bitrate on the detail page. Select a card or open **All** to switch versions. Badges use server metadata and bundled [Nuvio Badge Kit](https://github.com/jyotiprakash101/nuvio-badge-kit) artwork ([MIT](assets/badges/LICENSE)). Unknown dynamic range is omitted.
@@ -66,11 +67,11 @@
 
 ## Getting started
 
-Jellume is a free Flutter client for iOS, iPadOS, Android, Android TV and Apple TV. Bring your own Jellyfin or Emby server and account. You can build and run Jellume independently of the desktop project.
+Jellume is a free Flutter client for iOS, iPadOS, Android, Android TV and Apple TV. Bring a media server account or a file share you can access. You can build and run Jellume independently of the desktop project.
 
-1. Open **Servers → Add Server** and select Jellyfin or Emby.
-2. Enter your server URL, including any reverse proxy path prefix, and sign in.
-3. Pick a title from Continue Watching, a library or search results and press Play.
+1. Open **Servers → +** and select Jellyfin, Emby, WebDAV or SMB.
+2. For Jellyfin or Emby, enter the server URL with its reverse proxy path prefix and sign in. For a file share, follow [WebDAV and SMB](#webdav-and-smb).
+3. Select a video in Files, or pick a title from Continue Watching, the library or search results and press Play.
 
 Visit the [website](https://jellume.altriayu.uk/), [privacy policy](https://jellume.altriayu.uk/privacy) or [terms of use](https://jellume.altriayu.uk/terms) in English or Chinese. **Settings → About** shows your version and build number and links to [GitHub](https://github.com/eater-altria/Jellume) and the [Telegram group](https://t.me/AltriaJellume). Devices without a browser display a QR code.
 
@@ -79,6 +80,30 @@ The **Direct** Android build can check for updates under **About**. It compares 
 On Android TVs without a per-app permission page, Jellume checks the system-wide setting for installation from unknown sources. If needed, it tries to open the list of installation sources, the TV’s security settings or the main settings screen. The available options depend on the TV firmware. Confirm the update in the system installer.
 
 ## Watching your library
+
+### WebDAV and SMB
+
+**Connect.** WebDAV takes a full URL such as `https://nas.example.com:8443/dav/`, optional credentials and an optional folder under that URL. Leave both credentials blank for anonymous access. Basic and Digest authentication are supported. Prefer HTTPS. Testing and saving an HTTP file source require confirmation, including on a LAN. SMB accepts a host or `smb://nas.local/Media`, port 445 by default, a user and password or guest access, an optional domain and a starting folder. Select **List shares** or enter the share name manually. Only SMB 2 and 3 are negotiated. Require signing or SMB 3 encryption if supported. The connection test reads the directory. Use the server’s **…** menu to test, reconnect, edit, rename or remove it.
+
+**Browse.** Files opens first. Use the buttons beside the title to sort, switch between grid and list views, or open **…** to refresh, scan the current folder or view scan tasks. On phones and tablets, pull down at the top of any folder to refresh it. Long-press a folder or open its **…** menu to set it as a library root. An orange dot marks the folder, and a shortcut appears at the top of the server’s Files view. Video counts come from the local index. Browsing does not scan subfolders to count files.
+
+Select a video for original playback without a TMDB account. On TV, use Select to open a folder, hold Select for its menu and use Back to restore focus. Other files stay accessible under **Show other files**. Matched videos also appear in **Library**, with films grouped by TMDB ID, series grouped into seasons and episodes, and selectable file versions. Favorites, history and resume positions belong to the file source on this device.
+
+**Set up TMDB.** Builds with app-provided read access are ready to scan. Under **Settings → General → File servers → TMDB settings**, you can supply a personal [API Read Access Token](https://developer.themoviedb.org/docs/authentication-application). Jellume validates it and stores it in secure storage. A personal token takes priority. Clearing it restores app-provided access when available. Builds without a default require a personal token for metadata lookup. Start with **Scan folder**. Select automatic detection, movies or TV shows, choose a language and choose unmatched only, incremental or all unlocked files. Recursion, poster and backdrop caching default to on. The service receives titles derived from file and folder names, language, years and IDs. Avoid private text in names. Browsing and playback alone never submit filenames for lookup. This product uses the TMDB API but is not endorsed or certified by TMDB. Check [TMDB’s use and attribution terms](https://developer.themoviedb.org/docs/faq) before distributing a build.
+
+**Review results.** Open the progress indicator or the scan tasks under File servers. Pause, resume, cancel, retry failed items or review uncertain matches. Search again, specify a year or an ID, correct season and episode numbers and lock a manual selection. A lock survives subsequent scans. An incomplete listing prevents missing-file updates. Scans read the share without creating files on it. Deleting the connection or replacing its location or account clears its local data. The app excludes file accounts, local libraries and the TMDB token from cloud backups and paired TV setup. Apple TV may evict its cache under storage pressure.
+
+**Playback.** The local relay serves the original bytes with HTTP ranges and reuses WebDAV clients or SMB sessions. Accurate long seeks require a WebDAV server with byte-range support. If it ignores a range, Jellume can skip at most 1 MiB sequentially. Same-folder subtitles such as `Movie.zh.srt` follow your subtitle matching setting. Paired VobSub sidecars, external players, DLNA sending and server transcoding are unavailable for these sources. HDR, Dolby Vision and audio output still depend on the container, player and device.
+
+**Progress and background limits.** The task center survives navigation, playback and account changes. On TV, press Up from the main tabs. Scanning shows counts until the total is known. Each video counts once as matched, failed, skipped or pending. The app lists unreadable directories separately. The local queue restores unfinished work on the next launch and keeps manually paused tasks paused.
+
+| Platform | What happens when you leave the app |
+| --- | --- |
+| Android and Android TV | A foreground `dataSync` service can continue an active scan. Allow notifications to see its silent progress and final counts. [Android 14](https://developer.android.com/about/versions/14/behavior-changes-all) allows swiping away most ongoing notices. [Android 15 and later](https://developer.android.com/develop/background-work/services/fgs/timeout) limit background time for this service type to six hours per 24 hours across the app, with a reset when you return. The task center remains available. |
+| iPhone and iPad | [iOS grants limited background time](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time). The scan resumes from its checkpoint when you return. A local notification can announce actual completion if permitted. |
+| Apple TV | Use the in-app task center and completion message. Scanning pauses when suspended and resumes on return if the cache is intact. |
+
+Custom danmaku searches for an unmatched file require a keyword you enter and confirm. Jellume never submits that file’s name automatically for danmaku matching. Unmatched files support history and resume. Match a title to enable favorites.
 
 ### Source badges
 
@@ -205,9 +230,9 @@ Jellume defaults to HTTPS when you omit the scheme. It never retries a failed HT
 
 Approval applies only to that saved connection on this device. Other connections and cross-origin redirects do not inherit it. The server list marks unencrypted connections. Choose **Servers → … → Revoke HTTP access** to require confirmation again without deleting login details. Backups exclude approvals. After restoring, these connections stay offline until you select and approve each one in **Servers**.
 
-**Settings → Network settings → HTTP connection warning** is off by default. It controls additional warnings for private LAN and loopback connections. Turning it off cannot skip the hostname or public IP confirmation above. WebDAV and custom danmaku APIs still allow explicit HTTP only for private IPv4, IPv6 ULA and loopback IP literals. AI services allow HTTP only on a loopback IP without an API key. The TV and paired browser also have separate proxy controls.
+**Settings → Network settings → HTTP connection warning** is off by default. It controls additional warnings for private LAN and loopback connections. Turning it off cannot skip the hostname or public IP confirmation above. WebDAV **backups** and custom danmaku APIs still allow explicit HTTP only for private IPv4, IPv6 ULA and loopback IP literals. AI services allow HTTP only on a loopback IP without an API key. The TV and paired browser also have separate proxy controls.
 
-Connections, tokens and device identities use platform secure storage. General preferences use SharedPreferences. Jellume does not save media login passwords, WebDAV passwords or backup passphrases. It uses system TLS validation and keeps media server credentials off external resource requests. Avoid sharing playback URLs because some contain tokens.
+Connections, tokens and device identities use platform secure storage. General preferences use SharedPreferences. Jellume does not keep Jellyfin or Emby login passwords, WebDAV backup passwords or backup passphrases. Saved WebDAV and SMB media connections keep their required passwords in system secure storage. It uses system TLS validation and keeps media server credentials off external resource requests. Avoid sharing playback URLs because some contain tokens.
 
 Under **Settings → General → Advanced**, customize the User-Agent, client name, device name and version across all servers. Clear a field to restore its default. These settings leave the device ID and credentials intact.
 
@@ -225,7 +250,7 @@ Reports include the version, platform and event category. Error reports can incl
 
 On the TV, open **Settings → Network settings**, select **HTTP**, **HTTPS** or **SOCKS5**, and enter a host and port or paste a URL such as `http://127.0.0.1:7890`. A pasted URL selects the matching type. **Use proxy** starts off and requires a valid address. Clearing the address turns it off. Use a proxy that requires no credentials. HTTP connects to the proxy without TLS. HTTPS connections to a proxy or a destination use system certificate validation.
 
-The proxy handles all outgoing HTTP and HTTPS requests made by Jellume on the TV, including LAN requests, library access, artwork, video and HLS segments, subtitle search, AI translation, Trakt, WebDAV and the Google Drive API. If the proxy fails, those requests fail without a direct retry. Only use a trusted proxy, which can read unencrypted HTTP traffic. Local playback between the decoder and Jellume, incoming phone pairing, UDP discovery, system services such as CloudKit and sign-in, and external browsers are outside this setting.
+The proxy handles all outgoing HTTP and HTTPS requests made by Jellume on the TV, including LAN requests, library access, artwork, video and HLS segments, subtitle search, AI translation, Trakt, WebDAV, TMDB and the Google Drive API. SMB uses its own direct TCP connection outside this proxy. If the proxy fails, those requests fail without a direct retry. Only use a trusted proxy, which can read unencrypted HTTP traffic. Local playback between the decoder and Jellume, incoming phone pairing, UDP discovery, system services such as CloudKit and sign-in, and external browsers are outside this setting.
 
 To configure a TV from a paired phone, use **Settings → Network settings** in the browser, save and confirm on the TV. `127.0.0.1` refers to the TV itself. For a proxy on another computer, enter its reachable network address. The proxy type, address and switch are stored in platform secure storage and included in encrypted cloud backups. Restoring an older backup without proxy settings leaves the TV’s current proxy unchanged. The phone and tablet apps do not offer a proxy setting or activate a TV proxy on restore. When they update a shared backup, they preserve any TV proxy settings already in it.
 
@@ -457,7 +482,7 @@ keyAlias=REPLACE_WITH_KEY_ALIAS
 keyPassword=REPLACE_WITH_LOCAL_SECRET
 ```
 
-Build the Direct APK at `build/app/outputs/flutter-apk/app-direct-release.apk`. Before installing or distributing it, compare the ELF build IDs of both the Dart AOT image and the libdovi bridge with the current compilation. **Stop if verification fails.**
+Build the Direct APK at `build/app/outputs/flutter-apk/app-direct-release.apk`. Before installing or distributing it, run the verifier. It compares the ELF build IDs of the Dart AOT image and libdovi bridge with the current compilation. The SMB library ships without a build ID, so the verifier also compares the contents of its loadable sections. **Stop if verification fails.**
 
 ```sh
 flutter build apk --release --flavor direct --target-platform android-arm64
@@ -471,7 +496,7 @@ flutter build apk --release --flavor direct --target-platform android-arm
 python3 tool/verify_android_release.py --abi armeabi-v7a
 ```
 
-Build the Google Play bundle and verify both the Dart AOT image and the libdovi bridge for each architecture.
+Build the Google Play bundle and verify the Dart AOT image, libdovi bridge and SMB library for each architecture.
 
 ```sh
 flutter build appbundle --release --flavor play --target-platform android-arm,android-arm64
@@ -486,13 +511,37 @@ See the [iOS release guide](IOS_RELEASE.md) for signing and submission. For Appl
 
 ```sh
 flutter-tvos precache
-flutter-tvos build tvos --simulator --debug
+python3 tool/tvos_simulator.py build tvos --simulator --debug
 python3 tool/verify_tvos_privacy.py --app build/tvos/Debug-appletvsimulator/Runner.app
 ```
 
-[Pair the Apple TV](https://developer.apple.com/support/install-beta) with Xcode on the same network. Configure signing in `tvos/Runner.xcworkspace` and run `flutter-tvos run -d APPLE_TV_ID --release`. The development ID is `app.altriayu.jellume.tvos`.
+[Pair the Apple TV](https://developer.apple.com/support/install-beta) with Xcode on the same network. Configure signing in `tvos/Runner.xcworkspace` and run `FLUTTER_DART_DATA_ASSETS=true flutter-tvos run -d APPLE_TV_ID --release`. The development ID is `app.altriayu.jellume.tvos`.
 
-For distribution alongside iOS in the same App Store Connect app, set `JELLUME_TVOS_BUNDLE_IDENTIFIER=app.altriayu.jellume`, run `flutter-tvos build tvos --release --no-codesign` and archive Runner in Release mode. Associate Runner and `app.altriayu.jellume.top-shelf` with `group.app.altriayu.jellume.tvos`. CloudKit requires the Runner `aps-environment` entitlement. Switching from development to TestFlight requires signing in again or restoring connections.
+For distribution alongside iOS in the same App Store Connect app, set `JELLUME_TVOS_BUNDLE_IDENTIFIER=app.altriayu.jellume`, run `FLUTTER_DART_DATA_ASSETS=true flutter-tvos build tvos --release --no-codesign` and archive Runner in Release mode. Associate Runner and `app.altriayu.jellume.top-shelf` with `group.app.altriayu.jellume.tvos`. CloudKit requires the Runner `aps-environment` entitlement. Switching from development to TestFlight requires signing in again or restoring connections.
+
+### TMDB access at build time
+
+The release workflows accept the optional GitHub Actions repository secret `TMDB_READ_ACCESS_TOKEN` only in packaging steps. For a local release, use `python3 tool/build_with_tmdb.py build apk --release --flavor direct --target-platform android-arm64` and run `python3 tool/verify_android_release.py`. The wrapper accepts the same options for `appbundle`, `ios`, `ipa` and `tvos`. It reads the environment first, then looks for a macOS Keychain generic password with service `app.altriayu.jellume.build.tmdb` and account `Jellume` outside CI. Set the variable to an empty string to omit the default. A plain Flutter build does not load the Keychain entry.
+
+Use only an application read token. Anyone with a distribution package may be able to extract its credentials. Keep secrets out of source, command arguments, logs and uploaded build caches. See [release setup](CI_RELEASE.md#tmdb) for rotation and validation.
+
+### File server tests
+
+On the tvOS simulator, use the [simulator wrapper](tool/tvos_simulator.py) to select the SMB simulator slice. During 4K playback the simulator uses staged MoltenVK uploads and, when hardware decoding is requested, `videotoolbox-copy`. These workarounds apply only to the simulator. A decoded 10-bit frame does not establish HDR output on a television.
+
+On this Apple Silicon test host, Android API 36 phone playback required the emulator's ANGLE driver. The Android TV API 34 image passed 4K HDR10 seeks. On the API 36 TV image the decoder produced changing frames but the GPU output stayed black for the HDR10 sample. The iPadOS 26.2 simulator also showed missing Chinese glyphs in system screens. Check the [test report](FILE_MEDIA_REPORT.md) for the tested combinations and physical-device limits.
+
+Use a dedicated simulator or emulator. The [fixture](tool/file_media_fixture/) requires Docker Compose, Python 3, Bash, FFmpeg, ffprobe and uv. It publishes read-only WebDAV and Samba services on the development machine’s loopback interface and uses generated files inside containers. The optional high-bitrate video takes about 813 MB. To add a 4K HEVC HDR10 sample, also set `UHD=1` for the fixture and add `--dart-define=FILE_TEST_UHD=true` to the advanced test. The large range test uses a sparse file. No TMDB key is needed for these tests. Only the synthetic edge-case files are exposed at the anonymous WebDAV path `/public/` and the SMB guest share `只读访客`. The private `/dav/` path and `Media` share still require authentication.
+
+```sh
+ADVANCED=1 HIGH_BITRATE=1 STRESS=1 tool/file_media_fixture/run.sh up
+ADVANCED=1 HIGH_BITRATE=1 STRESS=1 tool/file_media_fixture/run.sh verify
+flutter test --dart-define=FILE_TEST_HOST=127.0.0.1 --dart-define=FILE_TEST_STRESS=true
+flutter test --dart-define=FILE_BENCH=true -r expanded test/file_performance_test.dart
+flutter test --dart-define=FILE_TEST_HOST=127.0.0.1 --dart-define=FILE_TEST_STRESS=true --dart-define=FILE_RELAY_BENCH=true --dart-define=FILE_RELAY_SECONDS=60 -r expanded test/file_relay_performance_test.dart
+```
+
+Run the native tests one at a time before stopping the services. For Android, forward TCP ports 5268 and 5445 with `adb reverse`. For iOS and tvOS, use the drive commands below with `--dart-define=FILE_TEST_HOST=127.0.0.1`. Use `integration_test/file_sources_ui_test.dart` for the phone forms, `integration_test/file_media_native_test.dart` for playback and indexing, and `integration_test/file_advanced_native_test.dart` with `--dart-define=FILE_TEST_ADVANCED=true` for TrueHD, HDR10 and Dolby Vision. Add `--dart-define=FILE_NATIVE_STRESS=true` to the playback and indexing test for sustained reads and seeks while scanning. See the [verification report](FILE_MEDIA_REPORT.md) for platform commands, measurements and limits. Finish with `tool/file_media_fixture/run.sh down`.
 
 ## Native integration tests
 
@@ -532,7 +581,7 @@ bash tool/generate_truehd_fixture.sh
 JELLUME_FIXTURE_PORT=5279 node tool/fixture_server.cjs
 ```
 
-In another terminal, run `flutter-tvos drive --driver=test_driver/integration_test.dart --target=integration_test/tvos_avplayer_native_test.dart -d SIMULATOR_ID`. The test checks native error propagation with an intentional 404, then verifies fMP4 HLS dimensions and resume progress. Pass `--uhd` to the tvOS fixture generator for an additional HDR10 sample.
+In another terminal, run `python3 tool/tvos_simulator.py drive --driver=test_driver/integration_test.dart --target=integration_test/tvos_avplayer_native_test.dart -d SIMULATOR_ID`. The test checks native error propagation with an intentional 404, then verifies fMP4 HLS dimensions and resume progress. Pass `--uhd` to the tvOS fixture generator for an additional HDR10 sample.
 
 Run the same drive command with `--target=integration_test/tvos_dolby_native_test.dart` to check the actual HEVC and Dolby configuration records, RPU payload, six-channel FLAC and AAC, and fragment requests through the original relay. Regenerate the fixtures to include `dolby-edit.mkv`. The test checks video and audio timestamps across a 35 ms edit and after seeking, reads SubRip and ASS cues and decodes an embedded PGS image. An SDR simulator can verify the generated segments. Use a physical device and a compatible TV to test display matching.
 

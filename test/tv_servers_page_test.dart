@@ -288,9 +288,14 @@ void main() {
     await press(LogicalKeyboardKey.arrowDown);
     await press(LogicalKeyboardKey.arrowDown);
     await press(LogicalKeyboardKey.select);
-    expect(find.byType(ServerForm), findsOneWidget);
+    expect(find.byType(ServerTypeChooser), findsOneWidget);
+    expect(find.byType(ServerForm), findsNothing);
+    await press(LogicalKeyboardKey.select);
+    expect(find.byType(ServerTypeChooser), findsNothing);
     expect(tester.widget<ServerForm>(find.byType(ServerForm)).existing, isNull);
     await back();
+    await press(LogicalKeyboardKey.select);
+    expect(find.byType(ServerTypeChooser), findsOneWidget);
     await press(LogicalKeyboardKey.select);
     expect(find.byType(ServerForm), findsOneWidget);
   });

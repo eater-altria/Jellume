@@ -30,6 +30,7 @@ class HomePage extends StatefulWidget {
   final VoidCallback search;
   final double bottomInset;
   final TopShelfPublisher? topShelf;
+  final int libraryVersion;
   const HomePage({
     super.key,
     this.bottomInset = 0,
@@ -37,6 +38,7 @@ class HomePage extends StatefulWidget {
     required this.search,
     this.active = true,
     this.topShelf,
+    this.libraryVersion = 0,
   });
   @override
   State<HomePage> createState() => _HomePageState();
@@ -64,7 +66,11 @@ class _HomePageState extends State<HomePage> with PageVisibility<HomePage> {
       controller = null;
     }
     super.didUpdateWidget(oldWidget);
-    if (changed) _syncHome();
+    if (changed) {
+      _syncHome();
+    } else if (oldWidget.libraryVersion != widget.libraryVersion) {
+      controller?.invalidateLibrary();
+    }
   }
 
   static PageFetcher _resumeFetcher(AppState app, Server server) =>

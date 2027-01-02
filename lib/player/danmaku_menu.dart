@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -10,6 +11,7 @@ import '../core/state.dart';
 import '../l10n/strings.dart';
 import '../ui/tv_mode.dart';
 import 'playback_danmaku.dart';
+import 'player_page_menu_sheet.dart';
 
 // Only the ID and occurrence identify a row. Its last position is a fallback
 // for the remote when a search removes that row.
@@ -88,6 +90,7 @@ class DanmakuMenu extends StatelessWidget {
       builder: (context, _) {
         _revealTvFocus(context);
         final selected = controller.selectedChoice;
+        final manual = controller.requiresKeyword;
         final occurrences = <String, int>{};
         Key choiceKey(Json choice, int position) {
           final id = string(choice['id']);
@@ -115,21 +118,36 @@ class DanmakuMenu extends StatelessWidget {
               title: Text(context.tr('{0} 条弹幕', [controller.comments.length])),
               subtitle: Text(
                 selected == null
-                    ? context.tr('服务器插件 / 当前导入')
+                    ? context.tr(manual ? '未匹配的文件不会自动搜索弹幕。' : '服务器插件 / 当前导入')
                     : '${selected['episode']} · ${selected['title']}',
               ),
             ),
-            ListTile(
-              key: const ValueKey('danmaku-reload'),
-              title: Text(context.tr('重新获取弹幕')),
-              leading: const Icon(CupertinoIcons.arrow_clockwise),
-              onTap: controller.load,
-            ),
+            if (!manual || selected != null)
+              ListTile(
+                key: const ValueKey('danmaku-reload'),
+                title: Text(context.tr('重新获取弹幕')),
+                leading: const Icon(CupertinoIcons.arrow_clockwise),
+                onTap: manual
+                    ? () => controller.load(choice: selected)
+                    : controller.load,
+              ),
             ListTile(
               key: _searchKey,
               title: Text(context.tr('搜索自定义 API 来源')),
               leading: const Icon(CupertinoIcons.search),
-              onTap: () => controller.load(search: true),
+              onTap: manual
+                  ? () => controller.searchWithPrompt(() async {
+                      final value = await showPlaybackDialog<String>(
+                        context,
+                        const _KeywordDialog(),
+                      );
+                      if (!context.mounted ||
+                          ModalRoute.isCurrentOf(context) != true) {
+                        return null;
+                      }
+                      return value;
+                    })
+                  : () => controller.load(search: true),
             ),
             if (!appleTv)
               ListTile(
@@ -157,5 +175,82 @@ class DanmakuMenu extends StatelessWidget {
         );
       },
     ),
+  );
+}
+
+class _KeywordDialog extends StatefulWidget {
+  const _KeywordDialog();
+
+  @override
+  State<_KeywordDialog> createState() => _KeywordDialogState();
+}
+
+class _KeywordDialogState extends State<_KeywordDialog> {
+  final confirm = FocusNode();
+  final cancel = FocusNode();
+  String keyword = '';
+
+  @override
+  void dispose() {
+    confirm.dispose();
+    cancel.dispose();
+    super.dispose();
+  }
+
+  void focusAction() {
+    final target = keyword.isEmpty ? cancel : confirm;
+    if (target.canRequestFocus) {
+      target.requestFocus();
+      return;
+    }
+    // A TV input method can send Done or Down together with its last edit.
+    // Wait for the newly enabled confirmation button to join traversal.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        (keyword.isEmpty ? cancel : confirm).requestFocus();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Text(context.tr('搜索自定义 API 来源')),
+    content: SizedBox(
+      width: 420,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowDown): focusAction,
+        },
+        child: TextField(
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+          textInputAction: TextInputAction.done,
+          decoration: InputDecoration(
+            labelText: context.tr('弹幕搜索关键词'),
+            helperText: context.tr('确认搜索后，关键词会发送至自定义弹幕 API。'),
+            helperMaxLines: 4,
+          ),
+          onChanged: (text) => setState(() => keyword = text.trim()),
+          onSubmitted: (_) => focusAction(),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        focusNode: cancel,
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.tr('取消')),
+      ),
+      FilledButton(
+        focusNode: confirm,
+        onPressed: keyword.isEmpty
+            ? null
+            : () => Navigator.pop(context, keyword),
+        child: Text(context.tr('搜索')),
+      ),
+    ],
   );
 }

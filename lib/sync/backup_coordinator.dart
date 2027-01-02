@@ -15,7 +15,7 @@ class BackupCoordinator {
   BackupCoordinator(this._app, this._store)
     : _revision = _app.revision,
       _settingsRevision = _app.settingsRevision,
-      _local = List.unmodifiable(_app.servers),
+      _local = List.unmodifiable(_app.mediaServers),
       _settings = Map.unmodifiable(_app.settings);
 
   final AppState _app;
@@ -51,8 +51,12 @@ class BackupCoordinator {
         _app.supportsNetworkProxy ? _app.networkProxy : incoming.proxy,
       );
     }
+    final plan = planImport(_local, incoming.servers);
+    _app.preserveFileSources(
+      plan.servers,
+    ); // Reject reserved IDs before probing.
     return RestorePreview(
-      planImport(_local, incoming.servers),
+      plan,
       planSettingsImport(_settings, incoming.settings),
       incoming.ai,
       proxy: _app.supportsNetworkProxy ? incoming.proxy : null,
@@ -112,7 +116,7 @@ class BackupCoordinator {
     scope.check();
     saving();
     await _app.restoreBackup(
-      plan.servers,
+      _app.preserveFileSources(plan.servers),
       nextAi: ai == null
           ? null
           : (services: jsonEncode(ai.services), target: ai.target),
