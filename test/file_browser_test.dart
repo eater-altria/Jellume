@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/files/file_media_service.dart';
@@ -130,6 +131,8 @@ Future<_Files> _mount(
   WidgetTester tester, {
   bool tv = false,
   double scale = 1,
+  List<String> pins = const [],
+  TargetPlatform? platform,
   int hiddenEntryLimit = 8192,
   Future<List<RemoteFile>> Function(String)? load,
 }) async {
@@ -143,6 +146,7 @@ Future<_Files> _mount(
   addTearDown(fixture.close);
   final observer = BrowseRouteObserver();
   app.files.source.load = load;
+  app.files.saved.addAll(pins);
   addTearDown(observer.dispose);
   addTearDown(app.files.dispose);
   addTearDown(app.dispose);
@@ -152,6 +156,7 @@ Future<_Files> _mount(
       child: TvMode(
         enabled: tv,
         child: MaterialApp(
+          theme: ThemeData(platform: platform),
           navigatorObservers: [observer],
           builder: (context, child) => NavigationActivity(
             observer: observer,
@@ -179,6 +184,13 @@ Future<_Files> _mount(
   return app.files;
 }
 
+Future<void> _pullToRefresh(WidgetTester tester) async {
+  final view = tester.getRect(find.byType(CustomScrollView));
+  await tester.dragFrom(view.center, Offset(0, view.height * .45));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 250));
+}
+
 void main() {
   testWidgets(
     'two columns, lazy cards, directory drill-down and breadcrumb return',
@@ -197,7 +209,7 @@ void main() {
         greaterThan(tester.getTopLeft(first).dy),
       );
       expect(find.text('影片 199'), findsNothing);
-      expect(find.text('已索引 3 个视频'), findsOneWidget);
+      expect(find.text('3 个视频'), findsOneWidget);
       expect(find.text('刮削完成'), findsOneWidget);
       await tester.tap(first);
       await tester.pumpAndSettle();
@@ -231,6 +243,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(files.saved, ['影片 000']);
   });
+
+  testWidgets('pinned paths scroll horizontally and open the exact subfolder', (
+    tester,
+  ) async {
+    final files = await _mount(
+      tester,
+      pins: ['', '影片 000', '影片 001/general', '影片 003/2026', '影片 004/2025'],
+    );
+    await tester.pumpAndSettle();
+    final marker = find.byIcon(CupertinoIcons.circle_fill);
+    // The current root and the exact direct child are pinned. A nested
+    // shortcut must not mark its unpinned parent in the grid.
+    expect(marker, findsNWidgets(2));
+    expect(
+      find.descendant(of: find.byType(FadingHeaderSliver), matching: marker),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('影片 000')),
+        matching: marker,
+      ),
+      findsOneWidget,
+    );
+    final shortcuts = find.byType(ListView);
+    expect(tester.widget<ListView>(shortcuts).scrollDirection, Axis.horizontal);
+    await tester.drag(shortcuts, const Offset(-520, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('影片 004/2025'));
+    await tester.pumpAndSettle();
+    expect(find.text('Film.2024.mp4'), findsOneWidget);
+    expect(files.source.requests.map((r) => r.path), ['', '影片 004/2025']);
+    await tester.tap(find.text('NAS'));
+    await tester.pumpAndSettle();
+    expect(find.text('影片 004/2025').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets(
+    'list mode uses the sorted listing and follows folder navigation',
+    (tester) async {
+      final files = await _mount(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('排序方式'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('名称 · 降序'));
+      await tester.pumpAndSettle();
+      final first = find.text('影片 199');
+      final next = find.text('影片 198');
+      expect(tester.getTopLeft(first).dy, tester.getTopLeft(next).dy);
+      await tester.tap(find.byTooltip('切换到列表视图'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(next).dy));
+      expect(find.text('影片 000'), findsNothing);
+      expect(files.source.requests, hasLength(1));
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('切换到网格视图'), findsOneWidget);
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      expect(find.text('播放'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(GlassBackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('切换到网格视图'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(first).dy, tester.getTopLeft(next).dy);
+      expect(files.source.requests.map((r) => r.path), ['', '影片 199']);
+    },
+  );
 
   testWidgets('folder details use the local index without a recursive scan', (
     tester,
@@ -296,7 +378,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('重试'));
     await tester.pump();
-    await tester.tap(find.byTooltip('刷新'));
+    await tester.tap(find.byTooltip('文件夹操作'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('刷新'));
     await tester.pumpAndSettle();
     expect(files.source.requests[1].scope.cancelled, isTrue);
     stale.complete(const [RemoteFile(path: 'old', isDirectory: true)]);
@@ -304,6 +389,154 @@ void main() {
     expect(find.text('fresh'), findsOneWidget);
     expect(find.text('old'), findsNothing);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('pull refreshes empty and failed directories on $platform', (
+      tester,
+    ) async {
+      var rootReads = 0;
+      var childReads = 0;
+      final files = await _mount(
+        tester,
+        platform: platform,
+        load: (path) async {
+          if (path.isEmpty) {
+            if (rootReads++ == 0) return [];
+            return const [RemoteFile(path: 'Series', isDirectory: true)];
+          }
+          if (childReads++ == 0) throw const FileFailure(FileError.timeout);
+          return const [RemoteFile(path: 'Series/new.mp4', isDirectory: false)];
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('此文件夹为空'), findsOneWidget);
+      await _pullToRefresh(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Series'));
+      await tester.pumpAndSettle();
+      expect(find.text('重试'), findsOneWidget);
+      await _pullToRefresh(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('重试'), findsNothing);
+      expect(find.text('new.mp4'), findsOneWidget);
+      expect(files.source.requests.map((r) => r.path), [
+        '',
+        '',
+        'Series',
+        'Series',
+      ]);
+    });
+  }
+
+  testWidgets('pull refresh preserves the layout, sort and sidecar selection', (
+    tester,
+  ) async {
+    final refreshed = Completer<List<RemoteFile>>();
+    final files = await _mount(
+      tester,
+      load: (_) async => const [
+        RemoteFile(path: 'first.mp4', isDirectory: false),
+        RemoteFile(path: 'first.srt', isDirectory: false),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('切换到列表视图'));
+    await tester.tap(find.text('显示其他文件（1）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('排序方式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('名称 · 降序'));
+    await tester.pumpAndSettle();
+    files.source.load = (_) => refreshed.future;
+    await _pullToRefresh(tester);
+    expect(files.source.requests, hasLength(2));
+    expect(find.text('first.mp4'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    refreshed.complete(const [
+      RemoteFile(path: 'a.mp4', isDirectory: false),
+      RemoteFile(path: 'b.mp4', isDirectory: false),
+      RemoteFile(path: 'a.srt', isDirectory: false),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('first.mp4'), findsNothing);
+    expect(find.text('a.srt'), findsOneWidget);
+    expect(find.byTooltip('切换到网格视图'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('b.mp4')).dy,
+      lessThan(tester.getTopLeft(find.text('a.mp4')).dy),
+    );
+  });
+
+  testWidgets('switching tabs cancels a slow pull and allows another pull', (
+    tester,
+  ) async {
+    final stale = Completer<List<RemoteFile>>();
+    var calls = 0;
+    final files = await _mount(
+      tester,
+      load: (_) async {
+        if (++calls == 2) return stale.future;
+        return [RemoteFile(path: 'folder$calls', isDirectory: true)];
+      },
+    );
+    await tester.pumpAndSettle();
+    await _pullToRefresh(tester);
+    expect(files.source.requests, hasLength(2));
+    await tester.tap(find.text('媒体库'));
+    await tester.pumpAndSettle();
+    expect(files.source.requests.last.scope.cancelled, isTrue);
+    await tester.tap(find.text('文件'));
+    await tester.pumpAndSettle();
+    await _pullToRefresh(tester);
+    await tester.pumpAndSettle();
+    stale.complete(const [RemoteFile(path: 'late', isDirectory: true)]);
+    await tester.pumpAndSettle();
+    expect(find.text('folder3'), findsOneWidget);
+    expect(find.text('late'), findsNothing);
+    expect(calls, 3);
+  });
+
+  testWidgets(
+    'large names and text fit both layouts on narrow and wide screens',
+    (tester) async {
+      const title = 'Documentary Movie 超长的影片目录名称 - Seasons 01 to 12';
+      final files = await _mount(
+        tester,
+        scale: 2.2,
+        pins: [title],
+        load: (path) async => path.isEmpty
+            ? const [RemoteFile(path: title, isDirectory: true)]
+            : [
+                for (var i = 0; i < 30; i++)
+                  RemoteFile(
+                    path: '$title/Episode $i - the beginning.mkv',
+                    isDirectory: false,
+                    size: 2000000,
+                  ),
+              ],
+      );
+      for (final size in [const Size(320, 640), const Size(960, 500)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('切换到列表视图'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('切换到网格视图'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey(title)));
+        await tester.pumpAndSettle();
+        final back = find.byType(GlassBackButton);
+        final original = tester.getRect(back);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -350));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(back), original);
+        expect(find.byTooltip('文件夹操作').hitTestable(), findsNothing);
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      expect(files.source.requests, hasLength(3));
+    },
+  );
 
   testWidgets('TV select opens folder and back restores the card focus', (
     tester,
@@ -351,6 +584,97 @@ void main() {
       expect(files.source.requests, hasLength(1));
     }
   });
+
+  testWidgets(
+    'TV directions reach the item menu in either view and restore it',
+    (tester) async {
+      final files = await _mount(tester, tv: true);
+      await tester.pumpAndSettle();
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      final title = find.text('影片 000');
+      final menu = find.descendant(
+        of: find.byKey(const ValueKey('影片 000')),
+        matching: find.byIcon(CupertinoIcons.ellipsis),
+      );
+      for (final list in [false, true]) {
+        if (list) {
+          final toggle = find.byIcon(CupertinoIcons.square_grid_2x2);
+          Focus.of(tester.element(toggle)).requestFocus();
+          await tester.pumpAndSettle();
+          await press(LogicalKeyboardKey.select);
+          expect(find.byTooltip('切换到网格视图'), findsOneWidget);
+        }
+        final cardFocus = Focus.of(tester.element(title));
+        cardFocus.requestFocus();
+        await tester.pumpAndSettle();
+        await press(LogicalKeyboardKey.arrowDown);
+        final nextRow = find.text(list ? '影片 001' : '影片 004');
+        expect(Focus.of(tester.element(nextRow)).hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowUp);
+        expect(cardFocus.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        final menuFocus = Focus.of(tester.element(menu));
+        expect(menuFocus.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.select);
+        expect(find.text('打开文件夹'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(menuFocus.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(cardFocus.hasPrimaryFocus, isTrue);
+      }
+      expect(files.source.requests, hasLength(1));
+    },
+  );
+
+  testWidgets('TV opens a pinned path and refreshes from the toolbar', (
+    tester,
+  ) async {
+    final files = await _mount(tester, tv: true, pins: ['series/Season 01']);
+    await tester.pumpAndSettle();
+    final position = Scrollable.of(tester.element(find.byType(SliverGrid)))
+        .position;
+    position.jumpTo(70);
+    await tester.pumpAndSettle();
+    Focus.of(tester.element(find.text('文件'))).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    final sort = find.byIcon(CupertinoIcons.arrow_up_arrow_down);
+    expect(Focus.of(tester.element(sort)).hasPrimaryFocus, isTrue);
+    expect(position.pixels, 0);
+    expect(sort.hitTestable(), findsOneWidget);
+    final shortcut = Focus.of(tester.element(find.text('series/Season 01')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(shortcut.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(files.source.requests.last.path, 'series/Season 01');
+    final menu = Focus.of(
+      tester.element(find.byIcon(CupertinoIcons.ellipsis_circle)),
+    );
+    expect(menu.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.text('刷新'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(files.source.requests.map((r) => r.path), [
+      '',
+      'series/Season 01',
+      'series/Season 01',
+    ]);
+    expect(menu.hasPrimaryFocus, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(shortcut.hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('sort updates the real grid without a network request', (
     tester,
   ) async {

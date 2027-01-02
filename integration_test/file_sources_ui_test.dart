@@ -11,7 +11,9 @@ import 'package:jellume/core/files/file_database.dart';
 import 'package:jellume/core/files/file_media_service.dart';
 import 'package:jellume/core/files/file_source.dart';
 import 'package:jellume/core/files/scrape_models.dart';
+import 'package:jellume/core/files/smb_provider.dart';
 import 'package:jellume/core/files/tmdb_client.dart';
+import 'package:jellume/core/files/webdav_provider.dart';
 import 'package:jellume/core/http_transport.dart';
 import 'package:jellume/core/models.dart';
 import 'package:jellume/core/state.dart';
@@ -37,6 +39,29 @@ const _name = 'Film.2024.mp4';
 const _path = '$_folder/$_name';
 const _davName = 'Fixture DAV';
 const _smbName = 'Fixture SMB';
+
+// A spinner alone doesn't prove that the gesture reread the remote path.
+mixin _DirectoryReads on FileSystemProvider {
+  final completed = <String>[];
+
+  @override
+  Future<List<RemoteFile>> listDirectory(
+    String path,
+    RequestScope scope,
+  ) async {
+    final files = await super.listDirectory(path, scope);
+    completed.add(path);
+    return files;
+  }
+}
+
+class _Dav extends WebDavProvider with _DirectoryReads {
+  _Dav(super.connection);
+}
+
+class _Smb extends SmbProvider with _DirectoryReads {
+  _Smb(super.connection);
+}
 
 class _Metadata {
   bool searched = false;
@@ -245,6 +270,19 @@ class _Phone {
     return saved;
   }
 
+  Future<void> pullToRefresh(String path) async {
+    final source = app.files.provider(app.active!) as _DirectoryReads;
+    final before = source.completed.length;
+    final view = tester.getRect(find.byType(CustomScrollView));
+    await tester.dragFrom(
+      view.topCenter + Offset(0, view.height * .3),
+      Offset(0, view.height * .5),
+    );
+    await wait('refresh listing', () => source.completed.length > before);
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(source.completed.skip(before), [path]);
+  }
+
   Future<void> enterFolder({required bool indexed}) async {
     final browser = find.byType(FileBrowserPage);
     final grid = find.descendant(
@@ -263,6 +301,15 @@ class _Phone {
       expect(size.shortestSide, lessThan(600));
       expect(layout.crossAxisCount, 2);
     }
+    await pullToRefresh('');
+    await tap(find.byTooltip('切换到列表视图'), 'list view');
+    expect(
+      (tester.widget<SliverGrid>(grid).gridDelegate
+              as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      1,
+    );
+    await tap(find.byTooltip('切换到网格视图'), 'grid view');
     final folder = find.byKey(const ValueKey(_folder));
     await reveal(
       folder,
@@ -272,7 +319,7 @@ class _Phone {
         matching: find.byType(CustomScrollView),
       ),
     );
-    final count = find.descendant(of: folder, matching: find.text('已索引 1 个视频'));
+    final count = find.descendant(of: folder, matching: find.text('1 个视频'));
     if (indexed) {
       await shown(count, 'indexed folder');
     } else {
@@ -280,6 +327,7 @@ class _Phone {
     }
     await tap(folder, 'open Chinese folder');
     await shown(find.byKey(const ValueKey(_path)), 'remote movie');
+    await pullToRefresh(_folder);
     expect(find.text(_name), findsOneWidget);
   }
 
@@ -296,6 +344,7 @@ class _Phone {
   }
 
   Future<String> scrape(Server server) async {
+    await tap(find.byTooltip('文件夹操作'), 'current folder actions');
     await text('刮削此文件夹');
     await shown(find.text('刮削设置'), 'scrape setup');
     await tap(find.widgetWithText(GlassOptionButton, '电影'), 'movie type');
@@ -423,6 +472,10 @@ void main() {
           strings: () => AppStrings.source,
           artworkAccount: (s) => owner.api(s).artworkAccount,
           database: db,
+          providerFactory: (connection) => switch (connection.protocol) {
+            FileProtocol.webdav => _Dav(connection),
+            FileProtocol.smb => _Smb(connection),
+          },
           metadataFactory: (token) =>
               TmdbClient(token: token, client: MockClient(metadata.respond)),
         ),

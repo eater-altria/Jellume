@@ -287,12 +287,14 @@ class GlassRoutePage extends StatelessWidget {
   final String? _title;
   final Widget child;
   final bool settingsBackground;
+  final bool contentBackground;
   final double maxWidth;
   const GlassRoutePage({
     super.key,
     required String this._title,
     required this.child,
     this.settingsBackground = false,
+    this.contentBackground = false,
     this.maxWidth = 720,
   });
 
@@ -300,6 +302,7 @@ class GlassRoutePage extends StatelessWidget {
     super.key,
     required this.child,
     this.settingsBackground = false,
+    this.contentBackground = false,
     this.maxWidth = 720,
   }) : _title = null;
 
@@ -307,7 +310,8 @@ class GlassRoutePage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: Ambient(
       settingsBackground: settingsBackground,
-      projectedLight: !settingsBackground,
+      contentBackground: contentBackground,
+      projectedLight: !settingsBackground && !contentBackground,
       child: SafeArea(
         child: Center(
           child: ConstrainedBox(

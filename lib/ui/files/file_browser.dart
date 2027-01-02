@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show compute, mapEquals;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/files/file_source.dart';
@@ -21,6 +21,8 @@ import '../page_visibility.dart';
 import '../theme.dart';
 import '../tv_mode.dart';
 import 'scrape_pages.dart';
+
+part 'file_browser_widgets.dart';
 
 class FileBrowserPage extends StatefulWidget {
   const FileBrowserPage({
@@ -47,6 +49,7 @@ class FileBrowserPage extends StatefulWidget {
 
 class _FileBrowserPageState extends State<FileBrowserPage> {
   late final _budget = _DirectoryBudget(widget.hiddenEntryLimit);
+  final _sortFocus = FocusNode(debugLabel: 'File sort');
   bool library = false;
   bool visited = false;
   late final files = AppScope.read(context).files;
@@ -67,6 +70,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
   @override
   void dispose() {
     files.removeListener(_indexChanged);
+    _sortFocus.dispose();
     super.dispose();
   }
 
@@ -81,31 +85,22 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tabs = _FileBrowserSwitch(
+      library: library,
+      onChanged: (value) => setState(() {
+        library = value;
+        visited |= value;
+      }),
+    );
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-          child: Glass(
-            radius: 28,
-            effect: GlassEffect.scrollOverlay,
-            padding: const EdgeInsets.all(3),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final useLibrary in [false, true])
-                  Flexible(
-                    child: GlassOptionButton(
-                      context.tr(useLibrary ? '媒体库' : '文件'),
-                      selected: library == useLibrary,
-                      onPressed: () => setState(() {
-                        library = useLibrary;
-                        visited |= useLibrary;
-                      }),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+        CallbackShortcuts(
+          bindings: {
+            if (TvMode.of(context) && !library)
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  tvRequestFocus(_sortFocus),
+          },
+          child: tabs,
         ),
         Expanded(
           child: IndexedStack(
@@ -118,6 +113,7 @@ class _FileBrowserPageState extends State<FileBrowserPage> {
                   server: widget.server,
                   active: widget.active && !library,
                   bottomInset: widget.bottomInset,
+                  sortFocus: _sortFocus,
                   path: '',
                   ancestors: const {},
                   budget: _budget,
@@ -181,6 +177,8 @@ typedef _SortRequest = (List<RemoteFile>, _Order, bool, bool);
 
 enum _Action {
   open,
+  refresh,
+  allTasks,
   scrape,
   rescrape,
   add,
@@ -237,6 +235,8 @@ class _Directory extends StatefulWidget {
     required this.ancestors,
     required this.budget,
     this.bottomInset = 0,
+    this.initialListView = false,
+    this.sortFocus,
   });
 
   final Server server;
@@ -245,6 +245,8 @@ class _Directory extends StatefulWidget {
   final _DirectoryBudget budget;
   final Map<String, ModalRoute<dynamic>> ancestors;
   final double bottomInset;
+  final bool initialListView;
+  final FocusNode? sortFocus;
 
   @override
   State<_Directory> createState() => _DirectoryState();
@@ -252,10 +254,11 @@ class _Directory extends StatefulWidget {
 
 class _DirectoryState extends State<_Directory>
     with PageVisibility<_Directory> {
-  static const _gridGap = 12.0;
+  static const _gridGap = 2.0;
   static const _bottomGap = 20.0;
   final scroll = ScrollController();
   final _focusAnchor = FocusNode(debugLabel: 'Restored file control');
+  final _pinnedRow = FocusNode(canRequestFocus: false);
   String? _anchorPath;
   bool _anchorMenu = false;
   _CardFocus? _focused, _returnFocus;
@@ -266,8 +269,10 @@ class _DirectoryState extends State<_Directory>
   double _stride = 0;
   int get _visibleCount =>
       showOther || mediaCount == 0 ? entries?.length ?? 0 : mediaCount;
-  final folderAction = FocusNode(debugLabel: 'Folder scan');
+  final folderAction = FocusNode(debugLabel: 'Folder actions');
   RequestScope? listing, opening;
+  bool _pulling = false;
+  late bool _listView = widget.initialListView;
   String? openingPath, error;
   List<RemoteFile>? entries;
   int mediaCount = 0;
@@ -305,6 +310,7 @@ class _DirectoryState extends State<_Directory>
     listing?.cancel();
     opening?.cancel();
     _focusAnchor.dispose();
+    _pinnedRow.dispose();
     folderAction.dispose();
     scroll.dispose();
     super.dispose();
@@ -446,6 +452,7 @@ class _DirectoryState extends State<_Directory>
       if (!current || ticket != generation) return;
       setState(() {
         roots = null;
+        counts = const {};
         indexFailed = true;
       });
     }
@@ -454,15 +461,23 @@ class _DirectoryState extends State<_Directory>
   String _message(Object e) =>
       e is FileFailure ? e.message : '操作失败，请检查配置和网络后重试';
 
-  Future<void> _load() async {
-    if (!current) return;
+  Future<void> _load({bool pull = false}) {
+    if (!current) return Future.value();
     listing?.cancel();
     final scope = RequestScope();
     setState(() {
       listing = scope;
+      _pulling = pull;
       error = null;
     });
     _index();
+    final result = _fetchListing(scope);
+    // A provider may finish after its page is hidden. Release the pull
+    // indicator as soon as that request no longer owns this directory.
+    return pull ? Future.any([result, scope.whenCancelled]) : result;
+  }
+
+  Future<void> _fetchListing(RequestScope scope) async {
     try {
       final result = await files.provider(server).listDirectory(path, scope);
       if (!current || scope.cancelled) return;
@@ -536,7 +551,7 @@ class _DirectoryState extends State<_Directory>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!current || ModalRoute.isCurrentOf(context) != true) return;
       if (focus.context != null && focus.canRequestFocus) {
-        tvRequestFocus(focus);
+        focus.requestFocus();
       } else if (folderAction.canRequestFocus) {
         tvRequestFocus(folderAction);
       }
@@ -560,6 +575,7 @@ class _DirectoryState extends State<_Directory>
     };
     final account = server;
     final budget = widget.budget;
+    final listView = _listView;
     await navigator.push<void>(
       MaterialPageRoute(
         builder: (_) => _Directory(
@@ -568,6 +584,7 @@ class _DirectoryState extends State<_Directory>
           path: target,
           ancestors: parents,
           budget: budget,
+          initialListView: listView,
         ),
       ),
     );
@@ -633,10 +650,12 @@ class _DirectoryState extends State<_Directory>
     Builder(
       builder: (dialog) => ListView(
         shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: 12),
+        padding: EdgeInsets.only(
+          bottom: 12 + MediaQuery.paddingOf(dialog).bottom,
+        ),
         children: [
           SheetHeader(title),
-          if (subtitle != null)
+          if (subtitle != null && subtitle.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
               child: Text(subtitle),
@@ -702,10 +721,12 @@ class _DirectoryState extends State<_Directory>
       {
         if (folder) ...{
           if (file != null) _Action.open: context.tr('打开文件夹'),
+          if (file == null) _Action.refresh: context.tr('刷新'),
           _Action.scrape: context.tr('刮削此文件夹'),
           if (task == null || task.terminal)
             _Action.rescrape: context.tr('重新刮削此文件夹'),
-          if (task != null)
+          if (file == null) _Action.allTasks: context.tr('查看刮削任务'),
+          if (task != null && (file != null || task.terminal))
             _Action.task: context.tr(task.terminal ? '查看刮削结果' : '查看刮削任务'),
           if (roots != null)
             if (pinned)
@@ -719,13 +740,17 @@ class _DirectoryState extends State<_Directory>
         },
       },
       subtitle: [
-        if (target.isNotEmpty) target,
+        if (target.contains('/')) target,
         if (file != null) _metadata(file),
       ].where((s) => s.isNotEmpty).join('\n'),
     );
     if (action == null || !mounted || !current) return;
     try {
       switch (action) {
+        case _Action.refresh:
+          await _load();
+        case _Action.allTasks:
+          await showScrapeTasks(context);
         case _Action.open:
           await _openDirectory(target);
         case _Action.play:
@@ -798,11 +823,14 @@ class _DirectoryState extends State<_Directory>
 
   String get _title => root ? server.name : RemotePath.name(path);
 
-  String _metadata(RemoteFile file) {
+  String _metadata(RemoteFile file, {bool compact = false}) {
     final modified = file.modified?.toLocal();
     final count = counts[file.path];
     return [
-      if (file.isDirectory && count != null) context.tr('已索引 {0} 个视频', [count]),
+      if (file.isDirectory && count != null)
+        compact
+            ? context.tr(count == 1 ? '1 个视频' : '{0} 个视频', [count])
+            : context.tr('已索引 {0} 个视频', [count]),
       if (!file.isDirectory && file.size != null)
         file.size! < 1048576
             ? '${file.size} B'
@@ -830,51 +858,138 @@ class _DirectoryState extends State<_Directory>
     IconData icon,
     Future<void> Function(BuildContext) action, {
     FocusNode? focusNode,
+    bool autofocus = false,
+    double size = 24,
+    EdgeInsetsGeometry? padding,
   }) => Builder(
     builder: (trigger) => IconButton(
       focusNode: focusNode,
+      autofocus: autofocus,
       tooltip: context.tr(label),
+      color: CupertinoColors.label.resolveFrom(context),
+      iconSize: size,
+      padding: padding,
       icon: Icon(icon),
       onPressed: () => _restore(() => action(trigger)),
     ),
   );
 
-  Widget _toolbar(bool tv) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Wrap(
-      alignment: WrapAlignment.center,
-      runSpacing: 6,
-      spacing: 8,
-      children: [
-        GlassActionButton(
-          focusNode: folderAction,
-          autofocus: !root && tv,
-          icon: const Icon(CupertinoIcons.sparkles, size: 18),
-          label: Text(context.tr('刮削此文件夹')),
-          onPressed: () => showScrapeSetup(context, server, path),
+  Widget _header(bool tv, double width) {
+    final start = GlassBackButton.forRoute(context)
+        ? 74.0
+        : tv
+        ? 28.0
+        : 18.0;
+    final size = tv ? 32.0 : 28.0;
+    final title = Semantics(
+      header: true,
+      child: _FolderLabel(
+        pinned: roots?.contains(path) == true,
+        name: _title,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.w700,
+          height: 1.18,
+          letterSpacing: -.6,
+          color: CupertinoColors.label.resolveFrom(context),
         ),
-        Glass(
-          effect: GlassEffect.scrolling,
-          padding: EdgeInsets.zero,
-          child: Wrap(
-            children: [
-              IconButton(
-                tooltip: context.tr('刷新'),
-                icon: const Icon(CupertinoIcons.arrow_clockwise),
-                onPressed: _load,
-              ),
-              _button('排序方式', CupertinoIcons.arrow_up_arrow_down, _sortMenu),
-              _button(
-                '查看刮削任务',
-                CupertinoIcons.list_bullet,
-                (context) => showScrapeTasks(context),
-              ),
-              _button('文件夹操作', CupertinoIcons.ellipsis, _menu),
-            ],
+      ),
+    );
+    final actions = Focus(
+      canRequestFocus: false,
+      onKeyEvent: (_, event) {
+        // A short row of pins can be entirely to the left of the toolbar.
+        if (tv &&
+            event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          final pin = _pinnedRow.traversalDescendants.firstOrNull;
+          if (pin != null) {
+            tvRequestFocus(pin);
+            return KeyEventResult.handled;
+          }
+        }
+        return KeyEventResult.ignored;
+      },
+      onFocusChange: (focused) {
+        // The fading header is translated in place even when transparent.
+        if (focused && scroll.hasClients && scroll.offset > 0) scroll.jumpTo(0);
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: tv ? 10 : 4,
+        children: [
+          _button(
+            '排序方式',
+            CupertinoIcons.arrow_up_arrow_down,
+            _sortMenu,
+            focusNode: widget.sortFocus,
+          ),
+          _button(
+            _listView ? '切换到网格视图' : '切换到列表视图',
+            _listView
+                ? CupertinoIcons.list_bullet
+                : CupertinoIcons.square_grid_2x2,
+            (_) async => setState(() => _listView = !_listView),
+          ),
+          _button(
+            '文件夹操作',
+            CupertinoIcons.ellipsis_circle,
+            _menu,
+            focusNode: folderAction,
+            autofocus: !root && tv,
+          ),
+        ],
+      ),
+    );
+    final stack =
+        width - start - 168 < MediaQuery.textScalerOf(context).scale(size) * 4;
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        start,
+        root ? 4 : 6,
+        tv ? 20 : 8,
+        root ? 4 : 6,
+      ),
+      child: stack
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: title,
+                  ),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: actions,
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: title),
+                actions,
+              ],
+            ),
+    );
+  }
+
+  Widget _directoryOptions(int other) => Wrap(
+    alignment: root ? WrapAlignment.end : WrapAlignment.spaceBetween,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      if (!root) _breadcrumbs(),
+      if (other > 0 && mediaCount > 0)
+        TextButton.icon(
+          onPressed: () => setState(() => showOther = !showOther),
+          icon: Icon(showOther ? CupertinoIcons.eye_slash : CupertinoIcons.eye),
+          label: Text(
+            context.tr(showOther ? '隐藏其他文件' : '显示其他文件（{0}）', [other]),
           ),
         ),
-      ],
-    ),
+    ],
   );
 
   Widget _breadcrumbs() {
@@ -923,7 +1038,8 @@ class _DirectoryState extends State<_Directory>
     ),
   );
 
-  Widget _card(RemoteFile file, bool tv, int index) {
+  Widget _card(RemoteFile file, _EntryLayout layout, int index) {
+    final tv = layout.tv;
     void remember(bool focused, bool menu) {
       if (focused) {
         _focused = (path: file.path, index: index, menu: menu);
@@ -936,158 +1052,105 @@ class _DirectoryState extends State<_Directory>
       }
     }
 
-    final folder = file.isDirectory;
     final task = tasks[file.path];
-    final metadata = _metadata(file);
-    final pinned = roots?.contains(file.path) == true;
-    final theme = Theme.of(context);
-    final color = theme.colorScheme.primary;
-    final icon = folder
-        ? CupertinoIcons.folder_fill
-        : file.isVideo
-        ? CupertinoIcons.play_rectangle_fill
-        : CupertinoIcons.doc;
-    final key = ValueKey(file.path);
-    final card = Glass(
-      key: tv ? null : key,
-      effect: GlassEffect.scrolling,
-      accentSurface: true,
-      radius: 20,
-      padding: EdgeInsets.zero,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Builder(
-            builder: (trigger) {
-              void more() => _restore(() => _menu(trigger, file));
-              void open() {
-                if (folder) {
-                  _restore(() => _openDirectory(file.path));
-                } else if (file.isVideo) {
-                  _restore(() => _video(file));
-                } else {
-                  more();
-                }
-              }
+    final body = Builder(
+      builder: (trigger) {
+        void more() => _restore(() => _menu(trigger, file));
+        void open() {
+          if (file.isDirectory) {
+            _restore(() => _openDirectory(file.path));
+          } else if (file.isVideo) {
+            _restore(() => _video(file));
+          } else {
+            more();
+          }
+        }
 
-              final body = InkWell(
-                focusNode: !_anchorMenu && file.path == _anchorPath
-                    ? _focusAnchor
-                    : null,
-                onFocusChange: tv ? (value) => remember(value, false) : null,
-                borderRadius: BorderRadius.circular(20),
-                onTap: open,
-                onLongPress: more,
+        final tile = InkWell(
+          focusNode: !_anchorMenu && file.path == _anchorPath
+              ? _focusAnchor
+              : null,
+          onFocusChange: tv ? (value) => remember(value, false) : null,
+          borderRadius: BorderRadius.circular(16),
+          onTap: open,
+          onLongPress: more,
+          child: TvFocusHighlight(
+            radius: 16,
+            child: _FileEntryContent(
+              layout: layout,
+              file: file,
+              pinned: roots?.contains(file.path) == true,
+              opening: openingPath == file.path,
+              metadata: _metadata(file, compact: true),
+              status: task == null ? null : _status(task),
+            ),
+          ),
+        );
+        if (!tv) return tile;
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(
+              LogicalKeyboardKey.contextMenu,
+              includeRepeats: false,
+            ): more,
+          },
+          child: TvLongPress(onTap: open, onLongPress: more, child: tile),
+        );
+      },
+    );
+    final alignment = _listView
+        ? AlignmentDirectional.centerEnd
+        : AlignmentDirectional.topEnd;
+    // The remote scrolls the focused rectangle into view. Give the menu
+    // the full row height so its file name remains visible at either edge.
+    final menu = tv
+        ? Builder(
+            builder: (trigger) => InkWell(
+              focusNode: _anchorMenu && file.path == _anchorPath
+                  ? _focusAnchor
+                  : null,
+              onFocusChange: (value) => remember(value, true),
+              focusColor: Colors.transparent,
+              onTap: () => _restore(() => _menu(trigger, file)),
+              child: Align(
+                alignment: alignment,
                 child: TvFocusHighlight(
-                  radius: 20,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          height: 42,
-                          child: Row(
-                            children: [
-                              Icon(icon, color: color, size: tv ? 36 : 30),
-                              if (pinned)
-                                Padding(
-                                  padding: const EdgeInsets.only(left: 4),
-                                  child: Icon(
-                                    CupertinoIcons.pin_fill,
-                                    size: 16,
-                                    semanticLabel: context.tr('媒体库根目录'),
-                                  ),
-                                ),
-                              if (openingPath == file.path)
-                                const SizedBox.square(
-                                  dimension: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        Text(
-                          file.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: tv ? 19 : 15,
-                            height: 1.3,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (metadata.isNotEmpty)
-                          Text(
-                            metadata,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.3,
-                              color: secondaryText(context),
-                            ),
-                          ),
-                        if (task != null)
-                          Text(
-                            _status(task),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.3,
-                              color: color,
-                            ),
-                          ),
-                      ],
+                  radius: 24,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Icon(
+                      CupertinoIcons.ellipsis,
+                      semanticLabel: context.tr('更多'),
                     ),
                   ),
                 ),
-              );
-              if (!tv) return body;
-              return CallbackShortcuts(
-                bindings: {
-                  const SingleActivator(
-                    LogicalKeyboardKey.contextMenu,
-                    includeRepeats: false,
-                  ): more,
-                },
-                child: TvLongPress(onTap: open, onLongPress: more, child: body),
-              );
-            },
-          ),
-          PositionedDirectional(
-            top: 0,
-            end: 0,
-            child: Focus(
-              canRequestFocus: false,
-              onFocusChange: tv ? (value) => remember(value, true) : null,
-              child: _button(
-                '更多',
-                CupertinoIcons.ellipsis,
-                (trigger) => _menu(trigger, file),
-                focusNode: _anchorMenu && file.path == _anchorPath
-                    ? _focusAnchor
-                    : null,
               ),
             ),
-          ),
-        ],
-      ),
-    );
-    if (!tv) return card;
-    return Focus(
-      key: key,
-      canRequestFocus: false,
-      child: TvFocusArtwork(
-        radius: 20,
-        scale: 1.035,
-        includeDescendants: true,
-        child: card,
-      ),
+          )
+        : Align(
+            alignment: alignment,
+            child: _button(
+              '更多',
+              CupertinoIcons.ellipsis,
+              (trigger) => _menu(trigger, file),
+              size: 20,
+              padding: _listView ? null : const EdgeInsets.only(bottom: 24),
+            ),
+          );
+    return Material(
+      key: ValueKey(file.path),
+      type: MaterialType.transparency,
+      // TV traversal uses the focus rectangles. Separate columns keep Down on
+      // the next file and let Right reach the menu on this file.
+      child: tv
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: body),
+                menu,
+              ],
+            )
+          : Stack(fit: StackFit.expand, children: [body, menu]),
     );
   }
 
@@ -1115,36 +1178,47 @@ class _DirectoryState extends State<_Directory>
     if (!isPageActive && _returnOffset != null && entries == null) {
       return const SizedBox.shrink();
     }
-    final scale = MediaQuery.textScalerOf(context);
-    final height =
-        (tv ? 90 : 72) + 2.7 * (scale.scale(tv ? 19 : 15) + scale.scale(13));
     final task = tasks[path];
     final pad = tv ? 24.0 : 14.0;
-    final phone = !tv && MediaQuery.sizeOf(context).shortestSide < 600;
+    final ios = !tv && Theme.of(context).platform == TargetPlatform.iOS;
     final other = (entries?.length ?? 0) - mediaCount;
+    final pins = root ? roots?.where((r) => r.isNotEmpty).toList() : null;
     final content = LayoutBuilder(
       builder: (context, bounds) {
         final width = bounds.maxWidth - 2 * pad;
-        final columns = width < 240
-            ? 1
-            : phone
-            ? 2
-            : math.max(2, (width / (tv ? 265 : 200)).floor());
-        _columns = columns;
-        _stride = height + _gridGap;
+        final layout = _EntryLayout(
+          width: width,
+          scale: MediaQuery.textScalerOf(context),
+          tv: tv,
+          list: _listView,
+          hasStatus: tasks.keys.any((key) => key != path),
+        );
+        _columns = layout.columns;
+        _stride = layout.height + _gridGap;
         return CustomScrollView(
           controller: scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
+          physics: ios
+              ? const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                )
+              : const AlwaysScrollableScrollPhysics(),
           slivers: [
+            if (ios)
+              CupertinoSliverRefreshControl(onRefresh: () => _load(pull: true)),
             FadingHeaderSliver(
               fadeDistance: 60,
-              child: root
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 4),
-                      child: GlassHeaderTitle(_title),
-                    )
-                  : GlassHeader(_title, reserveBackButtonSpace: true),
+              child: _header(tv, bounds.maxWidth),
             ),
+            if (pins != null && pins.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Focus(
+                  focusNode: _pinnedRow,
+                  child: _PinnedFolders(
+                    paths: pins,
+                    onOpen: (target) => _restore(() => _openDirectory(target)),
+                  ),
+                ),
+              ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 pad,
@@ -1158,43 +1232,17 @@ class _DirectoryState extends State<_Directory>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (!root) _breadcrumbs(),
-                        _toolbar(tv),
+                        if (!root || (other > 0 && mediaCount > 0))
+                          _directoryOptions(other),
                         if (task != null) _taskTile(task),
-                        if (roots?.contains(path) == true)
-                          Text(
-                            context.tr('媒体库根目录'),
-                            textAlign: TextAlign.center,
-                          ),
-                        if (root &&
-                            roots != null &&
-                            roots!.any((r) => r.isNotEmpty))
-                          Wrap(
-                            children: [
-                              for (final target in roots!)
-                                if (target.isNotEmpty)
-                                  TextButton.icon(
-                                    icon: const Icon(
-                                      CupertinoIcons.pin_fill,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      target,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    onPressed: () =>
-                                        _restore(() => _openDirectory(target)),
-                                  ),
-                            ],
-                          ),
                         if (indexFailed)
                           InlineStatus(
                             StatusKind.error,
                             context.tr('无法读取媒体库索引'),
                             retry: _index,
                           ),
-                        if (listing != null) const LinearProgressIndicator(),
+                        if (listing != null && !_pulling)
+                          const LinearProgressIndicator(),
                         if (error != null)
                           InlineStatus(
                             StatusKind.error,
@@ -1203,25 +1251,6 @@ class _DirectoryState extends State<_Directory>
                           )
                         else if (entries?.isEmpty == true && listing == null)
                           InlineStatus(StatusKind.info, context.tr('此文件夹为空')),
-                        if (other > 0 && mediaCount > 0)
-                          Align(
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: TextButton.icon(
-                              onPressed: () =>
-                                  setState(() => showOther = !showOther),
-                              icon: Icon(
-                                showOther
-                                    ? CupertinoIcons.eye_slash
-                                    : CupertinoIcons.eye,
-                              ),
-                              label: Text(
-                                context.tr(
-                                  showOther ? '隐藏其他文件' : '显示其他文件（{0}）',
-                                  [other],
-                                ),
-                              ),
-                            ),
-                          ),
                         const SizedBox(height: 10),
                       ],
                     ),
@@ -1229,16 +1258,16 @@ class _DirectoryState extends State<_Directory>
                   if (entries != null)
                     SliverGrid.builder(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        mainAxisExtent: height,
-                        crossAxisSpacing: 12,
+                        crossAxisCount: layout.columns,
+                        mainAxisExtent: layout.height,
+                        crossAxisSpacing: _EntryLayout.columnGap,
                         mainAxisSpacing: _gridGap,
                       ),
                       itemCount: _visibleCount,
                       // Do not capture the list in the retained sliver delegate.
                       itemBuilder: (_, index) {
                         final file = entries?.elementAtOrNull(index);
-                        return file == null ? null : _card(file, tv, index);
+                        return file == null ? null : _card(file, layout, index);
                       },
                     ),
                 ],
@@ -1250,11 +1279,18 @@ class _DirectoryState extends State<_Directory>
     );
     final child = tv
         ? TvScrollNavigation(controller: scroll, child: content)
-        : RefreshIndicator(onRefresh: _load, child: content);
+        : ios
+        ? content
+        : RefreshIndicator(
+            onRefresh: () => _load(pull: true),
+            semanticsLabel: context.tr('刷新'),
+            child: content,
+          );
     return root
         ? child
         : GlassRoutePage.withPinnedBackButton(
             maxWidth: tv ? double.infinity : 1280,
+            contentBackground: true,
             child: child,
           );
   }
