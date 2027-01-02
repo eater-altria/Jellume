@@ -44,17 +44,20 @@ jobs:
             sudo sed -i 's|http://azure\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$mirrors"
           fi
           tool/connect_web/node_modules/.bin/playwright install --with-deps webkit
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk xvfb xauth
           echo "JELLUME_PLAYWRIGHT=$PWD/tool/connect_web/node_modules/playwright" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_PATH=$PWD/tool/connect_web/node_modules/playwright" >> "$GITHUB_ENV"
       - name: Verify Chinese fonts for WebKit
         timeout-minutes: 3
         run: |
-          # Without a matching CJK font WebKitGTK lays out the Chinese
-          # recovery heading at zero width even though its text is present.
           fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
       - name: Check encrypted TV configuration in WebKit
-        run: JELLUME_WEBKIT=1 flutter test test/remote_browser_test.dart
+        # Headless Linux WebKit uses WPE. Run the GTK port on a virtual
+        # display so the Chinese UI uses the runner's installed fonts.
+        env:
+          JELLUME_WEBKIT: '1'
+          JELLUME_WEBKIT_HEADED: '1'
+        run: xvfb-run -a flutter test test/remote_browser_test.dart
       - run: flutter test
       - run: node test/connect_web_browser.mjs
       - run: node --test test/connect_camera_tunnel_test.mjs test/connect_android_chrome_test.mjs
