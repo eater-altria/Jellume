@@ -258,6 +258,25 @@ try {
   // The Playwright call log can include the pairing fragment or form values.
   // Keep the failing script location and structural state, never page text.
   const where = error.stack?.match(/remote_browser\.mjs:\d+:\d+/)?.[0];
+  const metrics = await page.evaluate(() => {
+    const heading = document.querySelector('main .startup h2');
+    if (!heading) return {};
+    const style = getComputedStyle(heading);
+    const widths = { viewport: innerWidth, parent: heading.parentElement.offsetWidth, font: style.font };
+    const sample = document.createElement('span');
+    document.body.append(sample);
+    sample.style.cssText = 'position:fixed;left:0;top:0;white-space:nowrap;width:max-content;font-size:20px';
+    for (const font of [style.fontFamily, 'system-ui', 'sans-serif', 'Noto Sans CJK SC', 'WenQuanYi Zen Hei', 'Arial']) {
+      sample.style.fontFamily = font;
+      widths[font] = ['加载失败', 'Test'].map(text => {
+        sample.textContent = text;
+        return sample.offsetWidth;
+      });
+    }
+    sample.remove();
+    return widths;
+  }).catch(() => null);
+  console.error(JSON.stringify(metrics));
   const state = await page.evaluate(() => ({
     lang: document.documentElement.lang,
     startup: !!document.querySelector('main .startup'),
