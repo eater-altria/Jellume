@@ -33,12 +33,15 @@ jobs:
           npm ci --prefix tool/connect_web --no-audit --no-fund
           node tool/connect_web/bundle.mjs --check
           tool/connect_web/node_modules/.bin/playwright install --with-deps webkit
-          # WebKitGTK can lay out the Chinese recovery heading at zero width
-          # without the CJK family requested by assets/remote/style.css.
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
           echo "JELLUME_PLAYWRIGHT=$PWD/tool/connect_web/node_modules/playwright" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_PATH=$PWD/tool/connect_web/node_modules/playwright" >> "$GITHUB_ENV"
+      - name: Install and verify Chinese fonts for WebKit
+        timeout-minutes: 3
+        run: |
+          # Without a matching CJK font WebKitGTK lays out the Chinese
+          # recovery heading at zero width even though its text is present.
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-match -f '%{family}\n' 'Noto Sans CJK SC:lang=zh-cn' | grep -F 'Noto Sans CJK SC'
       - name: Check encrypted TV configuration in WebKit
         run: JELLUME_WEBKIT=1 flutter test test/remote_browser_test.dart
       - run: flutter test
