@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jellume/core/ai_service.dart';
 import 'package:jellume/core/network_proxy.dart';
@@ -11,6 +12,20 @@ import 'package:jellume/core/state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/trakt_fixture.dart';
+
+// Exercise a real failed module response. Aborting an intercepted dynamic
+// import in the browser driver can leave WebKit waiting for the module.
+class _FailFirstModule extends CachingAssetBundle {
+  int requests = 0;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'assets/remote/services.mjs' && ++requests == 1) {
+      throw StateError('Synthetic missing module');
+    }
+    return rootBundle.load(key);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -119,8 +134,10 @@ void main() {
           'translations': 123456,
         },
       );
+      final assets = _FailFirstModule();
       final host = await RemoteHost.bind(
         InternetAddress.loopbackIPv4,
+        assets: assets,
         handle: config.handle,
         approve: (_) async => true,
         onConnected: () {},
@@ -140,6 +157,7 @@ void main() {
       await browser.stdin.close();
       final errors = browser.stderr.transform(utf8.decoder).join();
       expect(await browser.exitCode, 0, reason: await errors);
+      expect(assets.requests, 2);
       expect(requests, contains('/proxy/Users/AuthenticateByName'));
       expect(requests, contains('/proxy/emby/Users/AuthenticateByName'));
       expect(embyDevices, hasLength(2));
